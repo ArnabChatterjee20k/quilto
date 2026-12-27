@@ -11,6 +11,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { kept } from "./kept.ts";
 
 /** For a worker. */
 const NEVER_ANSWERS = `addEventListener("message", (event) => event.stopImmediatePropagation());`;
@@ -2650,7 +2651,7 @@ test("photos added behind more silent files than can be asked all come, also whe
       return part;
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -2682,7 +2683,7 @@ test("photos that were silent only for a while are not lost while the tab is in 
       } });
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
@@ -2711,7 +2712,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
       } });
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
@@ -2766,7 +2767,7 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
       } });
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -4815,16 +4816,6 @@ async function nextFrame(page: Page): Promise<void> {
 async function expectPhotos(page: Page, count: number): Promise<void> {
   // Opening a large collage again can take a while on a busy computer.
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
-}
-
-async function kept(page: Page, settledMs = 600): Promise<void> {
-  await page.waitForTimeout(settledMs); // A change is written half a second later.
-  // On a slow machine that comes later, and until it is written, leaving asks.
-  await expect.poll(() => page.evaluate(async () => {
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    return dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  }), { timeout: 10_000 }).toBe(true);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 }
 
 async function section(page: Page, name: string): Promise<void> {

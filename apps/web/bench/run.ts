@@ -47,18 +47,14 @@ const FRAMES_PER_SECOND_TARGET = 60;
 /** Of our own work for one step of moving a photo. A phone is several times slower, and all of it has to fit into a frame. */
 const MOVING_STEP_TARGET_MS = 8;
 /**
- * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Runs on eight machines at
- * GitHub, with four kinds of processors, gave 0.51 to 0.60 for a frame, and those on three machines 15.3 to 18.4 for the layouts. With the shapes in every
- * photo's shader (#1464), a frame took 0.59 to 0.77. Raise one only for something that is worth it, and say so.
+ * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Twelve runs on six machines at GitHub, with five
+ * kinds of processors, gave 0.50 to 0.59 for a frame and 3.8 to 4.7 for the layouts. With the shapes in every photo's shader (#1464), a frame
+ * took 0.59 to 0.77. Raise one only for something that is worth it, and say so.
  */
 const MOST_FRAME_COST = 0.68;
-const MOST_LAYOUT_COST = 21;
-/**
- * The calculating of the reference varies more than the layouts do: it took 6.5 ms on an EPYC 7763 and 3.8 on a 9V45, where the
- * same layouts as ever then cost 23 times as much. All layouts together took 80 to 110 ms in five runs, so only what is over
- * both limits has become slower.
- */
-const MOST_LAYOUT_MS = 115;
+const MOST_LAYOUT_COST = 5.3;
+/** In times of the middle one of all layouts, because one that got slower hardly shows in their sum. In 8 runs on two kinds of machines, the slowest took 1.23 times as long. */
+const MOST_FOR_ONE_LAYOUT = 1.5;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
@@ -113,36 +109,47 @@ try {
   const workAfter = await processorSeconds();
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
-  const layoutChanges: [layout: string, wallMs: readonly number[]][] = [];
-  await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
+  const drawsInSoftware = isSoftware((await page.evaluate(() => window.rendererStats())).gpuName);
+  const layoutChangeMs: Record<string, ReturnType<typeof summary> & { readonly processorMsOfLongest: number; readonly usualProcessorMs: number }> = {};
+  const longLayoutChanges: string[] = []; // Of all runs, for the end.
+  const layoutVerdicts: Verdict[] = [];
+  let heldUpChanges = 0;
+  let usualLayoutMs = 0; // Of the processor, for one change of each layout.
+  /** The first run is the one that is reported. A single change among hundreds can also be long by chance, so a layout that misses the target is measured twice more. */
+  const measureChanges = async (layout: string, press: () => Promise<readonly number[]>) => {
+    const { runs, verdicts } = await measureUntilSure(async () => {
+      await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
+      const wallMs = await press();
+      const processorMs = processorMsBetween(await stopTracing(), "key-pressed", "change-drawn");
+      if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
+      return { wallMs, processorMs, long: processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS) };
+    }, ({ long }) => ({ [layout]: changesVerdict(long, drawsInSoftware) }));
+    const { wallMs, processorMs, long } = runs[0]!;
+    layoutChangeMs[layout] = { ...summary(wallMs), processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!), usualProcessorMs: summary(processorMs).median };
+    if (!layout.includes("Graffiti")) usualLayoutMs += summary(processorMs).median;
+    if (runs.length === 1) heldUpChanges += long.length;
+    else longLayoutChanges.push(`${layout}: ${runs.map((run) => run.long.map(round).join(" and ") || "none").join(", ")}`);
+    layoutVerdicts.push(verdicts[layout]!);
+  };
   for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Patchwork", undefined]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
-    layoutChanges.push([layout, [
+    await measureChanges(layout, async () => [
       ...(await pressSlider(page, layout === "Scatter" ? "Padding" : "Gap", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
-    ]]);
+    ]);
   }
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click();
   await page.waitForTimeout(5000); // Until it is loaded and built.
-  layoutChanges.push(["Graffiti's own sliders", []]); // Each press draws the pattern again.
-  for (const name of ["Strength", "Size", "Turn"]) layoutChanges.at(-1)![1] = [...layoutChanges.at(-1)![1], ...(await pressSlider(page, name, name === "Turn" ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"]))];
+  await measureChanges("Graffiti's own sliders", async () => { // Each press draws the pattern again.
+    const wallMs: number[] = [];
+    for (const name of ["Strength", "Size", "Turn"]) wallMs.push(...(await pressSlider(page, name, name === "Turn" ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"])));
+    return wallMs;
+  });
   await page.locator("aside > details > summary", { hasText: "Layout" }).first().click(); // The next ones choose a layout.
   await page.getByRole("radio", { name: "Grid", exact: true }).click();
-  layoutChanges.push(["Grid with Graffiti on top", [...(await pressSlider(page, "Gap", ["ArrowLeft", "ArrowRight"])), ...(await pressSlider(page, "Columns", ["ArrowRight", "ArrowLeft"]))]]);
-  const layoutProcessorMs = processorMsBetween(await stopTracing(), "key-pressed", "change-drawn");
-  const longLayoutChanges: number[] = []; // Their processor time.
-  let usualLayoutMs = 0; // Of the processor, for one change of each layout.
-  /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
-  const layoutChangeMs = Object.fromEntries(layoutChanges.map(([layout, wallMs]) => {
-    const processorMs = layoutProcessorMs.splice(0, wallMs.length);
-    if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
-    longLayoutChanges.push(...processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS));
-    const times = summary(wallMs);
-    if (!layout.includes("Graffiti")) usualLayoutMs += summary(processorMs).median;
-    return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
-  }));
+  await measureChanges("Grid with Graffiti on top", async () => [...(await pressSlider(page, "Gap", ["ArrowLeft", "ArrowRight"])), ...(await pressSlider(page, "Columns", ["ArrowRight", "ArrowLeft"]))]);
   const [firstWord, ...words] = timeWords(PHOTO_COUNT);
   const longestWordPartMs = Math.max(...words.map(({ longestPartMs }) => longestPartMs));
   const withGraffiti = { panning: await framesWhile(page, "panning"), zooming: await framesWhile(page, "zooming"), swapping: await dragPhoto(page) };
@@ -170,10 +177,12 @@ try {
   const reference = { graphicsMsPerFrame: (((await processorSeconds()).graphics - beforeReference) * 1000) / (2 * MOVING_FRAMES), calculatingMs: await calculateReference(blankPage) };
   await blankPage.close();
   /** In times of what the reference takes, which is about the same on every machine. */
+  const slowestFirst = Object.entries(layoutChangeMs).flatMap(([layout, { usualProcessorMs }]) => (layout.includes("Graffiti") ? [] : [{ layout, ms: usualProcessorMs }])).toSorted((a, b) => b.ms - a.ms);
+  const slowestLayout = slowestFirst[0]!.layout, slowestShare = Math.round((slowestFirst[0]!.ms / slowestFirst[slowestFirst.length >> 1]!.ms) * 100) / 100;
   const cost = { frame: graphicsMsPerFrame / reference.graphicsMsPerFrame, layoutChanges: usualLayoutMs / reference.calculatingMs };
 
   const withPagesMs = await openPages(appUrl, photos.paths.slice(0, PHOTOS_ON_PAGES));
-  const softwareGraphics = /swiftshader|llvmpipe|software|basic render/i.test(stats.gpuName);
+  const softwareGraphics = drawsInSoftware;
   const taskTargets: Record<string, Verdict> = {};
   /** What counts is the first run, or the middle one of three. All of them are printed at the end. */
   const repeated: string[] = [];
@@ -248,14 +257,13 @@ try {
   await writeFile(join(root, "bench-results", "latest.json"), JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results, null, 2));
 
-  // The machine may stop for a moment. A change that is long by its own work misses the target anywhere, and so do several.
-  const wereHeldUp = softwareGraphics && longLayoutChanges.length <= MOST_HELD_UP_CHANGES && longLayoutChanges.every((processorMs) => processorMs < LAYOUT_TARGET_MS);
   console.log(`\nGraphics: ${stats.gpuName} (${results.graphics})`);
+  if (longLayoutChanges.length > 0) console.log(`\nThe layout changes over ${LAYOUT_TARGET_MS} ms in all three runs, where one missed the target, in ms of work:\n${longLayoutChanges.join("\n")}`);
   if (repeated.length > 0) console.log(`\nThe longest tasks of all three runs, where one missed a target. The middle one counts:\n${repeated.join("\n")}`);
   // Screens that say 60 are often a little slower, such as 59.94.
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
-    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
+    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: layoutVerdicts.includes("not met") || heldUpChanges > MOST_HELD_UP_CHANGES ? "not met" : layoutVerdicts.includes("not provable here") ? "not provable here" : "met",
     [`No part over ${TASK_TARGET_MS} ms for letters made of ${PHOTO_COUNT} photos with people`]: Math.max(firstWord!.longestPartMs, longestWordPartMs) < TASK_TARGET_MS ? "met" : "not met",
     ...taskTargets,
     [`Moving a photo in Freeform under ${MOVING_STEP_TARGET_MS} ms per step, ${PHOTO_COUNT} photos`]: draggingPhoto.movingInFreeform.median < MOVING_STEP_TARGET_MS ? "met" : "not met",
@@ -264,7 +272,8 @@ try {
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
     ...(softwareGraphics && !ownFolder && !options["pixel-ratio"] && { // What they were measured with.
       [`A frame costs at most ${MOST_FRAME_COST} times the reference: ${results.cost.frame}`]: results.cost.frame <= MOST_FRAME_COST ? "met" : "not met",
-      [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference or ${MOST_LAYOUT_MS} ms: ${results.cost.layoutChanges}, ${results.usualLayoutChangesMs} ms`]: results.cost.layoutChanges <= MOST_LAYOUT_COST || results.usualLayoutChangesMs <= MOST_LAYOUT_MS ? "met" : "not met",
+      [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference: ${results.cost.layoutChanges}`]: results.cost.layoutChanges <= MOST_LAYOUT_COST ? "met" : "not met",
+      [`No layout takes more than ${MOST_FOR_ONE_LAYOUT} times as long as the middle one: ${slowestLayout} ${slowestShare}`]: slowestShare <= MOST_FOR_ONE_LAYOUT ? "met" : "not met",
     }),
   };
 } finally {
@@ -278,6 +287,16 @@ if (Object.values(targets).includes("not provable here"))
 process.exitCode = Object.values(targets).includes("not met") ? 1 : 0;
 
 /** With software graphics a long task can be all waiting. One that is long by its own work misses the target anywhere. */
+function isSoftware(gpuName: string): boolean {
+  return /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+}
+
+/** The machine may stop for a moment. A change that is long by its own work misses the target anywhere, and so do several. */
+function changesVerdict(processorMsOfLong: readonly number[], softwareGraphics: boolean): Verdict {
+  if (processorMsOfLong.length === 0) return "met";
+  return softwareGraphics && processorMsOfLong.length <= MOST_HELD_UP_CHANGES && processorMsOfLong.every((ms) => ms < LAYOUT_TARGET_MS) ? "not provable here" : "not met";
+}
+
 function taskVerdict({ longestTasks, mostProcessorMs }: TaskSummary, softwareGraphics: boolean): Verdict {
   if (longestTasks.length === 0 || longestTasks[0]!.wallMs <= TASK_TARGET_MS) return "met";
   return softwareGraphics && mostProcessorMs <= TASK_TARGET_MS ? "not provable here" : "not met";
