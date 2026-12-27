@@ -5,8 +5,8 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeThings, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import type { FaceBox, Background, CanvasSize, CaptionStrips, Collage, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TilePlacements, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
@@ -22,7 +22,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, placesPhotosAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, sizeForPhoto, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, placesPhotosAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, sizeForPhoto, withoutThings, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -44,12 +44,15 @@ import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, isAllKept, lossIn } from "./keeping-notes.ts";
 import { noteContent, readFromKept } from "./kept-originals.ts";
+import { drawingOf } from "./word-drawings.ts";
+import { createLaterDesign } from "./later-design.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createShapeLaying } from "./shape-laying.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import type { AllPhotos } from "./all-photos.ts";
 import type { Exporting } from "./exporting.ts";
+import { createLaterCode } from "./later-code.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
 import type { SectionsState } from "./later-sections.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
@@ -221,6 +224,8 @@ let personMovedView = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
+/** Instead of the start page, and no frame has been drawn since. */
+let editorOpened = false;
 let savingRowHeight = 0;
 /** How far the lowest message reaches up from the bottom. */
 let otherMessagesTop = 0;
@@ -348,6 +353,7 @@ const searchPause = createQuietTime(500, () => {
 /** Saving and the photomosaic should work without a connection, but the photos come first. */
 function loadPartsSoon(): void {
   if (allPhotoIds().length === 0 || library.isImporting || library.isBringingBack) return;
+  loadSharing();
   void loadPartsAhead().then(() => {
     const { texts } = editing.choices;
     if (hasAskedForFonts || texts.length === 0) return;
@@ -1157,7 +1163,7 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
 }, announce, () => {
   askBeforeLosing();
   if (facesAreDue) requestFrame();
-}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
+}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, saveAsFile: async () => {}, sendFile: async () => {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
 
 /** Somebody is missing from them. In the collage's order. */
 function findCutPhotos(): readonly string[] {
@@ -1350,6 +1356,8 @@ const noteOpened = listenForBack([
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
+  dialogClosedBy("share-dialog", "ui-dialog-close button"),
+  dialogClosedBy("design-dialog", "#leave-design"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
@@ -1532,6 +1540,25 @@ const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => 
   await presetStrip.openLook(file);
   return true;
 });
+
+const designOpening = createLaterDesign(({ createDesignOpening, createDesignPictures }) =>
+  createDesignOpening(editing, comeBack, presetStrip.placedWell, createDesignPictures({ choices: () => editing.choices, library, renderer, placeThings, photosWithFaces, draw: pictureWith }), announce, drawingOf));
+const importSharing = createLaterCode(() => import("./sharing.ts"));
+let sharing: Promise<void> | undefined;
+/** Like the parts for saving, it comes once there are photos: without any, there is no Share. After a failure, the next call tries again. */
+function loadSharing(): void {
+  if (allPhotoIds().length === 0) return;
+  sharing ??= Promise.all([sectionsReady, importSharing()]).then(([{ canShareCollageFile }, { createSharing }]) => {
+    const canShare = canShareCollageFile();
+    createSharing(editing, { canShare, send: () => void (canShare ? exporting.sendFile() : exporting.saveAsFile()) }, announce);
+    element<HTMLButtonElement>("share").disabled = false;
+  }).catch((error) => {
+    console.warn("Share was not loaded:", error);
+    sharing = undefined;
+  });
+}
+addEventListener("online", loadSharing);
+void comeBack.then(loadSharing);
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -1770,6 +1797,8 @@ function addPhotos(files: readonly File[]): void {
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   if (isFirst) {
     presetStrip.useWaitingLook();
+    designOpening.useWaiting();
+    loadSharing();
     notePlaced();
   }
   if (!presetStrip.isForYouComing(isBeginning)) pageSpreading.offer(); // Now, so that the collage doesn't move once all are there.
@@ -1893,9 +1922,13 @@ function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
   const collage = collageFrom(page, photos.length);
   const { photoIds: ids, placements, angles, tints } = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photos, page);
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
-  const withOutline = { ...collage, outline };
-  return collagePicture({ ...captionsIn(page, ids), faces: [], collage: withOutline, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
-    renderer.drawApart(width, height, withOutline, ids, placements, angles, ids.map((id) => cropOf(id, page.crops)), ids.map((id) => page.ownAdjustments[id]), tints, ids.map(matchedPhotos.matchOf)));
+  return pictureWith(page, { ...collage, outline }, { photoIds: ids, placements, angles, tints });
+}
+
+function pictureWith(page: CollageChoices, collage: Collage, { photoIds: ids, placements, angles, tints }: TilePlacements, longerSide?: number): Promise<Blob | undefined> {
+  return collagePicture({ ...captionsIn(page, ids), faces: [], collage, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
+    loadPattern(collage.patternOnTop).catch(() => {}).then(() => // It is shown without it then.
+      renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id, page.crops)), ids.map((id) => page.ownAdjustments[id]), tints, ids.map(matchedPhotos.matchOf))), longerSide);
 }
 
 /** The copy opens at once, unless the person went on with something else meanwhile. Then it is in the list. */
@@ -1953,7 +1986,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && (!isShown(focused) || getComputedStyle(focused).visibility === "hidden")) || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty .choices button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -2437,7 +2470,7 @@ function drawCollageFrame(): void {
   const finished = library.takeArrivals(isComingBack);
   if (finished) {
     finishImport(finished);
-    alikePhotos.goOn();
+    setTimeout(alikePhotos.goOn); // All photos go to its worker, which takes a while with a thousand.
     if (isShapeDue()) return; // Their real sizes can give a shape other places.
   }
   if (isBringingBack && !library.isBringingBack) {
@@ -2472,6 +2505,11 @@ function drawCollageFrame(): void {
   }
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
   matchedPhotos.follow(allPhotoIds(), editing.choices.matching);
+  // With the first photos, the browser lays out the whole editor, which takes as long as placing a thousand of them. So each has a frame.
+  const hasJustOpened = editorOpened && !isComingBack && library.isImporting;
+  editorOpened = false;
+  stage.toggleAttribute("data-unplaced", hasJustOpened); // What was drawn last is somewhere else.
+  if (hasJustOpened) return requestFrame();
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
@@ -2640,7 +2678,8 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   keeping.notePlaces();
   pageStrip.show(editing.choices);
   pageSpreading.show(editing.choices);
-  if (openedCount > 0 && !isComingBack && (isFirstCollage() || (isBeginning && wasForYouOpen()))) presetStrip.openForYou();
+  // Not in the frame that also places all photos.
+  if (openedCount > 0 && !isComingBack && (isFirstCollage() || (isBeginning && wasForYouOpen()))) setTimeout(presetStrip.openForYou);
   isBeginning = false;
   if (openedCount > 0 && !isComingBack && pageSpreading.offered) news.push(pageSpreading.offered);
   if (allPhotoIds().length === 0) {
@@ -2776,7 +2815,7 @@ function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   const isEmpty = library.photosOf(allPhotoIds()).length === 0;
   if (isEmpty && !document.body.hasAttribute("data-empty")) keeping.listOthers();
-  if (document.body.hasAttribute("data-empty") !== isEmpty) stageResized = true; // The observer tells only after this frame.
+  if (document.body.hasAttribute("data-empty") !== isEmpty) [stageResized, editorOpened] = [true, !isEmpty]; // The observer tells only after this frame.
   document.body.toggleAttribute("data-empty", isEmpty);
   element("empty").hidden = !isEmpty;
   canvas.hidden = isEmpty;

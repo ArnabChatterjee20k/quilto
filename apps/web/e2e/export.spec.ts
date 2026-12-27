@@ -1394,7 +1394,7 @@ test("photos whose files get other photos of the same size are saved as they wer
 
 test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
   test.slow();
-  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
+  await page.route(/assets\/(start|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -2020,6 +2020,7 @@ test.describe("on a phone that can share files", () => {
     expect(await storedPictures(page)).toBe(1);
     await exportPicture(page, "JPEG", "Quick share");
     expect(await made()).toBe(1);
+    await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).evaluate((all: HTMLElement) => all.click());
     await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await exportPicture(page, "JPEG", "Quick share");
     expect(await made()).toBe(2);

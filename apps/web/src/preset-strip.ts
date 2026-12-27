@@ -958,6 +958,7 @@ export function createPresetStrip(
     if (samples.size > 0) {
       underway++;
       isFindingColors = true;
+      await new Promise((resolve) => setTimeout(resolve)); // Handing over a thousand of them takes a while, and the frame of the last photo has enough to do.
       const found = await backgrounds.findColors([...samples.values()]);
       underway--;
       if (colorsOf !== from) return;
