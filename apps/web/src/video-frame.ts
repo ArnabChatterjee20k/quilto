@@ -56,6 +56,9 @@ export function viewFor(collage: Collage, size: PictureSize, { zoom, fixed }: Pi
 /** Of its pixels across, for a shadow that moves. It has about as many pixels itself, and is drawn again each time. */
 const MOVING_SHARE = 0.5;
 
+/** On one another, because the colors under a text change all the time. */
+const SHADOWS = 3;
+
 /** What belongs to each photo, from the lowest to the topmost one of a moment. */
 export function inDrawingOrder<Item>(items: readonly Item[], { order }: Pick<VideoStill, "order">): readonly Item[] {
   return order ? order.map((i) => items[i]!) : items;
@@ -117,8 +120,8 @@ export async function createVideoPictures(
   const captionLayer = captions.length > 0 ? layer((onto) => drawCaptions(onto, captions, picture.captionFont, view)) : undefined;
   const stickers = picture.stickers.length > 0 ? layer((onto) => drawStickers(onto, picture.stickers, collage.canvas, view)) : undefined;
   const texts = picture.texts.length > 0 ? layer((onto) => drawTexts(onto, picture.texts, collage.canvas, view)) : undefined;
-  // Other photos come under them while the camera is close.
-  const bare = picture.texts.filter(({ backing }) => backing.kind === "none").map((text) => ({ ...text, backing: { kind: "shadow", color: clearFrom(text.color, "shadow") } as const }));
+  // Other photos come under them while the camera is close. So a dark text gets a light glow, and a light one a dark shadow, without the letters themselves.
+  const shadows = picture.texts.filter(({ backing }) => backing.kind === "none").map((text) => ({ ...text, color: [0, 0, 0, 0], backing: { kind: "shadow", color: clearFrom(text.color, "box") } }) as const);
   let shadowed: OffscreenCanvas | undefined;
   /** Half gray changes nothing, darker multiplies and lighter adds light. */
   const drawLight = (onto: OffscreenCanvasRenderingContext2D, moved?: Swayed) => {
@@ -168,9 +171,9 @@ export async function createVideoPictures(
     layCaptions(still);
     context.globalAlpha = still.stickerOpacity;
     if (stickers && still.stickerOpacity > 0) context.drawImage(stickers, 0, 0);
-    if (bare.length > 0 && still.textShadow) {
+    if (shadows.length > 0 && still.textShadow) {
       context.globalAlpha = still.textShadow;
-      context.drawImage((shadowed ??= layer((onto) => drawTexts(onto, bare, collage.canvas, view))), 0, 0);
+      context.drawImage((shadowed ??= layer((onto) => { for (let i = 0; i < SHADOWS; i++) drawTexts(onto, shadows, collage.canvas, view); })), 0, 0);
     }
     context.globalAlpha = 1;
     if (texts) context.drawImage(texts, 0, 0);
