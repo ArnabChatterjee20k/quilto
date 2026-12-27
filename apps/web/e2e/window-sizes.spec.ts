@@ -173,7 +173,11 @@ for (const [name, open, field, first, more] of [
     await words.selectText();
     await page.keyboard.type(first);
     // Something that asks for the layout before the page hears of the new window. A field that is hidden then loses the focus.
-    await page.evaluate(() => setInterval(() => document.body.offsetHeight));
+    await page.evaluate(() => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => port2.postMessage(document.body.offsetHeight);
+      port2.postMessage(0);
+    });
     await resizeWindow(page, half);
     await expect(words).toBeFocused();
     await page.keyboard.type(more);
