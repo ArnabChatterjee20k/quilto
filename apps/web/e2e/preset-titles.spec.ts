@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { openAllFonts } from "./fonts.ts";
 
 const offer = (page: Page) => page.locator("#offered-title");
 const preset = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
@@ -94,6 +95,7 @@ test("another offered title keeps a font that was chosen by hand", async ({ page
   await offer(page).click();
   await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
   const font = (name: string) => page.locator("#text-font").getByRole("radio", { name, includeHidden: true });
+  await openAllFonts(page);
   await font("Oswald").click();
   await expect(font("Oswald")).toBeChecked();
   await preset(page, "Love").click();
@@ -241,7 +243,7 @@ test("another offered title keeps the look that was chosen, also when its font i
   await offer(page).click();
   await expect(texts(page)).toContainText("Our wedding");
   await expect(sticker).toBeChecked();
-  await expect(page.locator("#text-font").getByRole("radio", { name: "Pacifico", includeHidden: true })).toBeChecked();
+  await expect(page.locator("#text-font + .more-fonts")).toHaveText("More fonts Pacifico");
 });
 
 test("a year is only offered when photos say when they were taken", async ({ page }) => {

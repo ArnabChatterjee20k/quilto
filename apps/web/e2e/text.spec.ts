@@ -5,6 +5,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { openAllFonts } from "./fonts.ts";
 
 let pageErrors: Error[];
 
@@ -20,6 +21,44 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
+});
+
+test("four fonts show at first, and the button below them names another one in use and opens all", async ({ page }) => {
+  const fonts = page.locator("#text-font").getByRole("radio");
+  const more = page.locator("#text-font + .more-fonts");
+  const namesShown = () => fonts.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+  const usual = ["Montserrat", "Fraunces", "Caveat", "Anton"];
+  await addText(page, "Mia");
+  expect(await namesShown()).toEqual(usual);
+  await expect(more).toHaveText("More fonts");
+  await fonts.nth(0).focus();
+  for (const name of ["Fraunces", "Caveat", "Anton", "Montserrat"]) {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#text-font").getByRole("radio", { name })).toBeFocused();
+  }
+  await page.keyboard.press("Tab");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(fonts).toHaveCount(14);
+  await page.locator("#text-font").getByRole("radio", { name: "Kalam" }).click();
+  await expect(more).toHaveText("More fonts Kalam");
+  await page.keyboard.press("Escape");
+  await page.locator("#text-list button").click();
+  await expect(fonts).toHaveCount(14); // Open for the whole visit.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+
+  await page.reload();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  expect(await namesShown()).toEqual(usual);
+  await expect(more).toHaveText("More fonts Kalam");
+  await page.locator("#title-place").getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(fonts.first()).toBeFocused(); // Keys still reach the row while none of the four is in use.
+  await more.click();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Kalam" })).toBeChecked();
 });
 
 test("a long text or a long word stays in one line of its section's heading", async ({ page }) => {
@@ -78,7 +117,7 @@ test("a title in a look follows the background, also after a reload, and gets wh
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   await expect(look(page, "Magazine")).toBeChecked();
-  await expect(page.locator("#text-font").getByRole("radio", { name: "Abril Fatface" })).toBeChecked();
+  await expect(page.locator("#text-font + .more-fonts")).toHaveText("More fonts Abril Fatface");
   await page.locator("#title-place").getByRole("radio", { name: "On the photos" }).click();
   await nextFrame(page);
   expect((await ink(page))!.colors).toEqual(["#1b1b1c", "#ffffff"]);
@@ -616,6 +655,7 @@ test("a kept text that is drawn with more room for its words is moved and resize
   test.slow();
   await page.route(/pacifico/, (route) => route.abort());
   await addText(page, "ФОТОГРАФИРОВАНИЕ\nMira");
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
   await page.waitForTimeout(600); // It is written half a second after a change.
@@ -719,6 +759,7 @@ for (const [what, comeBack] of [
       return route.abort();
     });
     await addText(page, "ЛЕТО");
+    await openAllFonts(page);
     await page.getByRole("radio", { name: "Pacifico" }).click();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
     if (what === "another text is added") {
@@ -747,6 +788,7 @@ for (const missing of ["cyrillic", "latin"])
       return asked[letters] === 1 || letters === missing ? route.abort() : route.continue();
     });
     await addText(page, "ЛЕТО Mira");
+    await openAllFonts(page);
     await page.getByRole("radio", { name: "Pacifico" }).click();
     await expect.poll(() => asked).toEqual({ latin: 1, cyrillic: 1 });
     const status = (letters: string) => page.evaluate((letters) => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && new RegExp(letters, "i").test(unicodeRange))?.status, letters);
@@ -766,6 +808,7 @@ test("letters are drawn in their font as soon as its file is there, also when an
   await page.route(/pacifico-latin-(?!ext)/, (route) => route.abort());
   const letIn = await holdFont(page, /pacifico-cyrillic-(?!ext)/);
   await addText(page, "ПУТЕШЕСТВИЕ Mira");
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font"); // The Latin file is given up.
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
@@ -783,6 +826,7 @@ test("letters are drawn in their font as soon as its file is there, also when an
 test("a kept text stays as it was made after a visit in which one of its font files is missing", async ({ page }) => {
   test.slow();
   await addText(page, "ПУТЕШЕСТВИЕ\nMira");
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Oswald" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
   const size = page.locator("#text-size").getByRole("slider");
@@ -849,6 +893,7 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
   expect(asked).toBe(1);
 
   // Only what the person does about it, or a connection that is back, is worth another try.
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
   await page.getByRole("radio", { name: "Montserrat" }).click();
@@ -861,6 +906,7 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
 
 test("fonts, sizes, colors and what is behind a text are one step each, and typing keeps them", async ({ page }) => {
   await addText(page, "Hello");
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
   await page.getByRole("radio", { name: "Outline", exact: true }).click();
@@ -877,7 +923,7 @@ test("fonts, sizes, colors and what is behind a text are one step each, and typi
   expect((await ring(page)).height).toBeGreaterThan(before.height);
   await page.locator("#text-words").focus();
   await page.keyboard.type(" there");
-  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.locator("#text-font + .more-fonts")).toHaveText("More fonts Pacifico");
   await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
   await page.locator("#undo").click();
   await expect(page.locator("#text-words")).toHaveValue("Hello");
@@ -918,6 +964,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     for (let i = 0; i < 8; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
 
+    await openAllFonts(page);
     for (const font of ["Pacifico", "Caveat"]) {
       await page.getByRole("radio", { name: font }).click();
       await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
@@ -1924,15 +1971,16 @@ for (const [what, meanwhile] of [
   });
   const asked = page.waitForRequest(/pacifico.*woff2/);
   await addText(page, "Seaside");
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await asked;
   const isShadow = what !== "the text is let go";
   await meanwhile(page);
-  if (isShadow) await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  if (isShadow) await expect(page.locator("#text-font + .more-fonts")).toHaveText("More fonts Pacifico");
   letIn();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
   if (!isShadow) await page.locator("#text-list button").click();
-  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.locator("#text-font + .more-fonts")).toHaveText("More fonts Pacifico");
   await expect(page.getByRole("radio", { name: isShadow ? "Shadow" : "Box", exact: true })).toBeChecked();
 });
 
@@ -2152,11 +2200,12 @@ test("a text after a title has the title's font and color, and gets a box on the
   await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
   await startTitle(page);
   await page.keyboard.type("Lake days");
+  await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await page.keyboard.press("Escape");
   await addText(page, "Mira & Jonas");
   await expect(page.getByRole("radio", { name: "Nothing", exact: true })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.locator("#text-font + .more-fonts")).toHaveText("More fonts Pacifico");
   await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
   await page.getByRole("radio", { name: "On the photos" }).click();
   await expect(page.getByRole("radio", { name: "Box", exact: true })).toBeChecked();
