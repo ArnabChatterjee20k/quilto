@@ -558,7 +558,7 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
 });
 
-test("when a photo is removed, the others only close the gap in a heart, and the same groups stay wide in a grid", async ({ page }) => {
+test("when a photo is removed, the others close the gap in a heart and hardly anybody moves, and the same groups stay wide in a grid", async ({ page }) => {
   await start(page, "Classic");
   await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(photos.length);
   /** With the keyboard, the one that is so many steps from the first. Gives its id. */
@@ -582,13 +582,24 @@ test("when a photo is removed, the others only close the gap in a heart, and the
   await choosePreset(page, "Sweetheart");
   await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(11);
   const { inShape } = await keptPlaces(page);
-  const gone = await remove(1);
-  const left = inShape.filter((id) => id !== gone);
-  expect((await keptPlaces(page)).inShape).toEqual(left);
+  const changed: number[] = [];
+  for (const steps of [1, 4, 8]) {
+    const gone = await remove(steps);
+    await page.waitForTimeout(1500); // Whoever would be cut now trades places with one other.
+    const [left, now] = [inShape.filter((id) => id !== gone), (await keptPlaces(page)).inShape];
+    expect(now.toSorted()).toEqual(left.toSorted());
+    changed.push(now.filter((id, i) => id !== left[i]).length);
+    await undo(page).click(); // In one step.
+    await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(inShape);
+  }
+  expect(Math.max(...changed)).toBeLessThanOrEqual(4);
+  await remove(1);
+  await page.waitForTimeout(1500);
+  const after = (await keptPlaces(page)).inShape;
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("10 photos", { timeout: 15_000 });
   await page.waitForTimeout(1500); // Looking at the faces again, and keeping.
-  expect((await keptPlaces(page)).inShape).toEqual(left);
+  expect((await keptPlaces(page)).inShape).toEqual(after);
 });
 
 test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {

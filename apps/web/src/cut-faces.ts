@@ -130,6 +130,37 @@ export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<s
   return swaps;
 }
 
+/**
+ * After photos were removed: each that showed everybody before and doesn't now trades places with the nearest one, if both then show everybody. All others stay.
+ * Gives which photo of `after` goes to each of its places.
+ */
+export function* placesShowingAgain(before: PhotosInPlaces, after: PhotosInPlaces, staying: ReadonlySet<string>): Generator<void, readonly number[]> {
+  const { collage, ids, photos, placements, crops } = after;
+  const photoAt = ids.map((_, i) => i);
+  const cut = yield* cuttingFacesInSteps(after);
+  if (cut.length === 0) return photoAt;
+  const wereCut = new Set((yield* cuttingFacesInSteps(before)).map((i) => before.ids[i]!));
+  const { isCut } = faceLooker(collage, placements, after.angles);
+  const smallest = SMALLEST * Math.min(collage.canvas.width, collage.canvas.height);
+  const isCutIn = (photo: number, place: number) => isCut(photos[photo]!, crops[photo], place, smallest);
+  const middleOf = (place: number): Point => ({ x: placements[place * 4]! + placements[place * 4 + 2]! / 2, y: placements[place * 4 + 1]! + placements[place * 4 + 3]! / 2 });
+  for (const from of cut) {
+    const photo = photoAt[from]!;
+    if (staying.has(ids[photo]!) || wereCut.has(ids[photo]!) || !isCutIn(photo, from)) continue; // It can have moved meanwhile.
+    yield;
+    const { x, y } = middleOf(from);
+    const nearest = photoAt.map((_, place) => ({ place, away: Math.hypot(middleOf(place).x - x, middleOf(place).y - y) })).sort((one, other) => one.away - other.away);
+    for (const [i, { place }] of nearest.entries()) {
+      if (i % PHOTOS_AT_ONCE === PHOTOS_AT_ONCE - 1) yield;
+      const other = photoAt[place]!;
+      if (place === from || staying.has(ids[other]!) || isCutIn(photo, place) || isCutIn(other, from)) continue;
+      [photoAt[from], photoAt[place]] = [other, photo];
+      break;
+    }
+  }
+  return photoAt;
+}
+
 /** Goes through a search without a pause. */
 export function inOneGo<Found>(search: Generator<void, Found>): Found {
   let step = search.next();

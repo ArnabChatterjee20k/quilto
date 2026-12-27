@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos } from "@quilto/engine";
+import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos, shapePlaces } from "@quilto/engine";
 import type { Photo } from "@quilto/engine";
 import { collageFrom, hasSameLook, isByDate, isOrderDue, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withEverybodyInShape, withoutPhotos, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -51,23 +51,45 @@ it("puts the oldest photo where the arrow begins and the newest at its tip, and 
   expect(withArrowByDate(heart, at, photosOf)).toBe(heart);
 });
 
-it("only closes the gap when a photo is removed, also when that cuts somebody, and locked photos keep their place", () => {
-  const remove = (choices: CollageChoices, ...ids: string[]) => withShapeOrder(withoutPhotos(choices, new Set(ids)), choices, photosOf);
-  const byDate = withArrowByDate(inShape(grid, { layout: { kind: "shape", form: "arrow", byDate: "due" } }), (id) => 1000 - Number(id.slice(6)), photosOf);
-  for (const shape of [heart, inShape(grid, { layout: { kind: "shape", form: "letters", words: "50" } }), byDate]) {
+it("only closes the gap when a photo is removed, except for people it would cut, who trade places with one photo each", () => {
+  // In every other photo, people stand on both sides.
+  const groupsOf = (choices: Pick<CollageChoices, "photoIds">): Photo[] => photosOf(choices).map(({ crop: _, ...photo }) => (Number(photo.id.slice(6)) % 2 ? photo : { ...photo, crop: { zoom: 1, faces: [0.06, 0.74].map((x) => ({ x, y: 0.12, width: 0.2, height: 0.25 })) } }));
+  const laid = (layout: CollageChoices["layout"]) => withShapeOrder({ ...grid, layout }, grid, groupsOf);
+  const nobody = (choices: Pick<CollageChoices, "photoIds">) => photosOf(choices).map(({ crop: _, ...photo }) => photo);
+  const remove = (choices: CollageChoices, ids: readonly string[], known = groupsOf) => withShapeOrder(withoutPhotos(choices, new Set(ids)), choices, known);
+  const cutIn = (choices: CollageChoices) => {
+    const photos = groupsOf(choices), order = orderOf(choices) ?? photos.map((_, i) => i), collage = collageFrom(choices, photos.length);
+    const inOrder = order.map((photo) => photos[photo]!);
+    const cut = photosCuttingFaces({ collage, photos: inOrder, placements: Float32Array.from(shapePlaces(photos, collage).flatMap(({ x, y, width, height }) => [x, y, width, height])), angles: undefined, crops: inOrder.map(({ crop }) => crop) });
+    return cut.map((i) => inOrder[i]!.id);
+  };
+  const byDate = withArrowByDate(laid({ kind: "shape", form: "arrow", byDate: "due" }), (id) => 1000 - Number(id.slice(6)), groupsOf);
+  let trades = 0;
+  for (const shape of [laid({ kind: "shape", form: "heart" }), laid({ kind: "shape", form: "letters", words: "50" }), byDate]) {
     const before = placesOf(shape);
-    for (const gone of [[before[0]!], [before[11]!, "photo-3"]]) {
-      const after = remove(shape, ...gone);
-      expect(placesOf(after)).toEqual(before.filter((id) => !gone.includes(id!)));
+    for (const gone of [...before.map((id) => [id!]), [before[11]!, "photo-3"]]) {
+      const left = before.filter((id) => !gone.includes(id!));
+      expect(placesOf(remove(shape, gone, nobody))).toEqual(left);
+      const after = remove(shape, gone), moved = left.filter((id, i) => id !== placesOf(after)[i]);
       expect(isByDate(after)).toBe(shape === byDate);
       expect(isOrderDue(after)).toBe(false); // It is still in the order of dates.
+      if (shape === byDate) {
+        expect(moved).toEqual([]);
+        continue;
+      }
+      const wereCut = cutIn(shape), inGap = cutIn(remove(shape, gone, nobody)).filter((id) => !wereCut.includes(id));
+      expect(cutIn(after).filter((id) => !wereCut.includes(id))).toEqual([]);
+      expect(moved.length).toBeLessThanOrEqual(2 * inGap.length);
+      trades += inGap.length;
+      // Whoever was placed by hand stays, also when the other photo of that swap is the one removed.
+      const byHand = { ...shape, placesTaken: Object.fromEntries(inGap.map((id) => [id, gone[0]!])) };
+      expect(placesOf(remove(byHand, gone))).toEqual(left);
     }
     const locked = { ...shape, lockedPhotoIds: [before[7]!, before[29]!] };
-    const after = placesOf(remove(locked, before[2]!));
+    const after = placesOf(remove(locked, [before[2]!]));
     expect([after[7], after[28]]).toEqual([before[7], before[29]]); // The last place is gone.
-    const others = (places: readonly (string | undefined)[]) => places.filter((id) => !locked.lockedPhotoIds.includes(id!) && id !== before[2]);
-    expect(others(after)).toEqual(others(before));
   }
+  expect(trades).toBeGreaterThan(2);
 });
 
 it("sorts an arrow again when photos come or its size changes, until somebody moves photos by hand", () => {

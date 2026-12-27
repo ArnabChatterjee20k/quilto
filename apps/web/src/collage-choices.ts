@@ -2,8 +2,8 @@ import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdju
 import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
-import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
-import type { Swap } from "./cut-faces.ts";
+import { inOneGo, placesShowingAgain, swapsToShowFaces } from "./cut-faces.ts";
+import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -727,7 +727,7 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 
 /**
  * What a change means for which photo is where in a shape: once, when the shape or the canvas changes, photos come, or the same shape is chosen again without an
- * order, people go where nothing cuts them. After that everybody stays, and when photos go, the others only close the gap. Locked photos stay anyway. `photosOf` gives the photos with their faces.
+ * order, people go where nothing cuts them. After that everybody stays, and when photos go, the others only close the gap, except for people that this would cut. Locked photos stay anyway. `photosOf` gives the photos with their faces.
  */
 export const withShapeOrder = (after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices => inOneGo(shapeOrderInSteps(after, before, photosOf));
 
@@ -739,12 +739,33 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   const known = new Set(before.photoIds);
-  if (isSameShape && !before.isFreeform && isSame(after.size, before.size) && after.photoIds.length < before.photoIds.length && after.photoIds.every((id) => known.has(id))) return after;
+  if (isSameShape && !before.isFreeform && isSame(after.size, before.size) && after.photoIds.length < before.photoIds.length && after.photoIds.every((id) => known.has(id))) return yield* withPeopleStillWhole(after, before, photosOf);
   const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
   if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return withRowsKept(after, before);
   const { order, rowsFor: _, ...unordered } = shape, shaped = isSameShape && order ? { ...unordered, order } : unordered;
   if (isByDate(after)) return { ...after, layout: { ...shaped, byDate: "due" } };
   return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
+}
+
+/** Once others have closed the gap of removed photos: whoever was whole before and is cut now trades places with one photo near them. In an order that somebody chose, nobody does. */
+function* withPeopleStillWhole(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): Generator<void, CollageChoices> {
+  const [now, former] = [photosOf(after), photosOf(before)];
+  if (isByDate(after) || now.length < after.photoIds.length || former.length < before.photoIds.length || !now.some(({ crop }) => crop?.faces?.length)) return after;
+  function* placed(choices: CollageChoices, photos: readonly Photo[]): Generator<void, PhotosInPlaces & { readonly order: readonly number[] }> {
+    const shape = choices.layout as ShapeLayout;
+    yield* widestGapInSteps(shape, { x: 0, y: 0, ...spaceFor(choices) }); // The collage asks for it.
+    const collage = collageFrom(choices, photos.length), order = usableOrder(shape.order, photos.length);
+    const places = yield* shapePlacesInSteps(photos, collage);
+    const inOrder = order.map((photo) => photos[photo]!);
+    return {
+      collage, order, ids: inOrder.map(({ id }) => id), photos: inOrder, placements: Float32Array.from(places.flatMap(({ x, y, width, height }) => [x, y, width, height])),
+      angles: undefined, crops: inOrder.map(({ crop }) => crop),
+    };
+  }
+  const there = yield* placed(after, now);
+  yield;
+  const photoAt = yield* placesShowingAgain(yield* placed(before, former), there, new Set([...after.lockedPhotoIds, ...Object.keys(after.crops), ...Object.keys(before.placesTaken)])); // One that was swapped with a removed photo has no other place any more.
+  return photoAt.every((photo, place) => photo === place) ? after : { ...after, layout: { ...(after.layout as ShapeLayout), order: photoAt.map((photo) => there.order[photo]!) } };
 }
 
 /** As in `collageFrom`, but without the gap, which takes long to find for letters. */
