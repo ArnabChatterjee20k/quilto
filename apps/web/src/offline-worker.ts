@@ -43,7 +43,8 @@ const page = own.registration.scope;
 const assets = `${page}assets/`;
 
 own.addEventListener("install", () => void own.skipWaiting());
-own.addEventListener("activate", (event) => event.waitUntil(own.clients.claim()));
+// Nothing waits for it: beside a page of an earlier version, Safari never says that it's done, and until then no page would get an answer.
+own.addEventListener("activate", () => void own.clients.claim());
 
 own.addEventListener("fetch", (event) => {
   const { method, mode, url } = event.request;

@@ -39,7 +39,8 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async () => {
   disconnect();
   await rm(site.folder, { recursive: true });
-  expect(pageErrors).toEqual([]);
+  // WebKit also counts each file that can't be loaded.
+  expect(pageErrors.filter(({ message }) => !/Load failed|Cannot load http/.test(message))).toEqual([]);
 });
 
 async function connect(): Promise<void> {
