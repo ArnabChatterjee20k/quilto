@@ -11,7 +11,7 @@ import { WIDEST } from "./text-fitting.ts";
 import { areaOf, belowEachOther, evenlyBetween, isApart, liesOn, nearestFree, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { smallestToRead } from "./title-strip.ts";
-import { asUnmovedAs, unmovedText } from "./unmoved-texts.ts";
+import { asUnmovedAs, unmovedText, withLookByApp } from "./unmoved-texts.ts";
 import { lookWhereItLands } from "./unreadable-texts.ts";
 
 /** What texts lie on, once the photos are in their new places. */
@@ -169,7 +169,7 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
     let next = hasMoved ? asUnmovedAs(stored, changeText([stored], stored.id, { x: stored.x + (to.x - from.x) / canvas.width, y: stored.y + (to.y - from.y) / canvas.height, size: stored.size * own, width: stored.width * own })[0]!) : stored;
     const lookFrom = unmovedText(stored)?.lookFrom;
     // It can come to lie on photos, or beside them.
-    if (lookFrom && !stored.hasUsualColor) next = asUnmovedAs(next, changeText([next], next.id, lookWhereItLands(lookFrom, below.isBesidePhotos(textFrame({ ...next, width: WIDEST }, canvas)), after.background))[0]!);
+    if (lookFrom && !stored.hasUsualColor) next = withLookByApp(next, lookWhereItLands(lookFrom, below.isBesidePhotos(textFrame({ ...next, width: WIDEST }, canvas)), after.background));
     if (hasMoved) otherCanvas.noteFound(stored, next, canvas);
     return next;
   });

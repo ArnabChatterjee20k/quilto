@@ -1,6 +1,7 @@
 import { chromium, expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { openRow } from "./export-rows.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
@@ -123,7 +124,11 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
       await page.keyboard.press("Escape");
       await page.locator("#export").click();
       await expect(page.locator("#save-picture")).toBeVisible();
+      await expect.soft(page.locator("#save-picture")).toBeInViewport({ ratio: 1 });
       expect.soft(await faults(page), "in Export").toEqual([]);
+      for (const row of ["export-file", "collage-file"] as const) await openRow(page, row);
+      await expect.soft(page.locator("#save-picture")).toBeInViewport({ ratio: 1 });
+      expect.soft(await faults(page), "in Export, with its rows open").toEqual([]);
       expect(await letterSize(page, "#save-picture")).toBeCloseTo(15 * grown, 1);
       await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
       for (const group of ["Arrive", "Camera", "Movement"]) {
@@ -367,8 +372,8 @@ for (const size of [{ width: 320, height: 568 }, { width: 480, height: 320 }])
       await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
         await addPhotos(page);
         await page.locator("#export").click();
-        await expect(page.locator("#export-scale ui-segmented-control-item:visible").first()).toBeVisible();
-        for (const canShare of [false, true])
+        for (const canShare of [false, true]) {
+          if (canShare) for (const row of ["export-file", "collage-file"] as const) await openRow(page, row);
           expect(await page.locator("#export-dialog ui-dialog-content").evaluate((dialog, canShare) => {
             document.getElementById("share-picture")!.hidden = !canShare;
             document.getElementById("go-to-note")!.hidden = false; // As when there is more to read.
@@ -381,6 +386,7 @@ for (const size of [{ width: 320, height: 568 }, { width: 480, height: 320 }])
             };
             return [...dialog.querySelectorAll("button, span, strong, ui-segmented-control-item")].filter((part) => isOutside(part.getBoundingClientRect()) || isOutside(words(part))).map((part) => part.id || part.textContent);
           }, canShare), `${percent} %`).toEqual([]);
+        }
       });
   });
 

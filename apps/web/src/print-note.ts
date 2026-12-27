@@ -16,6 +16,12 @@ export function purposeOf(size: ChosenSize, choice: keyof typeof pictureScales, 
   return choice !== "full-quality" ? `For a ${choice === "large-print" ? "larger" : "smaller"} print, ${paperOf(size, scale)}` : `For printing, ${typeof size === "string" ? sizeName(size) : paperOf(size, 1)}`;
 }
 
+/** The same without what it is good for. */
+export function shortPurposeOf(...[size, choice, scale]: Parameters<typeof purposeOf>): string {
+  const purpose = purposeOf(size, choice, scale);
+  return `${purpose[0]!.toLowerCase()}${(sheetOf(size) && choice !== "quick-share" ? purpose : purpose.split(",")[0]!).slice(1)}`;
+}
+
 /** The paper that a size in cm or inches prints on, `scale` times as wide. */
 export function paperOf(size: ChosenSize, scale: number): string {
   const { width, height, unit } = typeof size === "string" ? { ...sheetOf(size)!, unit: "cm" } : size;
@@ -42,7 +48,7 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
     if (softly) return `Prints ${printed}${softly}`;
     if (scale < 1) return ""; // For messages.
     const paper = largestPaper((width * CM_PER_INCH) / PRINT_DPI, (height * CM_PER_INCH) / PRINT_DPI);
-    return paper ? `Good for prints up to ${paper}.` : scale > 1 ? `Prints sharply up to ${printed}.` : ""; // Smaller ones are for screens.
+    return paper ? `Prints well up to ${paper.replaceAll(" ", "\u00a0")}.` : scale > 1 ? `Prints sharply up to ${printed}.` : ""; // Smaller ones are for screens.
   }
   const printed = paperOf(size, paperScale);
   if (softly) return `Prints ${printed}${softly}`;
