@@ -154,7 +154,7 @@ test("a photo that comes from its small copy is at its faces at once, without lo
     };
   });
   await page.reload();
-  const [photo] = await generatePhotos(page, [{ name: "face.jpg", width: 1200, height: 5000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]);
+  const [photo] = await generatePhotos(page, [{ name: "face.jpg", width: 1200, height: 6000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]);
   const path = test.info().outputPath(photo!.name);
   await writeFile(path, photo!.buffer);
   const searches = () => page.evaluate(() => (window as unknown as { searches: number[] }).searches);
