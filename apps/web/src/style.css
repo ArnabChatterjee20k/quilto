@@ -3124,7 +3124,8 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
-#by-date-row:not([hidden]) {
+#by-date-row:not([hidden]),
+#background-across-row:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;

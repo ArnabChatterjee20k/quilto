@@ -267,6 +267,14 @@ export interface Collage {
   readonly background: Background | Color;
   /** Over the background and under everything else. */
   readonly patternOnTop?: PatternOnTop;
+  /** With it, the background and its pattern go on across several pages next to each other, and this one shows its part. */
+  readonly pageAmong?: PageAmong;
+}
+
+/** One of several pages of the same size. The first has `index` 0. */
+export interface PageAmong {
+  readonly index: number;
+  readonly count: number;
 }
 
 /**

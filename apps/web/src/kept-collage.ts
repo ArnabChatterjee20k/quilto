@@ -102,11 +102,11 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages" | "goesOver">> | undefined, isAsBytes = false): number {
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "isBackgroundAcross" | "matching" | "pages" | "goesOver">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   const everyPage: readonly (Partial<Page> | null | undefined)[] = [choices, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some : []))];
-  if (pages && everyPage.some((page) => page?.goesOver)) return OVER_CUT_FORMAT;
+  if (pages && (choices?.isBackgroundAcross || everyPage.some((page) => page?.goesOver))) return OVER_CUT_FORMAT;
   if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   const layouts = everyPage.map((page) => page?.layout);
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
@@ -239,7 +239,7 @@ class Unreadable extends Error {}
 type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
-const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges">]-?: Reader<CollageChoices[Name]> } = {
+const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "pageAmong">]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
   matching: (value) => {
@@ -251,6 +251,7 @@ const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges">]-?: Re
     const { share, photoId: id } = fieldsOf(value) ?? {};
     return { photoId: photoId(id), share: number(share, overCutLimits.min, overCutLimits.max) };
   },
+  isBackgroundAcross: yesOrNo,
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],

@@ -702,7 +702,7 @@ export function createRenderer(
     if (disposed) return;
     const startedAt = performance.now();
     drawCalls = 0;
-    if (collage) backgroundDrawing.prepare(background, wholeCanvas(collage), apart !== undefined);
+    if (collage) backgroundDrawing.prepare(background, backgroundArea(collage).canvas, apart !== undefined);
     const { width: widthPx, height: heightPx } = apart ?? element;
     if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
     gl!.viewport(0, 0, widthPx, heightPx);
@@ -718,6 +718,9 @@ export function createRenderer(
       const offsetY = place.offsetY - (collage.within?.y ?? 0) * scale;
       const right = offsetX + outer.width * scale;
       const bottom = offsetY + outer.height * scale;
+      // It can go on across several pages. Then this one shows its part of it.
+      const { canvas: behind, x: startsAt } = backgroundArea(collage);
+      const behindPlace = { scale, offsetX: offsetX - startsAt * scale, offsetY };
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
@@ -732,20 +735,20 @@ export function createRenderer(
         const plain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0 ? background.color : undefined;
         // Everything it depends on.
         const key = apart || (plain && !patternOnTop) ? undefined
-          : JSON.stringify([background, backgroundPictureCount, patternOnTop, outer, scale, offsetX, offsetY, widthPx, heightPx, checkerPx]);
+          : JSON.stringify([background, backgroundPictureCount, patternOnTop, behind, startsAt, scale, offsetX, offsetY, widthPx, heightPx, checkerPx]);
         if (key === undefined || !finishedBackground.show(key)) {
           if (plain) {
             const [red, green, blue, opacity] = plain;
             gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
             gl!.clear(gl!.COLOR_BUFFER_BIT);
           } else {
-            backgroundDrawing.draw(background, outer, { scale, offsetX, offsetY }, heightPx, checkerPx);
+            backgroundDrawing.draw(background, behind, behindPlace, heightPx, checkerPx);
             drawCalls++;
           }
           // It goes with the background, so it is also around a frame.
           const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
           if (patternOnTop && !isMissing) {
-            patternDrawing.draw(patternOnTop, outer, { scale, offsetX, offsetY }, heightPx);
+            patternDrawing.draw(patternOnTop, behind, behindPlace, heightPx);
             drawCalls++;
           } else if (patternOnTop && !apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
           if (key !== undefined && !isMissing) {
@@ -1354,6 +1357,13 @@ export function createRenderer(
       whole = undefined;
     },
   };
+}
+
+/** What the background is laid out on, and where this page starts in it, in canvas pixels. */
+function backgroundArea(collage: Collage): { readonly canvas: { readonly width: number; readonly height: number }; readonly x: number } {
+  const { width, height } = wholeCanvas(collage);
+  const { index, count } = collage.pageAmong ?? { index: 0, count: 1 };
+  return { canvas: { width: width * count, height }, x: width * index };
 }
 
 function asBackground(background: Collage["background"]): Background {

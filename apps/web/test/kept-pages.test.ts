@@ -102,6 +102,14 @@ describe("a kept collage with several pages", () => {
     expect(broken.choices.goesOver).toBeNull();
   });
 
+  it("keeps one background across all pages, in the same format, and one page alone needs none", async () => {
+    const choices = { ...three(), isBackgroundAcross: true };
+    expect(formatFor(choices)).toBe(OVER_CUT_FORMAT);
+    expect(formatFor({ ...choices, pages: null })).toBe(formatFor({ ...three(), pages: null }));
+    const { choices: opened, isRepaired } = read(await unpackCollage(packCollage(keptAs(choices), false)));
+    expect([opened, isRepaired]).toEqual([choices, false]);
+  });
+
   it("has the format it always had with a single page", () => {
     const single = { ...startingChoices, photoIds: idsOf(2) };
     expect(formatFor(single)).toBe(KEPT_FORMAT);

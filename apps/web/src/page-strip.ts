@@ -1,4 +1,5 @@
 import { isSame } from "@quilto/engine";
+import { pageAmongOf } from "./background-across.ts";
 import { edgesOf, hasEdges } from "./over-cut.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
@@ -46,8 +47,8 @@ interface ShownPictures {
 }
 
 /** Everything in it counts, so that nothing is forgotten. What is the same object is the same, only `usuals` are made anew for each page. */
-const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
-  && isSame(edgesOf(one), edgesOf(other));
+const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || key === "pageAmong" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
+  && isSame(edgesOf(one), edgesOf(other)) && isSame(pageAmongOf(one), pageAmongOf(other));
 
 /** `choicesNow` has the choices with everything that a page needs when it isn't open any more. */
 export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, announce: (text: string) => void): PageStrip {

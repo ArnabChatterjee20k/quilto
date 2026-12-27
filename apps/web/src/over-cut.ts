@@ -1,3 +1,4 @@
+import { pageAmongOf, showsAcross } from "./background-across.ts";
 import { cropBesideFaces, overCutShare, photoArea, placeOverCut } from "@quilto/engine";
 import type { Collage, FaceBox, Photo, PhotoAdjustments, PhotoCrop, TilePlacements } from "@quilto/engine";
 import { insideOf, marginFor, pixelsOf } from "./collage-choices.ts";
@@ -87,7 +88,7 @@ export function placedWithEdges(photos: readonly Photo[], choices: CollageChoice
 }
 
 /** A photo goes over from this page or to it, so both have to be saved at the same scale. */
-export const isJoined = (choices: CollageChoices): boolean => Object.keys(edgesOf(choices)).length > 0;
+export const isJoined = (choices: CollageChoices): boolean => Object.keys(edgesOf(choices)).length > 0 || (pageAmongOf(choices) !== undefined && showsAcross(choices));
 
 /** The own colors of a photo. One that comes over from the page before brings them along. */
 export function adjustmentsOnPage(choices: CollageChoices, photoId: string): PhotoAdjustments | undefined {

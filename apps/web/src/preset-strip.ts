@@ -648,7 +648,7 @@ export function createPresetStrip(
         }
         // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
         const behind = choices.background.kind === "photo" && !choices.keepBackground
-          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }, collage.patternOnTop) : null;
+          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }, collage.patternOnTop, collage.pageAmong) : null;
         if (preview.drawnFor !== drawnFor) return behind?.close();
         preview.picture.width = image.width;
         preview.picture.height = image.height;

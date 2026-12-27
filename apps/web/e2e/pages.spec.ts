@@ -291,6 +291,48 @@ test("a video shows the page that was open when it was saved, and says so, also 
   expect(difference).toBeLessThan(4);
 });
 
+test("one background goes on across all pages, and their files meet in it", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, [2, 2, 2]);
+  await page.locator("#background-tab").evaluate((tabs) => (tabs.closest("details")!.open = true));
+  await page.locator("#background-tab").getByRole("radio", { name: "Gradient", exact: true }).click();
+  await page.locator("aside label", { has: page.getByRole("radio", { name: "Tangerine", exact: true }) }).first().click();
+  const across = page.getByRole("checkbox", { name: "One background across all pages" });
+  await expect(across).toBeHidden(); // There is one page.
+  await spread(page, 3);
+  await page.locator("#background-tab").evaluate((tabs) => (tabs.closest("details")!.open = true));
+  await expect(across).not.toBeChecked();
+  const save = async (at: number) => {
+    await pagesOf(page).nth(at).click();
+    await page.locator("#export").click();
+    await page.getByRole("radio", { name: "PNG" }).click();
+    await page.getByRole("radio", { name: "This page", exact: true }).click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+    return (await readFile(await file.path())).toString("base64");
+  };
+  /** How far the last column of one is from the first of the other, and the first columns of both. */
+  const compare = (files: readonly string[]) => page.evaluate(async (files) => {
+    const [one, other] = await Promise.all(files.map(async (file) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return (x: number) => context.getImageData((x + image.width) % image.width, 0, 1, image.height).data;
+    })) as [(x: number) => Uint8ClampedArray, (x: number) => Uint8ClampedArray];
+    const apart = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]!), 0) / a.length;
+    return { atCut: apart(one(-1), other(0)), atStart: apart(one(0), other(0)) };
+  }, files);
+  const alone = await compare([await save(0), await save(1)]);
+  expect(alone.atStart).toBeLessThan(1);
+  expect(alone.atCut).toBeGreaterThan(5);
+  await across.click();
+  await expect(across).toBeChecked();
+  const joined = await compare([await save(0), await save(1)]);
+  expect(joined.atCut).toBeLessThan(1);
+  expect(joined.atStart).toBeGreaterThan(5);
+  await page.locator("#undo").click();
+  await expect(across).not.toBeChecked();
+});
+
 test("a preset shows in the small pictures of all pages, and then nothing is drawn any more", async ({ page }) => {
   await start(page, [2, 2, 2, 2]);
   await spread(page, 4);
