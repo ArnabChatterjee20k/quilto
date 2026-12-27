@@ -55,6 +55,7 @@ const TELLS_WHAT_IT_GETS = `addEventListener("message", (event) => {
 
 for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, each exactly as when it is open, ${isDrawn ? "to the last pixel" : "with faces, a frame and a photomosaic"}`, async ({ page }) => {
   test.setTimeout(300_000);
+  page.on("console", (m) => { if (m.text().startsWith("NOTE")) console.log(m.text()); });
   await start(page, [3, 4, 6]);
   if (!isDrawn) { // The only one on the first day that shows somebody.
     const [photo] = await generatePhotos(page, [{ name: "face.jpg", width: 600, height: 600, color: "#7fa8c9", face: [0.5, 0.3, 0.12] }]);
@@ -93,9 +94,12 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
       await exportButton(page).click();
       await page.getByRole("radio", { name: "This page", exact: true }).click();
       const { bytes } = await saved(page);
+      await page.evaluate(() => (window as any).tellFaces());
       await page.locator("#dismiss-saving-result").click(); // They wait for that.
+      const told = JSON.parse(bytes.toString());
+      console.log("NOTE got", JSON.stringify({ photos: told.photos, crops: told.crops }).slice(0, 700));
       expect(JSON.parse(bytes.toString()).crops.some((crop?: { faces?: unknown }) => crop?.faces)).toBe(true);
-    }).toPass({ timeout: 120_000, intervals: [3000] }); // Found faces are used once nothing was pressed for a second.
+    }).toPass({ timeout: 45_000, intervals: [3000] }); // Found faces are used once nothing was pressed for a second.
     await exportButton(page).click();
     await page.getByRole("radio", { name: "All 3 pages" }).click();
     await page.keyboard.press("Escape");

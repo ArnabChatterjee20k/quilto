@@ -2267,11 +2267,17 @@ function revealWhole(photoId: string): void {
  */
 function useFacesSoon(): void {
   facesAreDue = true;
+  note("due");
   requestFrame();
 }
 
 /** Photos don't move in their frames while the person does something, or before a picture of them was shared. With another layout or after a Shuffle everything moves anyway. */
+let lastNo = "";
+const note = (...what: unknown[]) => console.log("NOTE", Math.round(performance.now()), ...what);
+(window as any).tellFaces = () => note("STATE", JSON.stringify({ due: facesAreDue, quiet: quietTime.isQuiet, pressed: isPressed, dragging: isDragging(), cropping: cropping.photoId, hasPicture: exporting.hasPicture, saving: exporting.isSaving, allNew: allPlacesAreNew, shapeDue: isShapeDue(), collageDue: isCollageDue, page: editing.choices.photoIds.map((id) => [library.fileOf(id).name, library.facesOf(id)?.length, library.foundFacesOf(id) === "to come" ? "to come" : library.foundFacesOf(id)?.length, editing.choices.crops[id], drawn.indexes.has(id)]) }));
 function mayUseFaces(): boolean {
+  const no = [isPressed && "pressed", isDragging() && "dragging", cropping.photoId !== undefined && "cropping", exporting.hasPicture && "hasPicture", !facesAreDue && "notDue", !quietTime.isQuiet && "notQuiet", allPlacesAreNew && "ALLNEW"].filter(Boolean).join();
+  if (no !== lastNo) note("asked, against:", lastNo = no);
   if (isPressed || isDragging() || cropping.photoId !== undefined || exporting.hasPicture) return false; // Typing can take minutes.
   if (!allPlacesAreNew && !(facesAreDue && quietTime.isQuiet)) return false;
   facesAreDue = false;
@@ -2326,6 +2332,7 @@ function drawCollageFrame(): void {
   const areFacesUsed = mayUseFaces();
   const withNewFaces = areFacesUsed ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
+    note("TAKEN", withNewFaces.map((id) => library.fileOf(id).name + " on open page " + editing.choices.photoIds.includes(id)).join());
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();

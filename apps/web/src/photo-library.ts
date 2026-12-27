@@ -320,6 +320,7 @@ export function createPhotoLibrary(
     unsearched.delete(photoId);
     isFindingFaces = true;
     searchedNow = photoId;
+    console.log("NOTE", Math.round(performance.now()), "search", library.get(photoId)?.file.name, picture.size);
     startedFaceWorker().postMessage({ photoId, picture } satisfies FaceRequest);
   }
 
@@ -353,6 +354,7 @@ export function createPhotoLibrary(
   }
 
   function noteFaces({ photoId, faces }: FacesOfPhoto): void {
+    console.log("NOTE", Math.round(performance.now()), "answer", library.get(photoId)?.file.name, String(faces?.length), "has already", hasFaces(photoId), "left", unsearched.size);
     const entry = library.get(photoId);
     const isKnown = hasFaces(photoId); // Since this search began.
     if (!faces) failedToSearch.add(photoId);
@@ -600,6 +602,7 @@ export function createPhotoLibrary(
       return withoutRoom.size;
     },
     findFacesIn(photoId, picture) {
+      console.log("NOTE", Math.round(performance.now()), "findFacesIn", library.get(photoId)?.file.name, hasFaces(photoId));
       if (!library.has(photoId) || hasFaces(photoId)) return;
       unsearched.set(photoId, picture);
       findFaces();
