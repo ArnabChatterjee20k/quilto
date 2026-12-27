@@ -484,7 +484,7 @@ test("leaving asks while an image of one's own is opened for the background, unt
   expect(wasAsked.filter((seen) => seen.endsWith("doesn't ask"))).toEqual(["opened, kept: doesn't ask"]);
   await page.reload();
   await expectPhotos(page, 2);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
 
   await images("hold");
   await page.locator("#background-file").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no picture") });
@@ -543,7 +543,7 @@ test("an image of one's own that wasn't kept before the page went is named at th
   await kept(page, 3);
   await page.reload();
   await expectPhotos(page, 2);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await expect(note).toBeHidden();
 
   // The message goes once another image is chosen, and a long name doesn't push it out of sight.
