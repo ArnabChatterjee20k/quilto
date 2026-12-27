@@ -24,11 +24,13 @@ const round = (page: Page) => page.locator("#photo-round");
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 
 let pageErrors: Error[];
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
   test.slow(); // Finding faces takes seconds.
-  return page.goto("/");
+  await page.goto("/");
+  // These drawn photos look alike, and what is said about that goes first.
+  await page.addStyleTag({ content: "#sorting-note { display: none; }" });
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 

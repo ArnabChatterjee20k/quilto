@@ -12,6 +12,11 @@ import type { Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Pho
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
+import { sortOut } from "./sorting-out.ts";
+import type { SortGroup } from "./sorting-out.ts";
+import { smallPictureOf } from "./small-picture.ts";
+import { createPeopleComparison } from "./people-comparison.ts";
+import { createSortingNote } from "./sorting-note.ts";
 import { createAllPhotos } from "./all-photos.ts";
 import { createArrowDates } from "./arrow-dates.ts";
 import { listenForBack } from "./back-button.ts";
@@ -30,7 +35,7 @@ import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
@@ -299,7 +304,11 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
   keeping.addFaces(photoId, faces);
   keepFacesWithCopy(library.fileOf(photoId), faces);
   presetStrip.goOnSuggesting();
-}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
+  noteFacesToSort();
+}, () => {
+  useFacesSoon();
+  noteFacesToSort(); // The last ones can have failed.
+}, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
   loadPhotos();
   layoutChanged = true;
   keepFocus(showScreen);
@@ -331,7 +340,11 @@ addEventListener("online", () => {
   loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
-const alikePhotos = createAlikePhotos(library, allPhotoIds, () => isPressed || !searchPause.isQuiet);
+const alikePhotos = createAlikePhotos(library, allPhotoIds, () => isPressed || !searchPause.isQuiet, () => {
+  sortingNote.ask();
+  allPhotos.noteCompared();
+  requestFrame();
+});
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -430,6 +443,20 @@ let laidInShape: CollageChoices | undefined;
 /** Lays them as if their faces had been known then. Unset when they were. */
 let layAgain: (() => Iterator<void, CollageChoices>) | undefined;
 /** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
+/** Faces are still to be looked for in one of them, or their people to be compared. */
+const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
+const people = createPeopleComparison((id) => {
+  const faces = library.foundFacesOf(id);
+  return typeof faces === "object" ? faces : []; // It can be gone by now.
+}, async (id) => {
+  const photo = photoOf(id);
+  return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
+}, noteFacesToSort);
+/** What sorting out waited for is known now. */
+function noteFacesToSort(): void {
+  sortingNote.noteFaces();
+  allPhotos.noteFaces();
+}
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
@@ -854,6 +881,11 @@ const allPhotos = createAllPhotos(renderer, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
+  isChosen: isChosenPhoto,
+  areFacesToCome,
+  get isComparing() {
+    return alikePhotos.isComparing;
+  },
   get lockedIds() {
     return editing.choices.lockedPhotoIds;
   },
@@ -869,6 +901,8 @@ const allPhotos = createAllPhotos(renderer, {
     return text;
   },
   hideRemoved,
+  sortOut: sortedOut,
+  noteSorting: () => sortingNote.answer(),
 }, () => {
   textPanel.stopTyping();
   textPicking.pick(undefined);
@@ -1052,7 +1086,8 @@ const everybodyNote = createEverybodyNote({
     return isPressed || isDragging() || library.isImporting || layoutChanged;
   },
   get isWaiting() {
-    return coveringNote.isShown; // A hidden face is worse than one that is cut off.
+    // A hidden face is worse than one that is cut off, and photos that go change all places.
+    return coveringNote.isShown || sortingNote.goesFirst;
   },
   showEverybody() {
     const { choices } = editing;
@@ -1084,6 +1119,18 @@ const coveringNote = createCoveringNote({
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
+const sortingNote = createSortingNote({
+  sortOut: sortedOut,
+  get photoIds() {
+    return editing.choices.photoIds;
+  },
+  look: (groups) => allPhotos.openGroups(groups),
+  areFacesToCome,
+  findFacesSooner: library.findFacesSooner,
+  get isSaying() {
+    return performance.now() - saidAt < TIME_TO_READ_MS || isMosaicDue || library.isImporting || [...document.querySelectorAll("#stage .message:not(#sorting-note)")].some(isShown);
+  },
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
@@ -2345,6 +2392,7 @@ function finishStep(): void {
     if (textPicking.finishStep() === "stickers") coveringNote.ask();
   }
   coveringNote.follow();
+  sortingNote.follow();
 }
 
 /** The photo toolbar can have gone since the last frame. */
@@ -2407,11 +2455,27 @@ function takeBroughtBack(): void {
   }, 0);
 }
 
+let swappedByHand = { steps: editing.history.undoSteps, photoIds: new Set<string>() };
+/** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
+function isChosenPhoto(id: string): boolean {
+  const { choices, history } = editing, { photoIds, lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background } = choices, mosaic = photomosaicIn(choices);
+  if (swappedByHand.steps !== history.undoSteps) swappedByHand = { steps: history.undoSteps, photoIds: photosSwappedByHand(history) };
+  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in captions || id in ownAdjustments || (background.kind === "photo" && background.photoId === id)
+    || (mosaic !== undefined && formedPhotoId(photoIds, mosaic) === id) || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
+}
+
+/** Those of these photos that are alike, blurry or very dark, as far as they are compared. */
+function sortedOut(photoIds = editing.choices.photoIds): SortGroup[] {
+  const ids = library.photosOf(photoIds).map(({ id }) => id);
+  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+}
+
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + untriedIds.length + keptIds.length > 0) picking.stopCropping();
+  if (!isComingBack) sortingNote.add(openedIds);
   const idsNow = new Set(allPhotoIds());
   const openedCount = openedIds.filter((id) => idsNow.has(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
@@ -2790,7 +2854,11 @@ function announceStep(text: string): void {
   stepSaid = text;
 }
 
+/** Nothing that can wait is said for so long after something else. */
+const TIME_TO_READ_MS = 8000;
+let saidAt = -Infinity;
 function announce(text: string): void {
   stepSaid = undefined;
+  saidAt = performance.now();
   element("status").textContent = text;
 }

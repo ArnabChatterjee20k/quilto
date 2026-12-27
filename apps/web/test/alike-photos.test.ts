@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createAlikePhotos } from "../src/alike-photos.ts";
+import type { AlikePhoto } from "@quilto/engine";
 import type { AlikeAnswer, AlikeRequest } from "../src/alike-worker.ts";
 
 let asked: AlikeRequest[] = [];
 let running = 0;
-let answer: (found: AlikeAnswer["found"], isDone?: boolean) => void;
+/** A number stands for a photo that is only a little like it. */
+let answer: (found: readonly (readonly (number | AlikePhoto)[])[], isDone?: boolean) => void;
 
 beforeEach(() => {
   [asked, running] = [[], 0];
@@ -14,7 +16,7 @@ beforeEach(() => {
       running++;
     }
     set onmessage(listen: (event: { data: AlikeAnswer }) => void) {
-      answer = (found, isDone = false) => listen({ data: { found, isDone } });
+      answer = (found, isDone = false) => listen({ data: { found: found.map((others) => others.map((one) => (typeof one === "number" ? { other: one, likeness: 0.75 } : one))), isDone } });
     }
     postMessage(request: AlikeRequest): void {
       asked.push(request);
@@ -28,14 +30,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 /** A page with these photos. A sample is as wide as the photo's number, to tell them apart. */
 function pageWith(...numbers: number[]) {
-  const page = { ids: numbers.map(String), opened: new Set(numbers.map(String)), isImporting: false, isInUse: false };
+  const page = { ids: numbers.map(String), opened: new Set(numbers.map(String)), isImporting: false, isInUse: false, doneCount: 0 };
   const library = {
     get isImporting() {
       return page.isImporting;
     },
     pictureOf: (id: string) => (page.opened.has(id) ? { sample: { width: +id, height: 1, pixels: new Uint8Array() }, width: 1, height: 1 } : undefined),
   };
-  return Object.assign(page, { alike: createAlikePhotos(library, () => page.ids, () => page.isInUse) });
+  return Object.assign(page, { alike: createAlikePhotos(library, () => page.ids, () => page.isInUse, () => page.doneCount++) });
 }
 const widths = (request: AlikeRequest | undefined) => request?.samples.map(({ width }) => width);
 
@@ -111,4 +113,14 @@ test("in a series of 15, pairs that weren't recognized count too", () => {
   // Every photo misses its next one and the one after that.
   answer(page.ids.map((_, i) => Array.from({ length: i }, (_, other) => other).filter((other) => i - other > 2)), true);
   for (const id of page.ids) expect(page.alike.to(id)!.size, id).toBe(14);
+});
+
+test("it tells which ones are nearly the same picture, and when all are compared", () => {
+  const page = pageWith(1, 2, 3);
+  page.alike.goOn();
+  answer([[], [{ other: 0, likeness: 0.95 }]]);
+  expect(page.doneCount).toBe(0);
+  answer([[{ other: 0, likeness: 0.89 }, { other: 1, likeness: 0.9 }]], true);
+  expect(page.doneCount).toBe(1);
+  expect(["1", "2", "3", "4"].map(page.alike.nearlySameAs)).toEqual([["2"], ["1", "3"], ["2"], []]);
 });

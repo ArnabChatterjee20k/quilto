@@ -96,7 +96,7 @@ const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 async function collagePicture(page: Page): Promise<Buffer> {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(400);
-  return page.locator("#collage").screenshot({ animations: "disabled" });
+  return page.locator("#collage").screenshot({ animations: "disabled", style: "#sorting-note { visibility: hidden; }" }); // The line about dark photos lies on it.
 }
 /** How many tiles changed. They are 10 pixels wide, and small copies of an earlier visit can be off by a little. */
 async function changedTiles(page: Page, before: Buffer, after: Buffer): Promise<number> {
