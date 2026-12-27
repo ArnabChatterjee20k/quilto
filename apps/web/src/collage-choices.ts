@@ -1,5 +1,6 @@
 import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import { pageAmongOf } from "./background-across.ts";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, PageAmong, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -122,6 +123,10 @@ export interface CollageChoices {
   readonly pages: Pages | null;
   /** The photo that begins at the right edge of this page and goes on on the next one, and how much of each page it takes. */
   readonly goesOver: { readonly photoId: string; readonly share: number } | null;
+  /** One background goes on across all pages, instead of beginning again on each. */
+  readonly isBackgroundAcross: boolean;
+  /** Only noted for a page alone, by `choicesOfPage`. Ask `pageAmongOf`. */
+  readonly pageAmong?: PageAmong;
   /** Only noted for a page alone, by `choicesOfPage`. Ask `edgesOf`. */
   readonly edges?: Edges;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
@@ -312,6 +317,7 @@ export const startingChoices: CollageChoices = {
   presetId: "gallery",
   pages: null,
   goesOver: null,
+  isBackgroundAcross: false,
   fromLook: [],
 };
 
@@ -539,6 +545,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const canvas = insideOf(choices);
   const pixels = (thousandths: number) => pixelsOf(choices, thousandths);
   const titles = titlesIn(choices);
+  const pageAmong = pageAmongOf(choices);
   return {
     canvas,
     ...(choices.collageFrame && { within: placeWithin({ ...choices.collageFrame, words: choices.frameWords }, canvasOf(choices.size)) }),
@@ -554,6 +561,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvasOf(choices.size)),
     ...(choices.patternOnTop && { patternOnTop: patternFrom(choices.patternOnTop, choices.background, canvasOf(choices.size)) }),
+    ...(pageAmong && { pageAmong }),
   };
 }
 
@@ -650,6 +658,22 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
 /** Whether captions go under photos that have the shape for it. */
 export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
   return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
+}
+
+/** Without the small things that a preset brought. The same list when there are none. */
+export const withoutThings = (stickers: readonly CollageSticker[]) => (stickers.some(({ fromPreset }) => fromPreset) ? stickers.filter(({ fromPreset }) => !fromPreset) : stickers);
+
+/** The small things of a preset lie on its background, which all pages share. On another one they go everywhere, except those that `changed` just brought. */
+export function withThingsOnTheirGround(after: CollageChoices, before: CollageChoices, changed: Partial<CollageChoices>): CollageChoices {
+  const [now, then] = [after.background, before.background];
+  // In another color or size, it is still the same table.
+  if (now === then || (now.kind === "surface" && then.kind === "surface" ? now.surface === then.surface : isSame(now, then))) return after;
+  const cleared = <Some extends { readonly stickers: readonly CollageSticker[] }>(some: Some): Some => {
+    const stickers = withoutThings(some.stickers);
+    return stickers === some.stickers ? some : { ...some, stickers };
+  };
+  const pages = after.pages && !("pages" in changed) ? { before: after.pages.before.map(cleared), after: after.pages.after.map(cleared) } : after.pages;
+  return { ...("stickers" in changed ? after : cleared(after)), pages };
 }
 
 /** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */

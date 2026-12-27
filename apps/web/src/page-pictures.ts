@@ -83,7 +83,7 @@ export function createPagePictures(known: PhotosOfPages): PagePictures {
         async picture() {
           const [texts, frame] = [textsOf(page), frameIn(page)];
           // A title takes as much room as its letters do, and marks are only known once their drawing is there. What can't be loaded is told by the save.
-          await Promise.all([loadTextFonts([...texts, ...captionsAsText(captionsIn(page, page.photoIds)), ...frameAsText(frame), ...wordsOnStickers(page.stickers)]).catch(() => {}), loadFrame(frame).catch(() => {})]);
+          await Promise.all([loadTextFonts([...texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page))), ...frameAsText(frame), ...wordsOnStickers(page.stickers)]).catch(() => {}), loadFrame(frame).catch(() => {})]);
           const photos = photosInPlaces(shown, page);
           const { photoIds, placements, angles, tints, outline } = await placeAsOpen(photos, page, places);
           const isMosaic = photomosaicIn(page) !== undefined;

@@ -151,7 +151,7 @@
           <button type="button" id="photo-size" class="quiet"><svg aria-hidden="true" viewBox="0 0 20 20"><path /></svg><span></span></button>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
-        <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>
+        <div id="photo-list" tabindex="0" role="application"><div><p id="sorting-hint" hidden>Nothing goes until you remove it. What is ticked is only a suggestion.</p><button type="button" id="sort-out" class="quiet accent" hidden></button><button type="button" id="look-closer" class="icon" hidden>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5" /></svg>
         </button></div></div>
       </section>
@@ -458,6 +458,12 @@
         <button type="button" id="dismiss-covering-note" class="quiet">Dismiss</button>
       </div>
 
+      <div id="sorting-note" class="message" hidden>
+        <span id="sorting-note-text"></span>
+        <button type="button" id="look-through" class="quiet accent">Look through them</button>
+        <button type="button" id="dismiss-sorting-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
         <button type="button" id="solve-round" class="quiet" hidden></button>
@@ -564,7 +570,7 @@
     <ui-segmented-control id="filter-parts" class="tabs" aria-label="Kind of change" default-value="filters">
       <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
       <ui-segmented-control-item value="effects">Effects</ui-segmented-control-item>
-      <ui-segmented-control-item value="frames">Photo frames</ui-segmented-control-item>
+      <ui-segmented-control-item value="frames">Photo frame</ui-segmented-control-item>
       <ui-segmented-control-item value="adjust">Fine-tune</ui-segmented-control-item>
     </ui-segmented-control>
 
@@ -972,11 +978,11 @@
       <details name="settings" id="collage-frame-section">
         <summary><span>Collage frame</span><span class="summary"><span id="collage-frame-summary"></span></span></summary>
         <div class="controls">
-          <p id="collage-frame-missing" class="note" hidden>Some frames can’t be shown now. They come once there is a connection.</p>
-          <ui-segmented-control id="collage-frame-kind" aria-label="Frame around the collage" default-value="none"></ui-segmented-control>
+          <p id="collage-frame-missing" class="note" hidden>Some collage frames can’t be shown now. They come once there is a connection.</p>
+          <ui-segmented-control id="collage-frame-kind" aria-label="Collage frame" default-value="none"></ui-segmented-control>
           <div id="collage-frame-controls" hidden>
             <div id="collage-frame-words-part" hidden></div>
-            <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark frame" default-value="light" hidden>
+            <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark collage frame" default-value="light" hidden>
               <ui-segmented-control-item value="light">Light</ui-segmented-control-item>
               <ui-segmented-control-item value="dark">Dark</ui-segmented-control-item>
             </ui-segmented-control>
@@ -985,12 +991,12 @@
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Width of the frame"></ui-slider-thumb>
+                  <ui-slider-thumb aria-label="Width of the collage frame"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
-            <ui-color-picker id="collage-frame-color" aria-label="Color of the frame around the collage" default-value="#ffffff">
-              <ui-color-picker-swatches aria-label="Colors of the frame around the collage">
+            <ui-color-picker id="collage-frame-color" aria-label="Color of the collage frame" default-value="#ffffff">
+              <ui-color-picker-swatches aria-label="Colors of the collage frame">
                 <ui-color-picker-swatch-item id="collage-frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
                 <ui-color-picker-swatch-item id="collage-frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
                 <ui-color-picker-swatch-item id="collage-frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
@@ -1002,7 +1008,7 @@
                 <summary>Your own color</summary>
                 <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
                 <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
-                <ui-color-picker-input><input aria-label="Color code of the frame around the collage" spellcheck="false" /></ui-color-picker-input>
+                <ui-color-picker-input><input aria-label="Color code of the collage frame" spellcheck="false" /></ui-color-picker-input>
               </details>
             </ui-color-picker>
             <ui-slider id="collage-frame-corners" min="0" max="100" default-value="0">
@@ -1010,7 +1016,7 @@
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Rounded corners of the frame"></ui-slider-thumb>
+                  <ui-slider-thumb aria-label="Rounded corners of the collage frame"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
@@ -1019,7 +1025,7 @@
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Shadow of the frame"></ui-slider-thumb>
+                  <ui-slider-thumb aria-label="Shadow of the collage frame"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
@@ -1028,12 +1034,12 @@
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Space outside the frame"></ui-slider-thumb>
+                  <ui-slider-thumb aria-label="Space outside the collage frame"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
           </div>
-          <button type="button" class="quiet other-frames" id="to-photo-frames">Around each photo: <span>Filters, </span><b>Photo frames</b></button>
+          <button type="button" class="quiet other-frames" id="to-photo-frames">Around each photo: <span>Filters, </span><b>Photo frame</b></button>
         </div>
       </details>
 
@@ -1116,6 +1122,7 @@
             <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
             <ui-segmented-control-item value="glow">Glow</ui-segmented-control-item>
             <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
+            <ui-segmented-control-item value="surface">Surface</ui-segmented-control-item>
             <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
             <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
             <ui-segmented-control-item value="photo">Photo</ui-segmented-control-item>
@@ -1164,6 +1171,7 @@
             </details>
           </ui-color-picker>
           <p id="background-note"></p>
+          <label id="background-across-row" hidden><ui-checkbox id="background-across"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>One background across all pages</label>
           <details id="pattern-on-top" class="adjust">
             <summary>Pattern on top<span></span></summary>
             <div>
@@ -1270,6 +1278,15 @@
                   </ui-slider-track>
                 </ui-slider-control>
               </ui-slider>
+              <ui-slider id="background-surface-size" min="30" max="300" default-value="100">
+                <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
               <ui-slider id="background-blur" min="0" max="100" default-value="35">
                 <div class="row"><span>Blur</span><ui-slider-value></ui-slider-value></div>
                 <ui-slider-control>
@@ -1294,9 +1311,9 @@
       </details>
 
       <details name="settings" id="photo-style-section">
-        <summary><span>Photo frames</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
+        <summary><span>Photo frame</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
-          <p id="no-shadows-or-frames" hidden>Frames would hide the picture that these photos form, so they are left out here.</p>
+          <p id="no-shadows-or-frames" hidden>Photo frames would hide the picture that these photos form, so they are left out here.</p>
           <div class="style-group">
             <ui-segmented-control id="frame" class="tiles styles" aria-label="Photo frame" default-value="none">
               <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>

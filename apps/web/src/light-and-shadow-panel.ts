@@ -69,6 +69,8 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   const earlier = new Map<ShadeKind, LightAndShadow>();
   /** The person's own choice also counts for the next shadow. */
   let ownFrom: Corner | undefined;
+  /** Wood and fabric are lit from there, and one collage has one sun. */
+  const besideSurface = (): Corner | undefined => (editing.choices.background.kind === "surface" ? "top-left" : undefined);
   /** Chosen, but its drawing isn't there yet. */
   let awaited: ShadeKind | undefined;
   const current = () => editing.choices.lightAndShadow;
@@ -102,7 +104,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     Promise.all([loadSmallShade(kind), darknessOrSoon()]).then(([sheet]) => {
       if (awaited !== kind) return;
       awaited = undefined;
-      const started = earlier.get(kind) ?? lightFor(kind, sheet, collage.canvas, collage.faces, isDark, changed?.from ?? ownFrom);
+      const started = earlier.get(kind) ?? lightFor(kind, sheet, collage.canvas, collage.faces, isDark, changed?.from ?? ownFrom ?? besideSurface());
       editing.change(label, { lightAndShadow: changed ? atTime(started, changed) : started });
     }, () => {
       if (awaited !== kind) return;
@@ -164,7 +166,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   }
   function startOf(kind: ShadeKind): LightAndShadow | undefined {
     const sheet = shadeSheet(kind);
-    return sheet ? lightFor(kind, sheet, collage.canvas, collage.faces, isDark) : undefined;
+    return sheet ? lightFor(kind, sheet, collage.canvas, collage.faces, isDark, besideSurface()) : undefined;
   }
 
   function showReset(): void {

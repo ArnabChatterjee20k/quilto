@@ -1,4 +1,5 @@
 import { isSame } from "@quilto/engine";
+import { pageAmongOf } from "./background-across.ts";
 import { edgesOf, hasEdges } from "./over-cut.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
@@ -46,8 +47,8 @@ interface ShownPictures {
 }
 
 /** Everything in it counts, so that nothing is forgotten. What is the same object is the same, only `usuals` are made anew for each page. */
-const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
-  && isSame(edgesOf(one), edgesOf(other));
+const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || key === "pageAmong" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
+  && isSame(edgesOf(one), edgesOf(other)) && isSame(pageAmongOf(one), pageAmongOf(other));
 
 /** `choicesNow` has the choices with everything that a page needs when it isn't open any more. */
 export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, announce: (text: string) => void): PageStrip {
@@ -61,7 +62,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   const isUpright = matchMedia("(height <= 520px)");
   const along = ({ clientX, clientY }: PointerEvent) => (isUpright.matches ? clientY : clientX);
   const scrolled = () => (isUpright.matches ? list.scrollTop : list.scrollLeft);
-  isUpright.addEventListener("change", () => setTimeout(() => scrollToOpen())); // Once the pages are beside or below each other.
+  new ResizeObserver(() => scrollToOpen()).observe(list); // Also when it shows for the first time, and when the pages are beside or below each other now.
   let picked: string | undefined;
   /** The next page that is pressed gets the picked photo. */
   let isChoosing = false;
@@ -192,7 +193,6 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   continueButton.addEventListener("click", () => {
     const { goesOver } = editing.choices;
     const isOver = goesOver?.photoId === picked;
-    if (!isOver && !pictures.canGoOver(picked!)) return announce("Every place for the cut goes through a face in this photo. Try another photo, or a smaller zoom.");
     editing.change(isOver ? "Keep photo on its page" : "Continue photo on next page", withPhotoOver(choicesNow(), isOver ? null : { photoId: picked!, share: pictures.shareOf(picked!) }));
     announce(isOver ? "The photo is on its page only" : `The photo goes on on page ${openPageIndex(editing.choices) + 2}`);
     showContinue();
@@ -203,7 +203,8 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const next = choices.pages?.after[0];
     const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
-      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid" : "";
+      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
+      : choices.goesOver?.photoId !== picked && !pictures.canGoOver(picked!) ? "A face would be cut in this photo" : "";
     continueButton.hidden = !isPossible || reason !== "";
     continueHint.hidden = reason === "";
     setText(continueHint, reason);
@@ -329,7 +330,10 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
 
   return {
     show,
-    noteLooks: () => drawSoon(),
+    noteLooks() {
+      drawSoon();
+      showContinue(); // Faces can have been found.
+    },
     showPicked(photoId) {
       if (photoId === picked) return;
       picked = photoId;

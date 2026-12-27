@@ -17,6 +17,9 @@ export function cardColor([red, green, blue]: readonly [number, number, number],
   return `rgb(${[red, green, blue].map((value, i) => Math.round(value + (towards[i]! - value) * by)).join(" ")})`;
 }
 
+/** The sharper copies of the photos are made for this, so that a little movement needs no others. */
+export const FIRST_ZOOM = 1.05;
+
 /** Whether anything lies above the photos. */
 const hasTextsAbove = ({ texts, stickers, captions }: Picture) => texts.length > 0 || stickers.length > 0 || captions.some(Boolean);
 

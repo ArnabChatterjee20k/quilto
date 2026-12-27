@@ -20,6 +20,18 @@ const TICK_INSET = 6;
 /** Large enough for a finger. */
 const TICK_REACH = 44;
 
+/** For the words above a group. */
+export const HEADING_HEIGHT = 40;
+
+/** Photos in rows of their own. */
+interface PlacedGroup {
+  readonly from: number;
+  /** After the last one. */
+  readonly end: number;
+  /** Of its first photos. */
+  readonly top: number;
+}
+
 /** Even places for all photos, in CSS pixels from the top left of the list. */
 export interface PhotoList {
   readonly columns: number;
@@ -34,21 +46,49 @@ export interface PhotoList {
   readonly gap: number;
   readonly count: number;
   readonly height: number;
+  /** One, with all photos, when there are no headings. */
+  readonly groups: readonly PlacedGroup[];
 }
 
-/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo, but not below small ones. `lineHeight` goes by the size of the letters. */
-export function placeList(count: number, width: number, top: number, bottom: number, lines: number, isSmall = false, lineHeight = USUAL_LINE): PhotoList {
+/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo, but not below small ones. `lineHeight` goes by the size of the letters. With `groupSizes`, each group has a heading above it. */
+export function placeList(count: number, width: number, top: number, bottom: number, lines: number, isSmall = false, lineHeight = USUAL_LINE, groupSizes?: readonly number[]): PhotoList {
   const isNarrow = width < NARROW;
   const [side, gap, smallest] = isSmall ? (isNarrow ? [7, 4, SMALLEST] : [28, 10, 100]) : isNarrow ? [12, 10, 96] : [28, 20, 170];
   const columns = Math.max(1, Math.floor((width - side * 2 + gap) / (smallest + gap)));
   const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
   const photoHeight = Math.max(SMALLEST, Math.round(cellWidth * 0.85));
   const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * lineHeight) + gap;
-  return { columns, cellWidth, photoHeight, rowHeight, lineHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
+  let [from, end] = [0, top];
+  const groups = (groupSizes ?? [count]).map((size): PlacedGroup => {
+    const group = { from, end: from + size, top: end + (groupSizes ? HEADING_HEIGHT : 0) };
+    [from, end] = [group.end, group.top + Math.ceil(size / columns) * rowHeight];
+    return group;
+  });
+  return { columns, cellWidth, photoHeight, rowHeight, lineHeight, left: side, top, gap, count, height: end - gap + bottom, groups };
 }
 
-export function cellAt({ columns, cellWidth, rowHeight, left, top, gap }: PhotoList, index: number): { readonly x: number; readonly y: number } {
-  return { x: left + (index % columns) * (cellWidth + gap), y: top + Math.floor(index / columns) * rowHeight };
+const groupOf = ({ groups }: PhotoList, index: number) => groups.findLast(({ from }) => from <= index) ?? groups[0]!;
+/** The group that a height is in, below its heading or in the heading of the next one. */
+const groupAt = ({ groups }: PhotoList, y: number) => groups.findLast(({ top }) => top <= y) ?? groups[0]!;
+
+export function cellAt(list: PhotoList, index: number): { readonly x: number; readonly y: number } {
+  const { columns, cellWidth, rowHeight, left, gap } = list, { from, top } = groupOf(list, index);
+  return { x: left + ((index - from) % columns) * (cellWidth + gap), y: top + Math.floor((index - from) / columns) * rowHeight };
+}
+
+/** The same places without groups, for so many photos. */
+export const ungrouped = (list: PhotoList, count: number): PhotoList => ({ ...list, count, groups: [{ from: 0, end: count, top: list.top }] });
+
+/** The photo above (-1) or below (1), also in the group beside this one. Out of the list when there is none. */
+export function indexBeside(list: PhotoList, index: number, step: -1 | 1): number {
+  const { columns, groups } = list, { from, end } = groupOf(list, index), to = index + step * columns;
+  if (groups.length === 1 || (to >= from && to < end)) return to;
+  const column = (index - from) % columns, row = Math.floor((index - from) / columns);
+  if (step > 0 && row < Math.floor((end - 1 - from) / columns)) return end - 1; // The last row is shorter.
+  const next = groups[groups.findIndex((group) => group.from === from) + step];
+  if (!next) return step > 0 ? list.count : -1;
+  const start = step > 0 ? next.from : next.from + Math.floor((next.end - 1 - next.from) / columns) * columns;
+  return Math.min(next.end - 1, start + column);
 }
 
 /** Of the middle of a photo, in the scrolled list. */
@@ -64,11 +104,13 @@ export function scrollToShow(list: PhotoList, index: number, height: number, win
 /** The photo at a point of the list, with its name. Undefined between photos. */
 export function indexAt(list: PhotoList, x: number, y: number): number | undefined {
   const column = Math.floor((x - list.left) / (list.cellWidth + list.gap));
-  const row = Math.floor((y - list.top) / list.rowHeight);
+  const { from, end, top } = groupAt(list, y);
+  const row = Math.floor((y - top) / list.rowHeight);
   if (column < 0 || column >= list.columns || row < 0) return undefined;
-  const index = row * list.columns + column;
+  const index = from + row * list.columns + column;
+  if (index >= end) return undefined;
   const cell = cellAt(list, index);
-  return index < list.count && x < cell.x + list.cellWidth && y < cell.y + list.rowHeight - list.gap ? index : undefined;
+  return x < cell.x + list.cellWidth && y < cell.y + list.rowHeight - list.gap ? index : undefined;
 }
 
 /** The same for any point. Between photos, it is one beside it. */
@@ -106,9 +148,13 @@ export function isOnLook(placement: ArrayLike<number>, x: number, y: number): bo
 }
 
 /** The first photo that shows between two heights, and the one after the last. */
-export function shownBetween({ columns, rowHeight, top, count }: PhotoList, from: number, to: number): [number, number] {
-  const row = (y: number) => Math.max(0, Math.floor((y - top) / rowHeight));
-  return [Math.min(count, row(from) * columns), Math.min(count, (row(to) + 1) * columns)];
+export function shownBetween(list: PhotoList, from: number, to: number): [number, number] {
+  const { columns, rowHeight } = list;
+  const [start, end] = [from, to].map((y, i) => {
+    const group = groupAt(list, y);
+    return Math.min(group.end, group.from + (Math.max(0, Math.floor((y - group.top) / rowHeight)) + i) * columns);
+  });
+  return [start!, end!];
 }
 
 /** Whole photos in the middle of their places, as a collage that the renderer can draw. */

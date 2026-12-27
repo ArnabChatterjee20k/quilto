@@ -1,6 +1,6 @@
 import { outlineOf } from "@quilto/engine";
 import type { PlacedTile, View } from "@quilto/engine";
-import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, isTooSmall, SMALLEST_LETTERS } from "./captions.ts";
+import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeBesideCut, placeCaptions, isTooSmall, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
 import { isSizeInVain } from "./caption-strips.ts";
 import { clipToCollage } from "./collage-frame.ts";
@@ -31,7 +31,7 @@ export interface CaptionCanvases {
 /** While a slider is dragged, `staysInPlace` keeps them where they are on their photos. The photos must be the same as before then. */
 export type ShownCaptions = CaptionsOfPhotos & { readonly staysInPlace: boolean };
 
-export type CaptionProblem = "hidden" | "face" | "cut" | "small";
+export type CaptionProblem = "hidden" | "on next page" | "face" | "cut" | "small";
 
 /** The captions over the photos on screen. */
 export interface CaptionLayer {
@@ -192,6 +192,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     problemOf(index) {
       if (!shown?.captions[index]) return undefined;
       const caption = placed.find((one) => one.index === index);
+      if (!caption && placeBesideCut(shown, index, shown.captions[index])?.caption) return "on next page";
       return !caption ? "hidden" : caption.hidesFace ? "face" : isTooSmall(caption, shown.collage) ? "small" : caption.isCut ? "cut" : undefined;
     },
     get hasNoRoomForSize() {

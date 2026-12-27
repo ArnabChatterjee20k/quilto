@@ -47,34 +47,61 @@ describe("a photo that goes over to the next page", () => {
     }
   });
 
-  it("is never cut through a face, and says so when that can't be", () => {
-    let [moved, impossible] = [0, 0];
-    for (let i = 0; i < 2000; i++) {
+  it("has every face whole on one side of the cut and at all other edges, and says so when that can't be", () => {
+    let [moved, zoomed, impossible] = [0, 0, 0];
+    for (let i = 0; i < 3000; i++) {
       const photo: Photo = { id: "a", width: Math.round(random(500, 6000)), height: Math.round(random(500, 6000)) };
       const faces = Array.from({ length: Math.ceil(random(0, 5)) }, (): FaceBox => {
         const width = random(0.02, 0.3);
         return { x: random(0, 1 - width), y: random(0, 0.7), width, height: random(0.05, 0.3) };
       });
-      const [frame, crop] = [{ width: random(300, 900), height: random(300, 1300) }, { zoom: random(1, 2), ...(i % 2 ? { x: random(0, 1) } : {}), faces }];
-      const next = cropBesideFaces({ ...photo, crop }, frame);
-      const cutOf = (chosen: typeof next) => {
-        const [x, , width] = coverCrop(photo.width, photo.height, frame.width, frame.height, chosen, "rectangle");
-        return (x + width / 2) / photo.width;
+      const largest = Math.max(...faces.map(({ height }) => height));
+      const large = faces.filter(({ height }) => height >= largest * 0.4);
+      const [frame, crop] = [{ width: random(300, 900), height: random(300, 1300) }, { zoom: 1, faces, hasRoomBelow: i % 2 === 0 }];
+      const partOf = (chosen: Photo["crop"]) => {
+        const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, chosen, "rectangle");
+        return { x: x / photo.width, y: y / photo.height, width: width / photo.width, height: height / photo.height };
       };
-      const isThrough = (at: number) => faces.some(({ x, width }) => at > x + 1e-6 && at < x + width - 1e-6);
-      if (!next) {
-        impossible++;
-        // No place at all: looked for in small steps, with as much room beside a face as the cut leaves.
-        const half = coverCrop(photo.width, photo.height, frame.width, frame.height, crop, "rectangle")[2] / 2 / photo.width;
-        for (let at = half; at <= 1 - half; at += 0.002) if (!faces.some(({ x, width }) => at > x - width * 0.26 && at < x + width * 1.26)) expect.fail(`${at} was free`);
+      const isFine = (part: ReturnType<typeof partOf>, room = 0) => {
+        const cut = part.x + part.width / 2;
+        return !faces.some(({ x, width }) => cut > x - width * room + 1e-6 && cut < x + width * (1 + room) - 1e-6)
+          && large.every(({ x, y, width, height }) => x >= part.x - 1e-6 && x + width <= part.x + part.width + 1e-6 && y >= part.y - 1e-6 && y + height <= part.y + part.height + 1e-6);
+      };
+      const next = cropBesideFaces({ ...photo, crop }, frame);
+      if (next) {
+        expect(isFine(partOf(next))).toBe(true);
+        if (next !== crop) moved++;
+        if (next.zoom > 1) zoomed++;
         continue;
       }
-      expect(isThrough(cutOf(next))).toBe(false);
-      if (next !== crop) moved++;
-      else expect(isThrough(cutOf(crop))).toBe(false);
+      impossible++;
+      // Looked for in small steps, also closer: there is no place.
+      const usual = partOf(crop);
+      for (let at = 0.004; at < 1; at += 0.004) {
+        const closer = Math.max(1, usual.width / 2 / Math.min(at, 1 - at));
+        if (closer > 1.6) continue;
+        const [width, height] = [usual.width / closer, usual.height / closer];
+        const [top, bottom] = [Math.min(...large.map(({ y }) => y)), Math.max(...large.map(({ y, height }) => y + height))];
+        if (isFine({ x: at - width / 2, y: Math.max(0, Math.min(top, bottom - height)), width, height }, 0.26)) expect.fail(`${at} was free`);
+      }
     }
     expect(moved).toBeGreaterThan(100);
+    expect(zoomed).toBeGreaterThan(20);
     expect(impossible).toBeGreaterThan(20);
+  });
+
+  it("leaves out only a face that somebody cropped away, and puts a group on both pages", () => {
+    const frame = { width: 864, height: 1270 }, wide: Photo = { id: "a", width: 6000, height: 4000 };
+    const [left, right] = [{ x: 0.36, y: 0.3, width: 0.09, height: 0.18 }, { x: 0.55, y: 0.3, width: 0.09, height: 0.18 }];
+    const cutOf = (crop: Photo["crop"]) => {
+      const [x, , width] = coverCrop(wide.width, wide.height, frame.width, frame.height, crop, "rectangle");
+      return (x + width / 2) / wide.width;
+    };
+    const both = cropBesideFaces({ ...wide, crop: { zoom: 1, faces: [left, right] } }, frame);
+    expect(cutOf(both)).toBeGreaterThan(0.45);
+    expect(cutOf(both)).toBeLessThan(0.55);
+    const chosen = { zoom: 3, x: 0.75 };
+    expect(cropBesideFaces({ ...wide, crop: chosen }, frame, [left])).toBe(chosen);
   });
 
   it("keeps its crop when no face is in the way", () => {

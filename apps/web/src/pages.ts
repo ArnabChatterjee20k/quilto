@@ -21,7 +21,10 @@ export function choicesOfPage(choices: CollageChoices, index: number): CollageCh
   const all = pagesOf(choices);
   const alone = index === openPageIndex(choices) ? { ...choices, pages: null } : inLookOf(choices, all[index]!);
   const edges = edgesAt(all, index);
-  return edges.left || edges.right ? { ...alone, edges } : alone;
+  return {
+    ...alone, ...((edges.left || edges.right) && { edges }),
+    ...(choices.isBackgroundAcross && all.length > 1 && { pageAmong: { index, count: all.length } }),
+  };
 }
 
 function withPages(shared: CollageChoices, all: readonly Page[], open: number): CollageChoices {

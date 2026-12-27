@@ -1,4 +1,5 @@
-import type { Background, Color, PatternBackground } from "./background.ts";
+import { surfaceColors } from "./background.ts";
+import type { Background, Color, PatternBackground, SurfaceName } from "./background.ts";
 import type { ChosenPattern } from "./pattern-on-top.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import type { BackgroundGroup } from "./background-presets.ts";
@@ -6,6 +7,7 @@ import type { Layout } from "./collage.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 import type { PhotoColor } from "./photo-colors.ts";
 import type { PhotoStyle } from "./photo-style.ts";
+import type { StickerDrawingId } from "./sticker-drawing.ts";
 
 /** Everything a preset decides. Lengths, also a pattern's spacing and those of shadows and frames, are in thousandths of the canvas width. */
 export interface CollageLook {
@@ -27,7 +29,7 @@ export interface CollageLook {
 export type Backdrop = BackgroundGroup | "Pattern" | "Wood" | "From photos";
 
 /** To find one among many. In the order they are shown. */
-export const presetGroups = ["Occasions", "Calm", "Colorful", "Dark", "Handmade"] as const;
+export const presetGroups = ["Occasions", "On a surface", "Calm", "Colorful", "Dark", "Handmade"] as const;
 export type PresetGroup = (typeof presetGroups)[number];
 
 /** `gap`, `margin` and `corners` are for up to 24 photos. `spacesOf` has them for more. */
@@ -39,6 +41,14 @@ export interface CollagePreset extends Omit<CollageLook, "background" | "spacesF
   readonly background: Background | PhotoBackdrop;
   /** The backgrounds that Shuffle may put behind this arrangement. None when hardly any background shows. */
   readonly suits: readonly Backdrop[];
+  /** Small things that lie beside the photos. They become stickers. */
+  readonly things?: readonly PresetThing[];
+}
+
+export interface PresetThing {
+  readonly drawing: StickerDrawingId;
+  /** Without it, the drawing's own. */
+  readonly color?: Color;
 }
 
 /** Mixed from the photos' main colors, or the first photo itself, blurred. */
@@ -59,6 +69,8 @@ const rows: Layout = { kind: "justified", rows: "auto" };
 const columns: Layout = { kind: "masonry", columns: "auto" };
 const grid: Layout = { kind: "grid", columns: "auto" };
 const scatter: Layout = { kind: "scatter" };
+/** Whole photos, put down one by one. */
+const prints: Layout = { kind: "scatter", prints: true };
 const oneLarge = (at: "corner" | "center", size?: number): Layout => ({ kind: "feature", at, ...(size !== undefined && { size }) });
 const mosaic = (seed: number): Layout => ({ kind: "mosaic", seed });
 
@@ -187,6 +199,19 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("checkerboard", "Checkerboard", "Colorful", rows, 0, 62, 0, pattern("checks", 62, 1, 0, "#17171a", "#f7f2e8"), ["Vivid"], { frame: border(8, "#f7f2e8") }),
   preset("disco", "Disco", "Dark", { kind: "circles", isCentered: true }, 9, 50, 0, pattern("mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"), ["Dark", "Vivid"], { frame: border(6, "#ffffff"), shadow: shadow(0.6, 26, 5) }),
   preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 8, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
+
+  onSurface("wooden-desk", "Wooden desk", "oak", 0, ["Wood", "Neutral"], [thing("pencil"), thing("coffee-ring")]),
+  onSurface("dark-walnut", "Dark walnut", "walnut", 90, ["Wood", "Dark"], [thing("pressed-leaves"), thing("paper-tape", "#d9c39a")]),
+  onSurface("white-marble", "White marble", "marble", 0, ["Neutral", "Soft"], [thing("pressed-leaves", "#7f9a86")], 0.42),
+  onSurface("journal-page", "Journal page", "notebook", 0, ["Neutral"], [thing("paper-tape"), thing("pencil", "#5f8fa8")]),
+  onSurface("wrapping-paper", "Wrapping paper", "kraft", 0, ["Wood", "Neutral"], [thing("pressed-leaves", "#6f8a68"), thing("paper-tape", "#86a79b")]),
+  onSurface("bed-linen", "Bed linen", "linen", 0, ["Soft", "Neutral"], [], 0.4),
+  onSurface("bare-concrete", "Bare concrete", "concrete", 0, ["Neutral", "Dark"], [thing("paper-tape", "#3d4044")]),
+  onSurface("beach-sand", "Beach sand", "sand", 0, ["Warm", "Neutral"]),
+  onSurface("in-the-grass", "In the grass", "grass", 0, ["Neutral"], [], 0.6),
+  onSurface("blue-denim", "Blue denim", "denim", 0, ["Cool", "Dark"], [thing("paper-clip", "#d9a441")]),
+  onSurface("terrazzo-floor", "Terrazzo", "terrazzo", 0, ["Neutral", "Soft"], [thing("paper-clip", "#c95f4a")], 0.42),
+  onSurface("cutting-mat", "Cutting mat", "mat", 0, ["Cool", "Dark"], [thing("pencil", "#d2543f"), thing("paper-tape", "#efe3c8")]),
 ];
 
 /**
@@ -194,12 +219,13 @@ export const collagePresets: readonly CollagePreset[] = [
  * background, also when only one group shows, where the best come first as well. A new preset gets its place here on purpose.
  */
 const order = [
-  "gallery", "living-room", "spotlight", "our-day", "paper-number", "afterglow", "sweetheart", "snapshots", "postage", "pastel-name", "year-in-review", "taped-up",
-  "daydream", "big-number", "blush", "anniversary", "diwali", "big-letter", "beehive", "classic", "lunar-new-year", "centerpiece", "comic",
-  "seaside", "edge-to-edge", "quiet", "linen-cloth", "this-way", "festival-of-colors", "theatre", "passport", "neon-number", "wedding", "sunday-lunch", "new-year",
-  "starry-night", "photo-booth", "fridge-door", "magazine", "love-notes", "prints", "bright-star", "garden", "team", "corkboard", "holidays", "love",
-  "aurora", "disco", "gold-initials", "travel", "film-strip", "scrapbook", "neon", "checkerboard", "exhibition", "pebbles", "monogram", "velvet",
-  "notebook", "graduation", "sunshine", "baby", "chalkboard", "museum-wall", "eid", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet",
+  "gallery", "living-room", "wooden-desk", "spotlight", "our-day", "paper-number", "afterglow", "journal-page", "sweetheart", "snapshots", "postage", "pastel-name",
+  "year-in-review", "taped-up", "white-marble", "daydream", "big-number", "blush", "anniversary", "diwali", "big-letter", "cutting-mat", "beehive", "classic",
+  "lunar-new-year", "centerpiece", "comic", "seaside", "dark-walnut", "edge-to-edge", "quiet", "linen-cloth", "this-way", "festival-of-colors", "theatre", "passport",
+  "beach-sand", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "wrapping-paper", "photo-booth", "fridge-door", "magazine", "love-notes", "prints",
+  "bright-star", "blue-denim", "garden", "team", "corkboard", "holidays", "love", "aurora", "disco", "bed-linen", "gold-initials", "travel",
+  "film-strip", "scrapbook", "neon", "checkerboard", "terrazzo-floor", "exhibition", "pebbles", "monogram", "velvet", "notebook", "graduation", "sunshine",
+  "in-the-grass", "baby", "chalkboard", "museum-wall", "eid", "sherbet", "bare-concrete", "darkroom", "birthday", "backdrop", "contact-sheet",
   "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
 ];
 /** As they are shown. Photo pile isn't: it was Snapshots with cut edges. Kept collages still have it. */
@@ -228,6 +254,17 @@ function letters(example: string): Layout {
 
 function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}, patternOnTop?: ChosenPattern): CollagePreset {
   return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle, ...(patternOnTop && { patternOnTop }) };
+}
+
+function thing(drawing: StickerDrawingId, hex?: string): PresetThing {
+  return { drawing, ...(hex !== undefined && { color: colorFromHex(hex) }) };
+}
+
+/** Prints that somebody put down there. The canvas is 20 cm wide. */
+function onSurface(id: string, name: string, surface: SurfaceName, angle: number, suits: readonly Backdrop[], things: readonly PresetThing[] = [], strength = 0.5): CollagePreset {
+  const background: Background = { kind: "surface", surface, centimeter: 50, angle, color: surfaceColors[surface], grain: 0 };
+  const photoStyle: PhotoStyle = { frame: { kind: "print", width: 13 }, shadow: { strength, softness: 48, distance: 12, lying: true } };
+  return { ...preset(id, name, "On a surface", prints, 14, 34, 0, background, suits, photoStyle), ...(things.length > 0 && { things }) };
 }
 
 function builtIn(id: string, grain = 0): Background {
