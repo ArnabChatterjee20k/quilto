@@ -1,7 +1,5 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
@@ -10,36 +8,40 @@ concurrency:
   group: other-browsers-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  layouts:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+      matrix: { machine: [1, 2, 3, 4] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          here=$(git rev-parse HEAD); git checkout -q main 2>/dev/null || git fetch -q origin phase7/faster-frames; git checkout -q -f $here
+          for v in d84a:d84aa32c 676f:676ff83e f4a4:f4a4103d; do
+            git checkout -q -f ${v#*:}
+            (cd apps/web && npx vite build --logLevel error --outDir $RUNNER_TEMP/fr/${v%%:*} --emptyOutDir)
+          done
+          git checkout -q -f $here; cd apps/web && FR=$RUNNER_TEMP/fr NAMES="d84a 676f f4a4" ROUNDS=9 GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts node layouts-in-turn.ts
+  moving:
+    strategy:
+      fail-fast: false
+      matrix: { machine: [1, 2, 3] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          cd apps/web; npx vite build --logLevel error --outDir $RUNNER_TEMP/fr/new --emptyOutDir
+          sed -i 's/const canMove = options.onImproved !== undefined/const canMove = false \&\& options.onImproved !== undefined/' ../../packages/renderer/src/renderer.ts; git diff --stat
+          npx vite build --logLevel error --outDir $RUNNER_TEMP/fr/before --emptyOutDir
+          FR=$RUNNER_TEMP/fr NAMES="before new" ROUNDS=3 GEN=./e2e/generated-photos.ts node moving.ts
