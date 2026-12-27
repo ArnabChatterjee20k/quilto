@@ -64,7 +64,9 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
     return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
   });
   const isNew = ({ suits, look }: (typeof all)[number], needsSuiting: boolean) => {
-    const hasSameStyle = look.corners === current.corners && isAlike(look.photoStyle, current.photoStyle, keep.layout ? current.layout : look.layout, current.layout);
+    // On a single photo that stays in its place, rounder corners alone are hardly seen.
+    const hasSameCorners = look.corners === current.corners || (keep.layout && photoCount === 1);
+    const hasSameStyle = hasSameCorners && isAlike(look.photoStyle, current.photoStyle, keep.layout ? current.layout : look.layout, current.layout);
     if (keep.layout) return suits.length > 0 && !hasSameStyle;
     // With so few photos, other layouts put them in the same places.
     const looksAlike = look.margin === current.margin && hasSameStyle && (photoCount < 4 || isSameArrangement(look.layout, current.layout));

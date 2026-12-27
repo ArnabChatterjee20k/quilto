@@ -2919,9 +2919,9 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 test.describe.serial("sliders", () => {
   const allSliders = "aside ui-slider:not(#page-count)"; // That one only plans what "Spread" would do.
   const seen = new Set<string>();
-  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Surface", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     test(`every slider keeps what it is set to, at both ends and with many photos, in ${layout}`, async ({ page }) => {
-      test.setTimeout(240_000);
+      test.setTimeout(background === "Surface" ? 480_000 : 240_000); // Each step of a surface is drawn anew, by software here.
       await choose(page, await photos(page, 40));
       const sliders = page.locator(allSliders);
       const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))

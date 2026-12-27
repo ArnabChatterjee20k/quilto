@@ -1,5 +1,5 @@
 import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, overCutLimits, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, ownOf, partsFromLook, photoIdsOfAllPages, roundestCorners, sizeForOlder, sizeFromKept, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -49,6 +49,8 @@ export const MAGNET_FORMAT = 15;
 export const MATCHING_FORMAT = 17;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
+/** Has a surface behind the photos, such as wood or linen. */
+export const SURFACES_FORMAT = 19;
 /** There were ten frames around the collage before. */
 export const UNUSUAL_FRAMES_FORMAT = 16;
 /** Has several pages. Older versions would show and keep only the open one, and delete the photos of the others. */
@@ -73,14 +75,17 @@ export const MORE_LIGHT_FORMAT = 29;
 export const IN_ROWS_FORMAT = 30;
 /** Has a photo that goes over from one page to the next. An older version would have it on its own page only. */
 export const OVER_CUT_FORMAT = 33;
+/** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
+export const LYING_PRINTS_FORMAT = 32;
 export const NEWEST_FORMAT = OVER_CUT_FORMAT;
-/** Lower ones for things that this version doesn't know: surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [19, 25, 28, 31, 32];
+/** Lower ones for things that this version doesn't know. */
+const OTHERS_FORMATS: readonly number[] = [25, 28, 31];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const LATER_PATTERNS: readonly unknown[] = ["lights", "paws"];
 const LATEST_PATTERNS: readonly unknown[] = ["lattice", "blossoms", "postmarks", "mirrors"];
+const LATER_SURFACES: readonly unknown[] = ["notebook", "kraft", "mat", "sand", "grass"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /**
@@ -107,8 +112,14 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   const everyPage: readonly (Partial<Page> | null | undefined)[] = [choices, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some : []))];
   if (pages && (choices?.isBackgroundAcross || everyPage.some((page) => page?.goesOver))) return OVER_CUT_FORMAT;
-  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
+  // Layout and stickers are each page's own. All pages share the background and how photos look.
   const layouts = everyPage.map((page) => page?.layout);
+  if ((background?.kind === "surface" && LATER_SURFACES.includes(background.surface)) || photoStyle?.shadow?.lying || layouts.some((one) => one?.kind === "scatter" && one.prints)) return LYING_PRINTS_FORMAT;
+  const known = parseStickers(stickers ?? []).stickers;
+  const isOfPrints = ({ drawing, fromPreset }: CollageSticker) => fromPreset || stickerDrawings[drawing].group === "desk";
+  if (everyPage.some((page) => parseStickers(page?.stickers ?? []).stickers.some(isOfPrints))) return LYING_PRINTS_FORMAT;
+  if (background?.kind === "surface") return SURFACES_FORMAT;
+  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
   if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
@@ -128,7 +139,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   if ((background?.kind === "pattern" && LATER_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "arrow" ? ARROW_FORMAT : layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
-  if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
+  if (known.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
   // An older Quilto shows the photos without an effect, so that needs no higher one.
@@ -554,13 +565,14 @@ function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<R
 /** Undefined when a part of it is broken. */
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
-    const { name, width, height, fileSize, fileDate, sample, small, faces } = fieldsOf(value) ?? {};
+    const { name, width, height, fileSize, fileDate, sample, sharpness, small, faces } = fieldsOf(value) ?? {};
     if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
     const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
       fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
+      ...(typeof sharpness === "number" && sharpness >= 0 && sharpness <= 1 && { sharpness }),
     };
   } catch {
     return undefined;
@@ -684,7 +696,7 @@ function fit(value: unknown): { readonly fit?: Fit } {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, isNeat, fit: made, drawn } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, prints, byDate, isCentered, wide, isTall, isNeat, fit: made, drawn } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
@@ -713,7 +725,7 @@ function layout(value: unknown): Layout {
         ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
-    case "scatter": return { kind, ...fitting };
+    case "scatter": return { kind, ...(prints === true && { prints }), ...fitting };
     case "honeycomb": case "circles": return { kind, ...(isCentered === true && { isCentered }) };
     default: throw new Unreadable();
   }

@@ -3,7 +3,7 @@ import type { Color } from "./background.ts";
 import { isSame } from "./edit-history.ts";
 import { oklabFromSrgb, srgbFromOklab } from "./oklab.ts";
 import { stickerDrawings } from "./sticker-drawing.ts";
-import type { StickerDrawingId, StickerTone } from "./sticker-drawing.ts";
+import type { StickerDrawingId, StickerPart } from "./sticker-drawing.ts";
 import { textLimits, usableCaption } from "./text.ts";
 import type { TextFont } from "./text.ts";
 
@@ -27,6 +27,8 @@ export interface CollageSticker {
   readonly hasEdge?: true;
   /** Quilto chose where it is, and chooses again when the photos move. Not any more once the person has moved it. */
   readonly findsPlace?: true;
+  /** It came with a preset, and goes with the next one. Quilto keeps it beside the photos until the person changes it. */
+  readonly fromPreset?: true;
   /** One line of words that stand on it, for a drawing with room for them. Never mirrored. */
   readonly words?: StickerWords;
 }
@@ -97,12 +99,13 @@ function withinLimits(sticker: CollageSticker, before: Pick<CollageSticker, "x" 
     ...(sticker.isMirrored && { isMirrored: true }),
     ...(sticker.hasEdge && { hasEdge: true }),
     ...(sticker.findsPlace && { findsPlace: true }),
+    ...(sticker.fromPreset && { fromPreset: true }),
     ...(words && { words }),
   };
 }
 
 /** The chosen color with a shade and a tint of it, which can be told apart from it and from each other whatever it is. */
-export function stickerTones([red, green, blue]: Color): Readonly<Record<StickerTone, Color>> {
+export function stickerTones([red, green, blue]: Color): Readonly<Record<StickerPart["tone"], Color>> {
   const [lightness, a, b] = oklabFromSrgb(red, green, blue);
   const tone = (l: number, chroma: number): Color => [...srgbFromOklab([l, a * chroma, b * chroma]), 1];
   const isNearlyBlack = lightness < 0.43;
@@ -111,5 +114,7 @@ export function stickerTones([red, green, blue]: Color): Readonly<Record<Sticker
     color: [red, green, blue, 1],
     dark: isNearlyBlack ? tone(Math.max(lightness + 0.2, 0.34), 1) : tone(lightness * 0.72, 1.05),
     light: isNearlyWhite ? tone(lightness - 0.1, 1) : tone(lightness + (1 - lightness) * 0.7, 0.5),
+    black: [0, 0, 0, 1],
+    white: [1, 1, 1, 1],
   };
 }
