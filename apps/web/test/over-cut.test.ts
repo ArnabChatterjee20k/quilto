@@ -196,6 +196,27 @@ describe("a photo that goes over from one page to the next", () => {
     }
   });
 
+  it("goes over no more once it is gone, whichever page is open and however the others keep their places, and no other is taken for it", () => {
+    const shape = { kind: "shape", shape: "heart", order: [3, 1, 0, 2] } as unknown as CollageChoices["layout"];
+    const changes: ((ids: readonly string[]) => Partial<CollageChoices>)[] = [
+      () => ({}), (ids) => ({ lockedPhotoIds: [ids[2]!] }), (ids) => ({ largePhotoIds: [ids[1]!] }), () => ({ layout: shape }), (ids) => ({ layout: shape, lockedPhotoIds: [ids[2]!] }), () => ({ isFreeform: true }),
+    ];
+    for (const [number, change] of changes.entries())
+      for (const open of [0, 1, 2]) for (const why of ["removed", "lost"] as const) {
+        const before = withPageOpen(twice(), open);
+        const choices = { ...before, ...change(before.photoIds) };
+        const over = (gone: string) => {
+          const left = withoutPhotos(choices, new Set([gone]), why);
+          return [0, 1, 2].map((i) => choicesOfPage(left, i).goesOver?.photoId);
+        };
+        const name = `${number} ${open} ${why}`;
+        expect(over("photo-0"), name).toEqual([undefined, "photo-4", undefined]);
+        expect(over("photo-4"), name).toEqual(["photo-0", undefined, undefined]);
+        expect(over("photo-1"), name).toEqual(["photo-0", "photo-4", undefined]);
+        expect(over("photo-9"), name).toEqual(["photo-0", "photo-4", undefined]);
+      }
+  });
+
   it("tells which edges cut a face, whichever page is open", () => {
     const known = { photoOf: (id: string) => photos.get(id), facesOf: (id: string) => (id === "photo-4" ? [{ x: 0.425, y: 0.3, width: 0.15, height: 0.225 }] : []) };
     for (const open of [0, 1, 2]) {
