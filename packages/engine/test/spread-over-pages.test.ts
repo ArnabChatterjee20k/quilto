@@ -25,6 +25,21 @@ describe("spreadOverPages", () => {
     expect(sizes(Array(12).fill(START), 4)).toEqual([3, 3, 3, 3]);
   });
 
+  it("cuts a busy day where its longest break is, before a page has three times as many photos as another", () => {
+    expect(sizes(days(4, 5, 5, 12, 14), 5)).toEqual([9, 5, 12, 7, 7]);
+    const lunch = days(4, 4, 16).map((at, i) => (i < 14 ? at : at + 2 * HOUR));
+    expect(sizes(lunch, 4)).toEqual([4, 4, 6, 10]);
+    expect(sizes(days(4, 10, 10), 3)).toEqual([4, 10, 10]); // So a day may stay together.
+  });
+
+  it("never cuts within minutes only for evenness when there is a break of hours", () => {
+    const day = (which: number, hour: number, count: number) => Array.from({ length: count }, (_, i) => START + which * DAY + hour * HOUR + (i * HOUR) / 8);
+    const trip = [...day(0, 0, 4), ...day(1, 0, 9), ...day(1, 6.5, 13), ...day(2, 0, 5), ...day(3, 0, 3)];
+    expect(sizes(trip, 4)).toEqual([4, 9, 13, 8]);
+    expect(sizes(trip, 5)).toEqual([4, 9, 6, 7, 8]);
+    expect(sizes(trip, 6)).toEqual([4, 9, 6, 7, 5, 3]);
+  });
+
   it("sorts by time, and leaves the order of photos taken at once", () => {
     const { pages, isByDate } = spreadOverPages([START + DAY, START, START + DAY, START], 2);
     expect({ pages, isByDate }).toEqual({ pages: [[1, 3], [0, 2]], isByDate: true });
