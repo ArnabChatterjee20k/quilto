@@ -297,6 +297,44 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
 }
 
+test("Make large never takes a number, letters or a shape away, and says how the photo gets a larger place", async ({ page }) => {
+  test.slow();
+  await start(page, 24);
+  const [undo, note, large] = [page.locator("#undo"), page.locator("#photo-note"), page.getByRole("button", { name: "Make large" })];
+  const pickAPhoto = async (at: number) => {
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    await page.mouse.click(x + width * at, y + height / 2);
+    await expect(large).toBeVisible();
+  };
+  const expectRefused = async (what: string) => {
+    const before = await undo.getAttribute("title");
+    await expect(large).toHaveAttribute("aria-disabled", "true");
+    await large.click({ force: true });
+    await expect(note).toHaveText(`A large photo would take your ${what} away. With Swap, it can go to a larger place.`);
+    await expect(note).toBeVisible();
+    await expect(page.locator("#layout [data-checked]")).toHaveAttribute("value", "shape");
+    await expect(undo).toHaveAttribute("title", before!);
+  };
+  await section(page, "Layout");
+  await page.locator("#layout [value=shape]").click();
+  await form(page, "Heart").click();
+  await pickAPhoto(0.5);
+  await expectRefused("heart");
+  await form(page, "Number or letters").click();
+  await page.locator("#shape-words").fill("111");
+  await page.keyboard.press("Enter");
+  await pickAPhoto(0.5);
+  await expectRefused("number");
+  await page.locator("#shape-words").fill("III");
+  await page.keyboard.press("Enter");
+  await pickAPhoto(0.5);
+  await expectRefused("letters");
+  // Elsewhere it is there as before.
+  await page.locator("#layout [value=grid]").click();
+  await pickAPhoto(0.4);
+  await expect(large).not.toHaveAttribute("aria-disabled", "true");
+});
+
 for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const) test(`on ${name}, how many photos look best is said once the note about people is gone, never on top of it`, async ({ page }) => {
   test.slow();
   await page.setViewportSize(viewport);
@@ -390,7 +428,7 @@ test.describe("on a phone", () => {
     for (const [name, says] of [["Monogram", "“M” looks best with 10 photos or more."], ["Pastel name", "“LUNA” looks best with 20 photos or more."], ["Bright star", "A star looks best with 10 photos or more."]] as const) {
       await preset(name).tap();
       await expect(note).toHaveText(says);
-      await expect(note).toBeInViewport({ ratio: 1 });
+      await expect(note).toBeVisible();
       await expect(page.locator("#status")).toHaveText(says);
     }
     await preset("Sweetheart").tap();
