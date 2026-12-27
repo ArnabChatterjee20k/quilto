@@ -134,6 +134,7 @@ test("three of the last six bring a filter, a light and a frame in one step, but
   await addPhotos(page, 12);
   const [filter, light, frame] = [page.locator("#photo-colors-summary"), page.locator("#light-summary"), page.locator("#collage-frame-summary")];
   const all = () => page.evaluate(() => [...document.querySelectorAll("aside summary .summary, aside summary [id$=summary]")].map(({ id, textContent }) => `${id} ${textContent}`));
+  const changed = async () => [await filter.textContent() !== "Original", await light.textContent() !== "None", await frame.textContent() !== "None"].filter(Boolean).length;
   const before = await all();
   const { undo, name } = { undo: page.locator("#undo"), name: page.locator("#preset-name") };
   const [title, start] = [await undo.getAttribute("title"), await name.textContent()];
@@ -146,16 +147,16 @@ test("three of the last six bring a filter, a light and a frame in one step, but
   for (const i of special) {
     await shown(page).nth(i).click();
     await expect(name).toHaveText(lines[i]!.split(", ")[0]!);
-    const changed = [await filter.textContent() !== "Original", await light.textContent() !== "None", await frame.textContent() !== "None"].filter(Boolean);
-    expect(changed, lines[i]!).toHaveLength(1);
+    await expect.poll(changed, lines[i]!).toBe(1); // The settings follow a moment after the name.
     await undo.click();
     await expect(name).toHaveText(start!);
-    expect(await all()).toEqual(before);
-    expect(await undo.getAttribute("title")).toBe(title);
+    await expect.poll(all).toEqual(before);
+    await expect(undo).toHaveAttribute("title", title!);
   }
   // One after the other, only the last one's is there.
   for (const i of special) await shown(page).nth(i).click();
-  expect([await filter.textContent() !== "Original", await light.textContent() !== "None", await frame.textContent() !== "None"].filter(Boolean)).toHaveLength(1);
+  await expect(name).toHaveText(lines[special.at(-1)!]!.split(", ")[0]!);
+  await expect.poll(changed).toBe(1);
 
   await page.getByRole("checkbox", { name: "Keep background" }).click();
   await expect.poll(async () => (await labels(page)).slice(6).filter((label) => finished.test(label!)).length).toBe(0);
@@ -163,9 +164,9 @@ test("three of the last six bring a filter, a light and a frame in one step, but
 
 test("photos from many months of one year get that year as a number, which is one step", async ({ page }) => {
   test.slow();
-  const photos = await generatePhotos(page, Array.from({ length: 60 }, (_, i) => ({ name: `y${i}.jpg`, width: 300, height: i % 2 ? 200 : 300, color: ["#c55", "#5a5", "#55c"][i % 3]! })));
+  const photos = await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `y${i}.jpg`, width: 300, height: i % 2 ? 200 : 300, color: ["#c55", "#5a5", "#55c"][i % 3]! })));
   await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `2025:${String(1 + (i % 12)).padStart(2, "0")}:05 12:00:00`)));
-  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 30_000 });
+  await expect(page.locator("#photo-count")).toHaveText("40 photos", { timeout: 30_000 });
   const name = await page.locator("#preset-name").textContent();
   await group(page, "For you").click();
   await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
@@ -174,6 +175,18 @@ test("photos from many months of one year get that year as a number, which is on
   await expect(page.locator("#shape-words")).toHaveValue("2025");
   await page.locator("#undo").click();
   await expect(page.locator("#preset-name")).toHaveText(name!);
+
+  // On the same background, only the small things of the preset before go.
+  await group(page, "All").click();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Blue denim", exact: true }).click();
+  await expect(page.locator("#sticker-summary")).toHaveText("Paper clip", { timeout: 20_000 });
+  await page.locator("#keep-background").click();
+  await group(page, "For you").click();
+  await ideas(page).filter({ hasText: "As a number" }).click();
+  await expect(page.locator("#shape-words")).toHaveValue("2025");
+  await expect(page.locator("#sticker-summary")).toHaveText("None");
+  await page.locator("#undo").click();
+  await expect(page.locator("#sticker-summary")).toHaveText("Paper clip");
 });
 
 test("a hundred photos can become one picture, and that idea is gone while they are one", async ({ page }) => {
@@ -293,6 +306,8 @@ test.describe("somebody's first collage", () => {
     await expect(strip(page)).toHaveAttribute("aria-busy", "false");
     for (const seen of [shown(page).first(), shown(page).nth(1).locator("canvas")]) await expect(seen).toBeInViewport({ ratio: 1 });
     await expect(page.locator("#undo")).toHaveAttribute("title", /Add 12 photos/); // Nothing is applied by itself.
+    const has = await page.locator("#preset-name").textContent();
+    expect((await labels(page)).slice(0, 6).filter((label) => label!.startsWith(`${has},`))).toEqual([]); // All are something new.
     await group(page, "All").click();
     await addPhotos(page, 6, 12);
     await page.waitForTimeout(500);

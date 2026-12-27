@@ -57,7 +57,8 @@ function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSi
       context.stroke(path);
     }
   }
-  for (const { tone, path, line } of parts) {
+  for (const { tone, opacity = 1, path, line } of parts) {
+    context.globalAlpha = opacity;
     if (line === undefined) {
       context.fillStyle = cssColor(tones[tone]);
       context.fill(path);

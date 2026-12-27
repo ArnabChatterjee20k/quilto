@@ -159,7 +159,7 @@ describe("suggestPresets", () => {
     expect(first).toHaveLength(count === 1 ? 5 : 6); // Others for one photo need its colors.
     for (const { presetId, reason } of first) {
       const { layout, background } = named.get(presetId)!;
-      expect(["circles", "honeycomb"]).not.toContain(layout.kind); // They could cut faces.
+      expect(["circles", "honeycomb", "shape"]).not.toContain(layout.kind); // They could cut faces.
       expect(typeof background).not.toBe("string"); // Colors aren't known yet.
       expect(["wide", "upright", "count", "mixed-shapes", "same-shape", "first-large"]).toContain(reason.kind);
     }
@@ -167,6 +167,21 @@ describe("suggestPresets", () => {
     expect(all.slice(0, first.length)).toEqual(first);
     expect(new Set(all.map(({ presetId }) => presetId)).size).toBe(all.length);
     expect(all.length).toBeGreaterThan(first.length);
+  });
+
+  it.each([1, 6, 39, 300])("never has the preset of the collage among the first six for %i photos", (count) => {
+    for (const isLookedAt of [true, false]) {
+      const [first] = suggestPresets(photos(count), pale, { isLookedAt });
+      const others = suggestPresets(photos(count), pale, { isLookedAt, chosenId: first!.presetId });
+      expect(others.map(({ presetId }) => presetId)).not.toContain(first!.presetId);
+      expect(others.length).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("has no shape for photos of people, whose heads its edges would cut", () => {
+    const shapesFor = (faces: number) => suggestPresets(photos(39, () => ({ faces: people(faces) })), colorful, { count: 12 }).filter(({ presetId }) => named.get(presetId)!.layout.kind === "shape");
+    expect(shapesFor(1)).toEqual([]);
+    expect(shapesFor(0)).not.toEqual([]);
   });
 
   it("speaks of wide photos only when most are", () => {

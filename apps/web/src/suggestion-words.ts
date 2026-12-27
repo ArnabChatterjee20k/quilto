@@ -12,7 +12,7 @@ const looks: Readonly<Record<string, string>> = {
   scatter: "Loosely laid out", honeycomb: "In a honeycomb", circles: "In circles", heart: "In the shape of a heart", shape: "In one large shape",
 };
 const lookWords = new Map(collagePresets.map(({ id, layout }) => [id, looks[layout.kind === "shape" && layout.form === "heart" ? "heart" : layout.kind === "grid" && layout.strips ? "strips" : layout.kind]]));
-const groupWords = new Map(collagePresets.map(({ id, group, background }) => [id, typeof background === "string" ? "From your own photos" : { Calm: "Quiet colors", Colorful: "Bright and colorful", Dark: "On a dark background", Handmade: "Like made by hand", Occasions: "" }[group]]));
+const groupWords = new Map(collagePresets.map(({ id, group, background }) => [id, typeof background === "string" ? "From your own photos" : { "On a surface": "As if somebody laid them down", Calm: "Quiet colors", Colorful: "Bright and colorful", Dark: "On a dark background", Handmade: "Like made by hand", Occasions: "" }[group]]));
 /** From here on, many layouts leave no room to see all of them. */
 const MANY_PHOTOS = 40;
 /** A line that is there more often says nothing about the one preset. */

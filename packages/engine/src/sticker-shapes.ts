@@ -107,4 +107,9 @@ export const shapes = {
   "sticky-note": { name: "Sticky note", group: "words", color: "#f6b032", box: [8, 8, 84, 84], room: {"area":[16,18,68,50],"on":["color"]}, isLater: true },
   "ticket": { name: "Ticket", group: "words", color: "#ee5a63", box: [4, 20, 122, 56], room: {"area":[18,29,66,38],"on":["color"]}, isLater: true },
   "underline": { name: "Underline", group: "words", color: "#ee5a63", box: [2.5, 6.6, 137.5, 32.9], isLater: true },
+  "paper-tape": { name: "Paper tape", group: "desk", color: "#e5a79b", box: [3, 9, 124, 32], isLater: true },
+  "paper-clip": { name: "Paper clip", group: "desk", color: "#9aa0a8", box: [6.4, -0.6, 37.2, 96.2], isLater: true },
+  "pressed-leaves": { name: "Pressed leaves", group: "desk", color: "#8fa386", box: [21.6, -7.2, 59, 126.2], isLater: true },
+  "coffee-ring": { name: "Coffee ring", group: "desk", color: "#7a4a24", box: [3.3, 3.4, 100.3, 93.2], isLater: true },
+  "pencil": { name: "Pencil", group: "desk", color: "#dba62e", box: [3.6, 7.2, 186.5, 17.7], isLater: true },
 } as const;

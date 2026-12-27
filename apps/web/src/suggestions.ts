@@ -30,9 +30,9 @@ export interface Suggestions {
   noteWaiting(isWaiting: boolean): void;
 }
 
-/** `colorsOf` answers once the colors of all photos are known. `onReady` runs once for each set of photos. */
+/** `colorsOf` answers once the colors of all photos are known. `chosenNow` is the preset that the collage has. `onReady` runs once for each set of photos. */
 export function createSuggestions(
-  library: Pick<PhotoLibrary, "fileOf" | "photosOf" | "isImporting" | "findFacesSooner" | "foundFacesOf">, colorsOf: () => readonly PhotoColor[] | undefined, isInUse: () => boolean, onReady: () => void,
+  library: Pick<PhotoLibrary, "fileOf" | "photosOf" | "isImporting" | "findFacesSooner" | "foundFacesOf">, colorsOf: () => readonly PhotoColor[] | undefined, chosenNow: () => string | null, isInUse: () => boolean, onReady: () => void,
 ): Suggestions {
   let photoIds: readonly string[] = [];
   /** The same photos in the order in which they were added, so that it doesn't matter where they are in the collage. */
@@ -91,7 +91,7 @@ export function createSuggestions(
       const [found, date] = [faces.get(id), dates.of(id)];
       return { width, height, ...(typeof found === "object" && { faces: found }), ...(date && !date.isOfFile && { takenAt: date.at }) };
     });
-    suggested = suggestPresets(facts, colors ?? [], { count: MOST_SUGGESTED, first });
+    suggested = suggestPresets(facts, colors ?? [], { count: MOST_SUGGESTED, first, chosenId: chosenNow() });
     ideas = ideasFor(facts);
     dates.stop();
     // Showing them is another piece of work.
@@ -110,7 +110,7 @@ export function createSuggestions(
       return suggested;
     },
     get first() {
-      if (known.size > 0 && !library.isImporting) first ??= suggestPresets(library.photosOf(photoIds), [], { isLookedAt: false });
+      if (known.size > 0 && !library.isImporting) first ??= suggestPresets(library.photosOf(photoIds), [], { isLookedAt: false, chosenId: chosenNow() });
       return first;
     },
     get ideas() {
