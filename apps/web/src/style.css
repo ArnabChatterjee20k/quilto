@@ -1957,6 +1957,10 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   visibility: hidden;
 }
 
+.message[data-waits] {
+  visibility: hidden;
+}
+
 /* A hint about cropping comes to the same place. */
 #stage:has(#crop-frame:not([hidden])) #mosaic-failed {
   display: none;
@@ -2039,7 +2043,7 @@ ui-progress-indicator {
   display: none;
 }
 
-#stage:has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
+#stage:not([data-one-message]):has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
   bottom: var(--room-for-messages);
 }
 
