@@ -9,7 +9,6 @@ interface Lasting extends Event {
 }
 interface Asking extends Lasting {
   readonly request: Request;
-  readonly preloadResponse?: Promise<Response | undefined>;
   respondWith(answer: Promise<Response>): void;
 }
 const own = globalThis as unknown as {
@@ -38,8 +37,7 @@ const page = own.registration.scope;
 const assets = `${page}assets/`;
 
 own.addEventListener("install", () => void own.skipWaiting());
-// With the preload, the browser asks for the page while this starts, so opening it doesn't take longer.
-own.addEventListener("activate", (event) => event.waitUntil(Promise.all([own.clients.claim(), own.registration.navigationPreload?.enable()])));
+own.addEventListener("activate", (event) => event.waitUntil(own.clients.claim()));
 
 own.addEventListener("fetch", (event) => {
   const { method, mode, url } = event.request;
@@ -51,16 +49,12 @@ own.addEventListener("fetch", (event) => {
 own.addEventListener("message", (event) => event.waitUntil(keepVersion(event.data.loaded).catch(() => {}))); // Without room or connection, what was kept before stays.
 
 async function openPage(event: Asking): Promise<Response> {
-  const asked = askNetwork(event);
+  const asked = fetch(event.request);
   const answer = await Promise.race([asked.catch(() => undefined), new Promise<undefined>((resolve) => setTimeout(resolve, TOO_LONG_MS))]);
   if (answer && answer.status < 500) return answer;
   const { origin, pathname } = new URL(event.request.url);
   const isPage = [page, `${page}index.html`].includes(origin + pathname);
   return (isPage ? await keptAnswer(page) : undefined) ?? asked;
-}
-
-async function askNetwork({ request, preloadResponse }: Asking): Promise<Response> {
-  return await preloadResponse ?? fetch(request);
 }
 
 /** A file has another name in each version, so a kept one is always right. */

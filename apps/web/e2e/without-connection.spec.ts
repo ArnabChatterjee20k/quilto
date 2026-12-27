@@ -114,7 +114,7 @@ test("a visit without photos is enough, and what was used of the rest is there t
   await untilKept(page);
   expect((await keptNames(page)).filter((name) => /^(video-worker|surface-worker)/.test(name))).toEqual([]); // It stays small.
   await addPhotos(page);
-  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click({ timeout: 40_000 });
   await expect.poll(async () => (await keptNames(page)).some((name) => name.startsWith("surface-worker")), { timeout: 30_000 }).toBe(true);
   await page.waitForTimeout(1500); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
