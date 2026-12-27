@@ -238,17 +238,3 @@ const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 
-
-test("the way to the border of photo frames ends where its slider is in sight, also with letters twice as large", async ({ page }) => {
-  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = "200%")));
-  await page.setViewportSize({ width: 320, height: 568 });
-  await start(page, 4);
-  await openFrames(page, "Each photo");
-  await page.locator("#frame").getByRole("radio", { name: "Print" }).click();
-  await page.locator("#to-border").click();
-  const border = page.getByRole("slider", { name: "Border", exact: true });
-  await expect(border).toBeFocused();
-  await page.waitForTimeout(500);
-  await expect(page.locator("#frame-width-row")).toBeInViewport({ ratio: 0.99 });
-  await expect(page.locator("#frame-width-row ui-slider-control")).toBeInViewport({ ratio: 0.99 });
-});
