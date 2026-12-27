@@ -2919,12 +2919,18 @@ ui-checkbox svg {
 }
 
 #open-look,
+#more-in-groups,
 #edit-look {
   flex: none;
   align-self: center;
   min-height: 44px;
   padding: 6px 14px;
   font-size: 0.875rem;
+}
+
+/* On a phone held sideways the row is hardly higher than this, and stays as high as for the other groups. */
+#more-in-groups {
+  margin-block: -4px;
 }
 
 #edit-look {
@@ -3145,6 +3151,7 @@ summary {
 /* The arrow on everything that opens. It points up while that is open. */
 summary::after,
 #show-size::after,
+.more-fonts::after,
 #show-frame-color i::after {
   flex: none;
   box-sizing: border-box;
@@ -3159,6 +3166,7 @@ summary::after,
 }
 
 details[open] > summary::after,
+.more-fonts[aria-expanded="true"]::after,
 #show-frame-color[aria-expanded="true"] i::after {
   transform: translateY(2px) rotate(225deg);
 }
@@ -4565,15 +4573,42 @@ body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
 }
 
 #text-font,
+#caption-font,
 #sticker-font {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-:is(#text-font, #sticker-font) ui-segmented-control-item {
+:is(#text-font, #caption-font, #sticker-font) ui-segmented-control-item {
   justify-content: center;
   height: 48px;
   padding: 0;
   line-height: 1;
+}
+
+/* Like the settings that few people need. */
+button.more-fonts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -14px; /* Its words start where the others do. */
+  color: var(--accent-text);
+  font-weight: 500;
+  text-align: start;
+}
+
+.more-fonts > :nth-child(2) {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#sticker-font[hidden] + .more-fonts {
+  display: none;
 }
 
 #text-colors label:has([type="color"]) i {

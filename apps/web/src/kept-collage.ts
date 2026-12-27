@@ -1,5 +1,5 @@
 import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, PrintsPutDown, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, CollageText, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, PrintsPutDown, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, ownOf, partsFromLook, photoIdsOfAllPages, roundestCorners, sizeForOlder, sizeFromKept, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -73,6 +73,8 @@ export const NEAT_LETTERS_FORMAT = 27;
 export const MORE_LIGHT_FORMAT = 29;
 /** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
 export const IN_ROWS_FORMAT = 30;
+/** Has texts that are smaller because its size has no room for all. Older versions would keep them small in every size. */
+export const SMALLER_TEXTS_FORMAT = 31;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
 export const LYING_PRINTS_FORMAT = 32;
 /** Has a shape whose rows of photos were found for another space than the one it has now. Older versions would move its photos. */
@@ -81,7 +83,7 @@ export const KEPT_ROWS_FORMAT = 34;
 export const PUT_DOWN_FORMAT = 35;
 export const NEWEST_FORMAT = PUT_DOWN_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [25, 28, 31, 33];
+const OTHERS_FORMATS: readonly number[] = [25, 28, 33];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -111,13 +113,14 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "texts" | "pages">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, texts, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
-  // Layout and stickers are each page's own. All pages share the background and how photos look.
-  const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
+  // Layout, stickers and texts are each page's own. All pages share the background and how photos look.
+  const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers, texts } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
   const layouts = allPages.map((page) => page?.layout);
   if (layouts.some((one) => one?.kind === "scatter" && one.prints && one.prints !== true)) return PUT_DOWN_FORMAT;
+  if (allPages.some((page) => Array.isArray(page?.texts) && page.texts.some((text: Partial<CollageText> | null) => text?.madeSmaller))) return SMALLER_TEXTS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;
   if ((background?.kind === "surface" && LATER_SURFACES.includes(background.surface)) || photoStyle?.shadow?.lying || layouts.some((one) => one?.kind === "scatter" && one.prints)) return LYING_PRINTS_FORMAT;
   const known = parseStickers(stickers ?? []).stickers;
