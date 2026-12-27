@@ -52,7 +52,9 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     const { width, height } = canvasOf(design.size);
     image.style.aspectRatio = `${width} / ${height}`; // Its place is there before it.
     const hasPhotos = editing.choices.photoIds.length > 0;
-    const file = await draw((choices) => (hasPhotos ? placedWell : (same: CollageChoices) => same)(withDesign(design)(choices)), side, isWanted).catch(() => undefined);
+    const began = performance.now();
+    const file = await draw((choices) => (hasPhotos ? placedWell : (same: CollageChoices) => same)(withDesign(design)(choices)), side, isWanted).catch((error: unknown) => void console.log("PICTURE failed", String(error), (error as Error)?.stack));
+    console.log("PICTURE", image.id, file ? file.size : "none", isWanted(), Math.round(performance.now() - began));
     if (!isWanted()) return;
     image.hidden = file === undefined;
     if (file) image.src = URL.createObjectURL(file);

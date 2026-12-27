@@ -203,6 +203,7 @@ test("with a collage there, the design is offered, and one Undo brings back how 
 });
 
 test("a preset on a table comes with its small things, and with several pages both sides hear what goes along", async ({ page }) => {
+  page.context().on("console", (message) => message.text().startsWith("PICTURE") && console.log(new Date().toISOString(), message.text()));
   test.slow();
   const things = page.locator("#sticker-summary"), preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
   await startWithPhotos(page, [3, 2]);

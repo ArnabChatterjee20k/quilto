@@ -1865,6 +1865,7 @@ const ASK_FOR_PHOTOS_MS = 200;
 async function pictureOfDesign(choicesWith: (choices: CollageChoices) => CollageChoices, side: number, isWanted: () => boolean): Promise<Blob | undefined> {
   // After a reload they come back one after the other.
   while (isWanted() && library.photosOf(editing.choices.photoIds).some(({ id }) => !library.hasThumbnail(id))) await new Promise((resolve) => setTimeout(resolve, ASK_FOR_PHOTOS_MS));
+  console.log("PICTURE has its thumbnails", Math.round(performance.now()));
   if (!isWanted()) return undefined;
   const { choices } = editing, own = library.photosOf(choices.photoIds);
   const examples = own.length > 0 ? [] : (await import("./example-photos.ts")).examplePhotos();
