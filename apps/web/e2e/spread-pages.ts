@@ -16,15 +16,26 @@ export async function start(page: Page, perDay: readonly number[], size = { widt
   await expect(page.locator("#export")).toBeEnabled();
 }
 
-export async function spread(page: Page, count: number): Promise<void> {
-  await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#size-section")!.open = true));
+/** Opens Pages, and Settings on a phone. */
+export async function openPagesSection(page: Page): Promise<void> {
+  await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#pages-section")!.open = true));
   if ((page.viewportSize()?.width ?? 0) < 480) await page.locator("#panel-choice [value=settings]").click();
-  const thumb = page.locator("#page-count input");
-  await thumb.focus();
-  await page.keyboard.press("Home");
-  for (let i = 2; i < count; i++) await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#page-plan")).toContainText(`${count} pages by date`);
-  await expect(page.locator("#page-plan")).not.toContainText("reading");
-  await page.locator("#spread-photos").click();
+}
+
+export const switchTo = (page: Page, which: "One page" | "Several pages") => page.locator("#pages-switch").getByRole("radio", { name: which }).click();
+
+export async function setPageCount(page: Page, count: number): Promise<void> {
+  await expect(page.locator("#page-number")).toBeVisible({ timeout: 20_000 });
+  const shown = page.locator("#page-count > :first-child");
+  for (let now = Number(await shown.textContent()); now !== count; now += Math.sign(count - now)) {
+    await page.locator(now < count ? "#more-pages" : "#fewer-pages").click();
+    await expect(shown).toHaveText(`${now + Math.sign(count - now)}`);
+  }
+}
+
+export async function spread(page: Page, count: number): Promise<void> {
+  await openPagesSection(page);
+  await switchTo(page, "Several pages");
+  await setPageCount(page, count);
   await expect(pagesOf(page)).toHaveCount(count);
 }

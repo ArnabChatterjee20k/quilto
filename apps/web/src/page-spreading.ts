@@ -1,49 +1,52 @@
-import { canSpreadByDate, pageCountLimits, usualPageCount } from "@quilto/engine";
+import { canSpreadByDate, usualPageCount } from "@quilto/engine";
 import { photoCountText } from "./photo-list.ts";
 import { photoIdsOfAllPages } from "./collage-choices.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { pagesToFill, spreadByDate, withoutPage, withPagesFilled } from "./page-changes.ts";
-import { choicesOfPage, openPageIndex, pageCount } from "./pages.ts";
+import { arePagesArranged, canHaveMorePages, pagesToFill, spreadByDate, withOnePage, withoutPage, withPageLess, withPageMore, withPagesFilled, withSeveralPages } from "./page-changes.ts";
+import { choicesOfPage, openPageIndex, pageCount, pagesOf } from "./pages.ts";
+import type { KeptPlaces } from "./kept-collage.ts";
 import type { PhotoDates } from "./photo-dates.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 
 /** From here on, photos are small on one page. */
 export const MANY_PHOTOS = 40;
 
-/** Several pages, as a choice in Size, and as a line below the collage when it has many photos. */
+/** One page or several, as a switch, and as a line below the collage when it has many photos. */
 export interface PageSpreading {
   /** Call it after every change, and when dates or photos have come. */
   show(choices: CollageChoices): void;
   /** Photos were added. Says that they are small on one page, if they are. */
   offer(): void;
-  /** Over as many pages as usual. */
+  /** On several pages: those that were there, or as many as usual. */
   spread(): void;
+  /** Counted from 0. Its photos go to the pages beside it. */
+  removePage(index: number): void;
   /** Until the person has dismissed it, also while the line is hidden for a layout in which small photos are the point. */
   readonly isOffering: boolean;
   /** What the line says, or nothing. */
   readonly offered: string | undefined;
 }
 
+const SORT = "Sort pages";
+const pagesText = (count: number) => (count === 1 ? "One page" : `${count} pages`);
+
 /** `onSpread` runs after all photos have another place. */
-export function createPageSpreading(editing: Editing, choicesNow: () => CollageChoices, dates: PhotoDates, isImporting: () => boolean, keepFocus: (change: () => void) => void, onSpread: () => void, announce: (text: string) => void): PageSpreading {
+export function createPageSpreading(editing: Editing, choicesNow: () => CollageChoices, dates: PhotoDates, isImporting: () => boolean, keepFocus: (change: () => void) => void, onSpread: () => void, placesNow: () => KeptPlaces | undefined, onRemoved: (text: string) => void, announce: (text: string) => void): PageSpreading {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
-  const section = element<HTMLDetailsElement>("size-section");
-  const part = element("pages");
-  const slider = element<HTMLElementTagNameMap["ui-slider"]>("page-count");
+  const section = element<HTMLDetailsElement>("pages-section");
+  const switcher = element<HTMLElementTagNameMap["ui-segmented-control"]>("pages-switch");
+  const number = element("page-number");
   const plan = element("page-plan");
-  const spreadButton = element<HTMLButtonElement>("spread-photos");
-  const joinButton = element<HTMLButtonElement>("join-pages");
-  const removeButton = element<HTMLButtonElement>("remove-page");
+  const [fewerButton, moreButton, sortButton] = ["fewer-pages", "more-pages", "sort-pages"].map((id) => element<HTMLButtonElement>(id)) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  const showButtons = document.querySelectorAll(".shows-pages");
   const note = element("pages-note");
   const fillButton = element<HTMLButtonElement>("fill-pages");
   /** The photos come first, and what there is to say about them, so that there is one message at a time. The line keeps its room, or the collage would move. */
   const firstMessages = [element("skipped"), element("added-twice")];
   const seesMessages = new MutationObserver(() => show(editing.choices));
   for (const message of firstMessages) seesMessages.observe(message, { attributeFilter: ["hidden"] });
-  /** Until the person chooses another number, it is the usual one. */
-  let chosen: number | undefined;
   let hasAnswered = false;
   let isOffering = false;
   /** Waits for the dates. */
@@ -53,34 +56,39 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   new IntersectionObserver((entries) => {
     isInSight = entries.at(-1)!.isIntersecting;
     if (isInSight) show(editing.choices);
-  }).observe(part);
+  }).observe(section);
 
   const takenAt = (photoId: string) => {
     const date = dates.of(photoId);
     return date && !date.isOfFile ? date.at : undefined; // Copying changes the dates of files.
   };
   const photosNow = () => photoIdsOfAllPages(editing.choices);
-  const countNow = () => Math.min(photosNow().length, chosen ?? (pageCount(editing.choices) > 1 ? pageCount(editing.choices) : usualPageCount(photosNow().length)));
-
   function show(choices: CollageChoices): void {
     const photoCount = photosNow().length;
     showOffer(choices, photoCount);
     const toFill = pagesToFill(choices);
     if (toFill > 0) setText(fillButton, `Spread photos over ${toFill === pageCount(choices) ? "all " : ""}${toFill} pages`);
     if (fillButton.hidden !== (toFill === 0)) keepFocus(() => (fillButton.hidden = toFill === 0));
+    setText(element("pages-summary"), pagesText(pageCount(choices)));
+    for (const button of showButtons) setText(button, pagesText(pageCount(choices)));
     if (!section.open) return;
-    if (isInSight) dates.find(photosNow());
+    // Before pages are switched on, nothing says anything about dates.
     const pages = pageCount(choices);
-    part.hidden = photoCount < 2 && pages === 1;
-    const [most, count] = [Math.min(pageCountLimits.max, photoCount), countNow()];
-    slider.hidden = spreadButton.hidden = plan.hidden = photoCount < 2;
-    if (slider.max !== most) slider.max = most;
-    if (slider.value !== count) slider.value = count;
+    if (isInSight && pages > 1) dates.find(photosNow());
+    if (switcher.value !== (pages > 1 ? "several" : "one")) switcher.value = pages > 1 ? "several" : "one";
+    switcher.disabled = photoCount === 0;
+    const isArranged = pages > 1 && !dates.isReading && arePagesArranged(choices, takenAt);
     const isByDate = canSpreadByDate(photosNow().map(takenAt));
-    const hasOwn = Array.from({ length: pages }, (_, i) => choicesOfPage(choices, i)).some(({ texts, stickers }) => texts.length + stickers.length > 0);
-    setText(plan, `${photoCountText(photoCount)}, ${count} pages ${dates.isReading ? "by date, reading dates…" : isByDate ? "by date" : "in the order they have now"}${pages > 1 ? `. All get the layout of this page${hasOwn ? ", and texts and stickers stay where they are" : ""}` : ""}`);
-    setText(spreadButton, pages > 1 ? "Spread again" : `Spread over ${count} pages`);
-    keepFocus(() => (joinButton.hidden = removeButton.hidden = pages === 1));
+    setText(element("page-count").firstElementChild!, `${pages}`);
+    setText(plan, `${photoCountText(photoCount)}, ${dates.isReading ? "reading their dates…" : isArranged ? "arranged by you" : isByDate ? "by date" : "in the order they had"}`);
+    keepFocus(() => {
+      element("pages-hint").hidden = pages > 1;
+      number.hidden = plan.hidden = pages === 1;
+      sortButton.hidden = !isArranged || photoCount < 2;
+      fewerButton.disabled = pages < 3;
+      moreButton.disabled = pages > 1 && !canHaveMorePages(choices);
+    });
+    setText(sortButton, isByDate ? "Sort by date again" : "Share out photos again");
   }
 
   function showOffer({ layout, isFreeform, pages }: CollageChoices, photoCount: number): void {
@@ -114,39 +122,52 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     const count = pagesToFill(editing.choices);
     if (count === 0) return; // Another page was opened meanwhile, or the photos were removed.
     editing.change("Spread over pages", withPagesFilled(choicesNow(), takenAt));
-    chosen = undefined;
     onSpread();
     announce(count === pageCount(editing.choices) ? `The photos are on all ${count} pages now` : `The photos are on ${count} pages now. The pages that you arranged by hand stay as they were.`);
   }
 
-  async function spread(count: number): Promise<void> {
-    if (isSpreading) return;
-    if (count > 1) {
-      await findDates();
-      if (photosNow().length < 2) return; // They were removed meanwhile.
-    }
-    editing.change(count > 1 ? "Spread over pages" : "All on one page", spreadByDate(choicesNow(), count, takenAt));
-    chosen = undefined;
-    onSpread();
-    announce(count > 1 ? `The photos are on ${pageCount(editing.choices)} pages now. Page 1 is open.` : "All photos are on one page now");
+  /** The pages that were there, or as many as usual. */
+  async function switchToSeveral(): Promise<void> {
+    if (isSpreading || editing.choices.pages) return;
+    const isBack = editing.choices.aside !== null;
+    if (editing.choices.photoIds.length > 1) await findDates();
+    if (editing.choices.pages || photosNow().length === 0) return show(editing.choices); // Something else was done meanwhile.
+    editing.change("Several pages", withSeveralPages(choicesNow(), usualPageCount(photosNow().length), takenAt, placesNow()));
+    if (!isBack) onSpread();
+    announce(`${pagesText(pageCount(editing.choices))} now. Page 1 is open.`);
   }
 
-  slider.addEventListener("valuechange", ({ detail }) => {
-    chosen = Number(detail.value);
-    show(editing.choices);
+  function switchToOne(): void {
+    const isBack = editing.choices.aside !== null;
+    editing.change("One page", withOnePage(choicesNow(), placesNow()));
+    if (!isBack) onSpread();
+    announce("One page now, with all photos");
+  }
+
+  async function changeNumber(label: string, change: (choices: CollageChoices) => CollageChoices): Promise<void> {
+    if (isSpreading) return;
+    await findDates();
+    const { choices } = editing;
+    if (!choices.pages) return;
+    const before = pagesOf(choices).map(({ photoIds }) => photoIds);
+    const next = change(choicesNow());
+    if (pageCount(next) === before.length && label !== SORT) return;
+    editing.change(label, next);
+    if (!before.includes(editing.choices.photoIds)) onSpread(); // The open page has other photos.
+    announce(`${pagesText(pageCount(editing.choices))} now`);
+  }
+
+  switcher.addEventListener("valuechange", ({ detail }) => {
+    if ((detail.value === "several") === (editing.choices.pages !== null)) return;
+    if (detail.value === "several") void switchToSeveral();
+    else switchToOne();
   });
   onOpenOrClose(section, () => section.open && show(editing.choices));
-  slider.disabled = spreadButton.disabled = false;
-  spreadButton.addEventListener("click", () => void spread(countNow()));
   fillButton.addEventListener("click", () => void fill());
-  joinButton.addEventListener("click", () => void spread(1));
-  removeButton.addEventListener("click", () => {
-    const { photoIds } = editing.choices;
-    editing.change("Remove page", withoutPage(choicesNow(), openPageIndex(editing.choices)));
-    onSpread();
-    announce(photoIds.length > 0 ? "The page is gone. Its photos are on the page beside it." : "The page is gone");
-  });
-  element("spread-many").addEventListener("click", () => void spread(usualPageCount(photosNow().length)));
+  moreButton.addEventListener("click", () => void changeNumber("More pages", (choices) => withPageMore(choices, takenAt)));
+  fewerButton.addEventListener("click", () => void changeNumber("Fewer pages", (choices) => withPageLess(choices, takenAt)));
+  sortButton.addEventListener("click", () => void changeNumber(SORT, (choices) => spreadByDate(choices, pageCount(choices), takenAt)));
+  element("spread-many").addEventListener("click", () => void switchToSeveral());
   element("dismiss-pages-note").addEventListener("click", () => {
     hasAnswered = true;
     show(editing.choices);
@@ -158,7 +179,20 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
       isOffering = true;
       show(editing.choices);
     },
-    spread: () => void spread(usualPageCount(photosNow().length)),
+    spread: () => void switchToSeveral(),
+    removePage(index) {
+      const count = choicesOfPage(editing.choices, index).photoIds.length;
+      const pages = pageCount(editing.choices);
+      if (pages === 1) return;
+      const isOpen = index === openPageIndex(editing.choices);
+      const heirs = [index > 0, index < pages - 1 && (index === 0 || count > 1)].flatMap((isHeir, i) => (isHeir ? [index + i] : [])); // Those behind it move up.
+      editing.change("Remove page", withoutPage(choicesNow(), index, takenAt));
+      if (isOpen) onSpread();
+      const where = pages === 2 ? "the page that is left" : heirs.length > 1 ? `pages ${heirs.join(" and ")}` : `page ${heirs[0]}`;
+      const text = `Page ${index + 1} is gone.${count === 0 ? "" : ` Its ${count === 1 ? "photo is" : `${photoCountText(count)} are`} on ${where} now.`}`;
+      onRemoved(text);
+      announce(text);
+    },
     get isOffering() {
       return isOffering && !hasAnswered && photosNow().length >= MANY_PHOTOS;
     },

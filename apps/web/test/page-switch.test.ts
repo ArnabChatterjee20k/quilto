@@ -24,7 +24,7 @@ describe("the switch between one page and several", () => {
   it("brings back pages, their order, layouts, texts and stickers as they were, and the single page too", () => {
     const first = single(6, { layout: { kind: "grid", columns: 3 }, texts: [text("title")] });
     let pages = withSeveralPages(first, 3, takenAt);
-    pages = onPage(pages, 1, { layout: { kind: "honeycomb", columns: 2 }, texts: [text("day two")], stickers: [sticker("star")] });
+    pages = onPage(pages, 1, { layout: { kind: "honeycomb" }, texts: [text("day two")], stickers: [sticker("star")] });
     pages = withPageMoved(pages, 2, 0);
     const one = withOnePage(pages);
     expect([pageCount(one), one.layout, new Set(one.photoIds)]).toEqual([1, first.layout, new Set(first.photoIds)]);
@@ -45,12 +45,12 @@ describe("the switch between one page and several", () => {
 
   it("keeps what is chosen for a photo on both, and what is taken away stays away", () => {
     const crop = { zoom: 2, x: 0.5, y: 0.5 };
-    const pages = onPage(several(), 1, { crops: { "photo-2": crop }, captions: { "photo-2": "Lake", "photo-3": "Hill" } });
+    const pages = onPage(several(), 1, { crops: { "photo-2": crop }, captions: { "photo-2": { words: "Lake" }, "photo-3": { words: "Hill" } } });
     const one = withOnePage(pages);
-    expect([one.crops, one.captions]).toEqual([{ "photo-2": crop }, { "photo-2": "Lake", "photo-3": "Hill" }]);
+    expect([one.crops, one.captions]).toEqual([{ "photo-2": crop }, { "photo-2": { words: "Lake" }, "photo-3": { words: "Hill" } }]);
     expect(JSON.stringify(one.aside)).not.toContain("Hill");
-    const again = back({ ...one, crops: {}, captions: { "photo-3": "Hill", "photo-5": "Sea" } });
-    expect(pagesOf(again).map(({ crops, captions }) => [crops, captions])).toEqual([[{}, {}], [{}, { "photo-3": "Hill" }], [{}, { "photo-5": "Sea" }]]);
+    const again = back({ ...one, crops: {}, captions: { "photo-3": { words: "Hill" }, "photo-5": { words: "Sea" } } });
+    expect(pagesOf(again).map(({ crops, captions }) => [crops, captions])).toEqual([[{}, {}], [{}, { "photo-3": { words: "Hill" } }], [{}, { "photo-5": { words: "Sea" } }]]);
   });
 
   it("gives photos that came a place where others of that time are, and leaves out those that went", () => {
@@ -109,7 +109,7 @@ describe("the number of pages", () => {
   it("halves only the fullest page once something was arranged, and never makes an empty one", () => {
     let pages = onPage(several(12, 3), 0, { texts: [text("one")] });
     pages = withPhotoOnPage(withPhotoOnPage(pages, "photo-8", 1), "photo-9", 1);
-    pages = onPage(pages, 1, { layout: { kind: "circles" }, captions: { "photo-7": "Lake" }, texts: [text("two")] });
+    pages = onPage(pages, 1, { layout: { kind: "circles" }, captions: { "photo-7": { words: "Lake" } }, texts: [text("two")] });
     const more = withPageMore(withPageOpen(pages, 2), takenAt);
     const before = pagesOf(pages);
     expect(pagesOf(more)[0]).toEqual(before[0]);
@@ -117,7 +117,7 @@ describe("the number of pages", () => {
     expect(openPageIndex(more)).toBe(3);
     const [half, other] = [pagesOf(more)[1]!, pagesOf(more)[2]!];
     expect([half.photoIds.length + other.photoIds.length, half.texts, other.texts, other.layout.kind]).toEqual([before[1]!.photoIds.length, [text("two")], [], "circles"]);
-    expect({ ...half.captions, ...other.captions }).toEqual({ "photo-7": "Lake" });
+    expect({ ...half.captions, ...other.captions }).toEqual({ "photo-7": { words: "Lake" } });
     let full = onPage(several(4, 2), 0, { texts: [text("one")] });
     while (canHaveMorePages(full)) full = withPageMore(full, takenAt);
     expect(photosOn(full).map(({ length }) => length)).toEqual([1, 1, 1, 1]);
@@ -125,10 +125,10 @@ describe("the number of pages", () => {
   });
 
   it("puts everything of the last page on the one before when something was arranged, and stops at two", () => {
-    const pages = onPage(onPage(several(6, 3), 2, { texts: [text("three")], captions: { "photo-4": "Sea" } }), 1, { texts: [text("two")] });
+    const pages = onPage(onPage(several(6, 3), 2, { texts: [text("three")], captions: { "photo-4": { words: "Sea" } } }), 1, { texts: [text("two")] });
     const less = withPageLess(pages, takenAt);
     expect(photosOn(less)).toEqual([["photo-0", "photo-1"], ["photo-2", "photo-3", "photo-4", "photo-5"]]);
-    expect([pagesOf(less)[1]!.texts, pagesOf(less)[1]!.captions]).toEqual([[text("two"), text("three")], { "photo-4": "Sea" }]);
+    expect([pagesOf(less)[1]!.texts, pagesOf(less)[1]!.captions]).toEqual([[text("two"), text("three")], { "photo-4": { words: "Sea" } }]);
     expect(withPageLess(less, takenAt)).toBe(less);
   });
 

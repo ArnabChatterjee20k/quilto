@@ -134,6 +134,8 @@ export function createPhotoPicking(
   const backButton = button("back");
   const moreButton = button("more"), cropButton = button("crop"), wayBack = document.querySelector<HTMLElement>("#back-to-all-photos")!;
   const more = document.querySelector<HTMLElement>("#more-for-photo")!;
+  /** For a photo on one of several pages, see `page-strip.ts`. */
+  const forPages = ["move-to-page", "continue-photo", "continue-hint"].map((id) => document.querySelector<HTMLElement>(`#${id}`)!);
   const guideLines = [...document.querySelectorAll<HTMLElement>(".guide")];
   const pickedRing = document.querySelector<HTMLElement>("#picked-ring")!;
   const targetRing = document.querySelector<HTMLElement>("#swap-target-ring")!;
@@ -184,7 +186,8 @@ export function createPhotoPicking(
     showMore(false);
     moreButton.before(...(isTight ? [button("replace")] : [cropButton, button("replace")]));
     const [besideSwap, besideReplace] = [[enlargeButton, lockButton], [button("caption"), button("colors"), arrangeButton, frontButton, backButton]];
-    if (isShort) return more.append(...(isTight ? [cropButton] : []), ...besideSwap, ...besideReplace);
+    if (isShort) return more.append(...(isTight ? [cropButton] : []), ...besideSwap, ...besideReplace, ...forPages);
+    document.querySelector("#page-strip")!.append(...forPages);
     swapButton.after(...besideSwap);
     button("replace").after(...besideReplace);
   };

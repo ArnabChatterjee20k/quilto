@@ -603,7 +603,7 @@ function showChange(before: CollageChoices): void {
 function noteOtherPage(before: CollageChoices): void {
   const { choices } = editing;
   if (choices.photoIds === before.photoIds || (openPageIndex(choices) === openPageIndex(before) && pageCount(choices) === pageCount(before))) return;
-  const places = [...(before.pages?.before ?? []), ...(before.pages?.after ?? [])].find(({ photoIds }) => photoIds === choices.photoIds)?.places;
+  const places = [...(before.pages?.before ?? []), ...(before.pages?.after ?? []), ...(before.aside ?? [])].find(({ photoIds }) => photoIds === choices.photoIds)?.places;
   layoutPlaces.open(choices, places);
   textPanel.noteOpened(choices.texts);
   picking.unpick();
@@ -784,10 +784,10 @@ const pageStrip = laterTool<PageStrip>(({ createPageStrip }) => createPageStrip(
   get isInUse() {
     return isPressed || library.isImporting || layoutChanged || cropsChanged;
   },
-}, openPage, addPage, announce), { show() {}, noteLooks() {}, showPicked() {} }, ["show", "showPicked"]);
+}, openPage, addPage, (index) => pageSpreading.removePage(index), announce), { show() {}, noteLooks() {}, showPicked() {} }, ["show", "showPicked"]);
 const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
-const pageSpreading = laterTool<PageSpreading>(({ createPageSpreading }) => createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), announce),
-  { show() {}, offer() {}, spread() {}, isOffering: false, offered: undefined }, ["show", "offer"]);
+const pageSpreading = laterTool<PageSpreading>(({ createPageSpreading }) => createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), () => placesToKeep(editing.choices), showRemoved, announce),
+  { show() {}, offer() {}, spread() {}, removePage() {}, isOffering: false, offered: undefined }, ["show", "offer"]);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("filters"),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -1395,6 +1395,16 @@ listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
+/** On a phone, beside a size with a long name there is none. Without this button, the zoom buttons and all gaps take 196 pixels. */
+const roomForPages = new ResizeObserver(() => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  document.body.toggleAttribute("data-has-room-for-pages", element("collage-facts").offsetWidth + 196 + 5.2 * rem <= innerWidth);
+});
+for (const part of [element("collage-facts"), stage]) roomForPages.observe(part);
+for (const button of document.querySelectorAll(".shows-pages")) button.addEventListener("click", () => {
+  if (allPhotos.isLooking) allPhotos.stepBack(); // It covers the panel.
+  showSection("settings", "pages-section");
+});
 element("to-frames").addEventListener("click", () => {
   settings.openFrames("photos");
   showSection("settings", "frames-section");
@@ -2886,6 +2896,7 @@ function showScreen(): void {
     : [number, ` ${word}`];
   setText(element("photo-count").firstElementChild!, first);
   setText(element("photo-count").lastElementChild!, last);
+  setText(element("all-photo-count"), photoCountText(library.photosOf(allPhotoIds()).length));
   const words = frameInWords(frameIn(editing.choices));
   canvas.ariaLabel = count === 0 ? "A page without photos" : `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}${words ? ` On its frame: ${words}` : ""}`;
   keepingNotes.follow(!isEmpty);

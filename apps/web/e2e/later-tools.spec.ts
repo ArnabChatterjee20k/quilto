@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
-import { pagesOf, spread, start } from "./spread-pages.ts";
+import { pagesOf, spread, start, openPagesSection } from "./spread-pages.ts";
 
 /** What only several pages need, and opening a collage file. It comes after Export and All photos. */
 const LATER = /\/assets\/tools-[^/]*\.js/;
@@ -72,12 +72,12 @@ test("a collage on one page doesn’t wait for them, and what needs them is gray
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await expect(page.locator("#export")).toBeEnabled({ timeout: 20_000 });
-  await page.locator("#show-size").click();
-  const button = page.locator("#spread-photos");
-  await expect(button).toBeDisabled();
+  await openPagesSection(page);
+  const several = page.locator("#pages-switch").getByRole("radio", { name: "Several pages" });
+  await expect(several).toBeDisabled();
   bring();
-  await expect(button).toBeEnabled({ timeout: 20_000 });
-  await button.click();
+  await expect(several).toBeEnabled({ timeout: 20_000 });
+  await several.click();
   await expect(page.locator("#photo-count")).toHaveText(/^Page 1 of 2, /);
 });
 

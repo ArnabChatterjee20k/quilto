@@ -25,7 +25,7 @@
       <button type="button" id="redo" class="icon" autocomplete="off" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>
         <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 4 4 4-4 4" /><path d="M17 8H8.5a4.5 4.5 0 0 0 0 9H12" /></svg>
       </button>
-      <div id="collage-facts" hidden><span id="photo-count"><span></span><span></span></span><button type="button" id="show-size"></button></div>
+      <div id="collage-facts" hidden><span id="photo-count"><span></span><span></span></span><span id="all-photo-count" aria-hidden="true"></span><button type="button" id="show-size"></button><button type="button" id="show-pages" class="shows-pages"></button></div>
       <span class="spacer"></span>
       <span id="keeping"></span>
       <button type="button" id="new-collage" class="quiet" aria-label="New collage">New</button>
@@ -564,6 +564,7 @@
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
           <span>All photos</span>
         </button>
+        <button type="button" class="quiet shows-pages">One page</button>
         <button type="button" class="quiet" data-zoom="out" aria-label="Zoom out">&minus;</button>
         <span id="zoom-level"></span>
         <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in">+</button>
@@ -571,10 +572,12 @@
       </div>
     </main>
 
-    <nav id="page-strip" aria-label="Pages" aria-description="Arrow keys go through them. Shift and arrow keys change their order." hidden>
+    <nav id="page-strip" aria-label="Pages" aria-description="Arrow keys go through them. Shift and arrow keys change their order. Delete removes a page." hidden>
       <ol></ol>
       <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
-      <button type="button" id="move-to-page" aria-pressed="false" hidden>Move photo…</button>
+      <button type="button" id="remove-page" class="quiet"><span></span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10M8.5 9v4.5M11.5 9v4.5" /></svg></button>
+      <span id="choose-hint" class="hint" hidden>To which page?</span>
+      <button type="button" id="move-to-page" aria-pressed="false" hidden>To another page…</button>
       <button type="button" id="continue-photo" aria-pressed="false" hidden>Continue on next page</button>
       <span id="continue-hint" class="hint" hidden></span>
     </nav>
@@ -849,6 +852,27 @@
         </div>
       </details>
 
+      <details name="settings" id="pages-section">
+        <summary><span>Pages</span><span class="summary"><span id="pages-summary">One page</span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="pages-switch" class="tabs" aria-label="Pages" default-value="one" disabled>
+            <ui-segmented-control-item value="one">One page</ui-segmented-control-item>
+            <ui-segmented-control-item value="several">Several pages</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="pages-hint">For a carousel or a photo book.</p>
+          <div id="page-number" role="group" aria-labelledby="page-number-title" hidden>
+            <span id="page-number-title">Number of pages</span>
+            <div>
+              <button type="button" id="fewer-pages" class="quiet" aria-label="One page less">&minus;</button>
+              <output id="page-count"><span></span><span class="visually-hidden"> pages</span></output>
+              <button type="button" id="more-pages" class="quiet" aria-label="One page more">+</button>
+            </div>
+          </div>
+          <p id="page-plan" hidden></p>
+          <button type="button" id="sort-pages" class="quiet" hidden>Sort by date again</button>
+        </div>
+      </details>
+
       <details name="settings" id="size-section">
         <summary><span>Size</span><span class="summary"><span id="size-summary"></span></span></summary>
         <div class="controls">
@@ -889,24 +913,6 @@
             <button type="button" id="turn-size">Turn upright</button>
           </div>
           <p id="size-hint" role="status"></p>
-          <div id="pages" role="group" aria-labelledby="pages-title">
-            <h2 id="pages-title">Pages</h2>
-            <ui-slider id="page-count" min="2" max="10" default-value="2" disabled>
-              <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Number of pages"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <p id="page-plan" aria-live="polite"></p>
-            <div class="page-buttons">
-              <button type="button" id="spread-photos" disabled>Spread over pages</button>
-              <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
-              <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
-            </div>
-          </div>
         </div>
       </details>
 

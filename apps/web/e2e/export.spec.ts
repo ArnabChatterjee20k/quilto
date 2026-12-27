@@ -23,6 +23,7 @@ import { resizeWindow } from "./window-size.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
+import { openPagesSection, switchTo } from "./spread-pages.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -986,8 +987,8 @@ test("Export doesn't promise a sharp print when the picture in the background is
 test("the note after saving names the page that was saved, also when another one is open by then", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
-  await page.locator("#spread-photos").click();
+  await openPagesSection(page);
+  await switchTo(page, "Several pages");
   const pages = page.locator("#page-strip li button");
   await expect(pages.nth(1)).toBeVisible();
   const count = await pages.count();
@@ -2539,8 +2540,8 @@ for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1
     await page.setViewportSize({ width, height });
     await choose(page, await generatePhotos(page, photos));
     if (pages > 1) {
-      await page.locator("#show-size").click();
-      await page.locator("#spread-photos").click();
+      await openPagesSection(page);
+      await switchTo(page, "Several pages");
       await expect(page.locator("#page-strip")).toBeVisible();
     }
     const dialog = page.locator("#export-dialog ui-dialog-content"), save = page.locator("#save-picture");

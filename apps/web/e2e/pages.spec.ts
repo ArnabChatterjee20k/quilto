@@ -15,7 +15,7 @@ const middleOf = async (target: Locator) => {
   return { x: x + width / 2, y: y + height / 2 };
 };
 
-test("photos are spread over pages by date in one step, and Undo has them on one page again", async ({ page }) => {
+test("photos are spread over pages by date at once, and Undo has them on one page again", async ({ page }) => {
   await start(page, [3, 2, 4]);
   await expect(page.locator("#page-strip")).toBeHidden();
   await spread(page, 3);
@@ -24,10 +24,10 @@ test("photos are spread over pages by date in one step, and Undo has them on one
   await pagesOf(page).nth(2).click();
   await expect(page.locator("#photo-count")).toHaveText("Page 3 of 3, 4 of 9 photos");
   for (let i = 0; i < 3; i++) await expect(pagesOf(page).nth(i).locator("img")).toBeVisible();
-  await page.locator("#undo").click();
+  for (let i = 0; i < 2; i++) await page.locator("#undo").click(); // The third page, and the switch.
   await expect(page.locator("#page-strip")).toBeHidden();
   await expect(page.locator("#photo-count")).toHaveText("9 photos");
-  await page.locator("#redo").click();
+  for (let i = 0; i < 2; i++) await page.locator("#redo").click();
   expect(await labelsOf(page)).toEqual(["3 photos", "2 photos", "4 photos"]);
 });
 
@@ -74,8 +74,8 @@ test("Page Up and Page Down go through the pages, and stop at the first and the 
   for (let i = 0; i < 2; i++) await page.keyboard.press("PageDown");
   await expect(openPage(page)).toHaveText("3");
   await expect(page.locator("#collage")).toBeFocused();
-  await page.locator("#page-count input").focus();
-  await page.keyboard.press("PageUp"); // The slider's own.
+  await page.locator("#fewer-pages").focus();
+  await page.keyboard.press("PageUp"); // It scrolls the settings.
   await expect(openPage(page)).toHaveText("3");
 });
 
@@ -96,15 +96,22 @@ test("a picked photo moves to another page, and Undo brings it back", async ({ p
 
 test("on a phone 320 px wide, a finger reaches every page while one is chosen for a photo", async ({ page, context, browserName }) => {
   test.skip(browserName !== "chromium", "Only Chromium can be given a finger that scrolls.");
-  await page.setViewportSize({ width: 320, height: 640 });
-  await start(page, [2, 1, 1, 1, 1, 1, 1, 1]);
+  await start(page, [2, 1, 1, 1, 1, 1, 1, 1], { width: 320, height: 640 });
   await spread(page, 8);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
+  await page.locator('[data-photo="more"]').click();
   await page.locator("#move-to-page").click();
+  await expect(page.locator("#more-for-photo")).toBeHidden();
   const client = await context.newCDPSession(page);
-  const list = (await page.locator("#page-strip ol").boundingBox())!;
-  const scroll = (by: number) => client.send("Input.synthesizeScrollGesture", { x: list.x + list.width / 2, y: list.y + list.height / 2, xDistance: by, gestureSourceType: "touch", speed: 1000 });
+  const list = (await page.locator("#page-strip").boundingBox())!;
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) => client.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: list.y + list.height / 2 }] });
+  const scroll = async (by: number) => {
+    const from = list.x + list.width / 2;
+    await touch("touchStart", from);
+    for (let i = 1; i <= 5; i++) await touch("touchMove", from + (by * i) / 5);
+    await touch("touchEnd");
+  };
   /** Whether a tap in its middle would reach it. */
   const isReached = (index: number) => pagesOf(page).nth(index).evaluate((button) => {
     const { left, top, width, height } = button.getBoundingClientRect();
@@ -275,7 +282,7 @@ test("Make again finds the page that was saved after it was moved, and isn't the
   await expect(news).toHaveText("Saved, but your collage has changed since");
   await expect(again).toBeHidden(); // The page beside it has its photos now, and is another one.
   await expect(news).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#undo").click();
   await expect(pagesOf(page)).toHaveCount(3);
   await expect(again).toBeVisible();
 });
@@ -375,7 +382,6 @@ test("one background goes on across all pages, and their files meet in it", asyn
   await page.locator("#background-choices label").first().click();
   const onSurface = await compare([await save(1), await save(2)]);
   expect(onSurface.atCut).toBeLessThan(onSurface.atStart * 0.6);
-  await page.locator("#size-section > summary").click();
   await page.locator("#remove-page").click();
   await expect(pagesOf(page)).toHaveCount(2);
   await page.locator("#background-tab").evaluate((tabs) => (tabs.closest("details")!.open = true));
@@ -460,9 +466,9 @@ test("the small things of a preset go from a closed page with the surface they l
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {
   await start(page, [2, 1, 1, 1, 1, 1, 1, 1], { width: 390, height: 844 });
   await spread(page, 8);
-  const [first, list] = [await middleOf(pagesOf(page).nth(0)), (await page.locator("#page-strip ol").boundingBox())!];
-  const scrolled = () => page.locator("#page-strip ol").evaluate((element) => element.scrollLeft);
-  const most = await page.locator("#page-strip ol").evaluate((element) => element.scrollWidth - element.clientWidth);
+  const [first, list] = [await middleOf(pagesOf(page).nth(0)), (await page.locator("#page-strip").boundingBox())!];
+  const scrolled = () => page.locator("#page-strip").evaluate((element) => element.scrollLeft);
+  const most = await page.locator("#page-strip").evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(most).toBeGreaterThan(50);
   await page.mouse.move(first.x, first.y);
   await page.mouse.down();
@@ -767,6 +773,7 @@ test("both pages say when the edge cuts a face that was found later, or in anoth
   await pagesOf(page).nth(0).click();
   await expect(note).toBeHidden();
   // A wide canvas has a better place, so it is told about again when that is gone.
+  await page.locator("#show-size").click();
   const choose = async (size: string) => page.getByRole("radio", { name: size }).click();
   await choose("Square");
   await page.waitForTimeout(900);
@@ -865,15 +872,15 @@ test("a photo whose face would be cut says so where the button is, before a tap,
   await spread(page, 2);
   const goOn = page.getByRole("button", { name: "Continue on next page" }), hint = page.locator("#continue-hint");
   await pickRight(page);
+  await page.locator('[data-photo="more"]').click();
   await expect(goOn).toBeVisible();
   bringFaceFinder();
   await expect(hint).toHaveText("A face would be cut in this photo", { timeout: 60_000 });
   await expect(goOn).toBeHidden();
   await page.setViewportSize({ width: 320, height: 640 });
+  await hint.scrollIntoViewIfNeeded(); // The list is as high as there is room.
   await expect(hint).toBeInViewport({ ratio: 1 });
-  const [strip, says] = [(await page.locator("#page-strip").boundingBox())!, (await hint.boundingBox())!];
-  expect(says.y).toBeGreaterThanOrEqual(strip.y);
-  expect(says.y + says.height).toBeLessThanOrEqual(strip.y + strip.height);
+  expect(await hint.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBe(0);
 });
 
 test("the caption of a photo over the cut is whole on one of the two pages, also in the files", async ({ page }) => {

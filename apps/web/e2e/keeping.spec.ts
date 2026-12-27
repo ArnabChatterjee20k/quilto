@@ -13,6 +13,7 @@ import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { kept } from "./kept.ts";
+import { spread } from "./spread-pages.ts";
 
 /** For a worker. */
 const NEVER_ANSWERS = `addEventListener("message", (event) => event.stopImmediatePropagation());`;
@@ -2919,7 +2920,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test.describe.serial("sliders", () => {
-  const allSliders = "aside ui-slider:not(#page-count)"; // That one only plans what "Spread" would do.
+  const allSliders = "aside ui-slider";
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Surface", ""], ["Photomosaic", "Color", ""], ["Rows", "Your photo", ""], ["Freeform", "Color", ""]] as const) {
     test(`every slider keeps what it is set to, at both ends and with many photos, in ${layout}`, async ({ page }) => {
@@ -4960,12 +4961,7 @@ async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
 
 /** Two photos on each page. */
 async function spreadOver(page: Page, pageCount: number): Promise<void> {
-  await section(page, "Size");
-  await page.locator("#page-count input").focus();
-  await page.keyboard.press("Home");
-  for (let i = 2; i < pageCount; i++) await page.keyboard.press("ArrowRight");
-  await page.locator("#spread-photos").click();
-  await expect(page.locator("#page-strip li")).toHaveCount(pageCount);
+  await spread(page, pageCount);
 }
 
 test("photos on all pages get their originals again, and none is added twice", async ({ page }) => {

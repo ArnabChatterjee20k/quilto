@@ -715,7 +715,7 @@ test("on a phone, Filters has the filters, and effects and colors in lines that 
   const collage = () => page.locator("#stage").boundingBox();
   const line = (name: string) => page.locator("#photo-colors-section .adjust > summary", { hasText: name });
   await tab("Settings").click();
-  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Frames/, /^Light and shadow/, /^Background/]);
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Pages/, /^Size/, /^Adjust/, /^Layout/, /^Frames/, /^Light and shadow/, /^Background/]);
   const before = await collage();
   await tab("Filters").click();
   expect(await collage()).toEqual(before);

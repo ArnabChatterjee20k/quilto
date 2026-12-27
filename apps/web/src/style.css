@@ -132,7 +132,8 @@ button.icon svg,
 #back-to-all-photos svg,
 #look-back svg,
 #photo-size svg,
-[data-photo="remove"] svg {
+[data-photo="remove"] svg,
+#remove-page svg {
   display: block;
   width: 20px;
   margin: auto;
@@ -215,7 +216,8 @@ header #show-size {
   padding-right: 30px;
 }
 
-#show-size::after {
+#show-size::after,
+#show-pages::after {
   position: absolute;
   right: 12px;
   bottom: calc(50% - 0.25rem);
@@ -2424,23 +2426,67 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   opacity: 0.45;
 }
 
-/* Beside two buttons in full, no page would be in sight. */
-@media (width < 480px) {
-  #move-to-page,
-  #continue-photo {
-    width: 88px;
-    padding: 0 6px;
-    font-size: 0.75rem;
-    line-height: 1.2;
-    white-space: normal;
+#remove-page {
+  flex: none;
+
+  & svg {
+    display: none;
+    width: 20px;
+    margin: auto;
+  }
+}
+
+#choose-hint {
+  flex: none;
+  margin-left: 8px;
+}
+
+/* The buttons come after the last page and scroll with it, or few pages would be in sight. As in page-strip.ts. */
+@media (width < 600px), (height <= 520px) {
+  #page-strip {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    scroll-padding-inline: 48px;
+
+    & ol {
+      flex: none;
+      padding-right: 6px;
+      overflow: visible;
+      mask-image: none;
+    }
   }
 
-  #continue-hint {
-    max-width: 130px;
-    margin-left: 4px;
-    font-size: 0.75rem;
-    line-height: 1.2;
+  #remove-page {
+    min-width: 44px;
+    padding: 0;
+
+    & span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    & svg {
+      display: block;
+    }
   }
+
+}
+
+#more-for-photo > #continue-hint {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 14px;
+}
+
+/* Like the others behind More. */
+#more-for-photo > :is(#move-to-page, #continue-photo) {
+  margin: 0;
+  border: 0;
 }
 
 [data-empty] #page-strip,
@@ -2595,14 +2641,13 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     padding: 4px 0;
     border-top: 0;
     border-right: 1px solid var(--line);
+    scroll-padding-block: 24px;
 
     & ol {
       flex-direction: column;
       align-items: center;
       min-height: 0;
-      padding: 6px 6px 24px;
-      mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
-      scroll-padding-block: 24px;
+      padding: 6px;
       touch-action: pan-y;
     }
 
@@ -2631,36 +2676,99 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   }
 }
 
-#pages {
+/* One page or several */
+
+#pages-switch.tabs {
   display: grid;
-  gap: 12px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--tile);
 
-  & h2,
-  & p {
-    margin: 0;
+  & ui-segmented-control-item {
+    text-align: center;
   }
+}
 
-  & h2 {
-    font-size: 0.9375rem;
-    font-weight: 600;
-  }
+:is(#pages-hint, #page-plan) {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
 
-  & p {
-    color: var(--quiet);
-    font-size: 0.875rem;
-  }
+#page-number:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 
-  & .page-buttons {
+  & div {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    align-items: center;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
   }
 
-  /* Its words begin where the frame of the button above begins. */
-  & #remove-page {
-    margin-left: -17px;
+  & button {
+    width: 48px;
+    padding: 0;
+    font-size: 1.375rem;
+  }
+
+  & output {
+    min-width: 32px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+}
+
+/* Its words begin where the others do. */
+#sort-pages {
+  justify-self: start;
+  margin-left: -16px;
+}
+
+/* At the top of a wide window, beside the size. */
+#all-photo-count,
+#show-pages {
+  display: none;
+}
+
+@media (width >= 1100px) {
+  #show-pages {
+    position: relative;
+    display: block;
+    padding-right: 30px;
+    white-space: nowrap;
+  }
+
+  /* Readers still say which page is open. */
+  [data-pages] #photo-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  [data-pages] #all-photo-count {
+    display: block;
+    color: var(--quiet);
+    white-space: nowrap;
+  }
+}
+
+/* On a phone, beside All photos. With several pages, the strip shows them. */
+#zoom .shows-pages {
+  display: none;
+}
+
+@media (390px <= width < 600px) and (height > 520px) {
+  body[data-has-room-for-pages]:not([data-pages]) #stage:not(:has(#import-progress:not([hidden]))) #zoom .shows-pages {
+    display: block;
+    padding: 0 8px;
   }
 }
 
@@ -3288,6 +3396,7 @@ summary {
 /* The arrow on everything that opens. It points up while that is open. */
 summary::after,
 #show-size::after,
+#show-pages::after,
 .more-fonts::after,
 #show-frame-color i::after {
   flex: none;
