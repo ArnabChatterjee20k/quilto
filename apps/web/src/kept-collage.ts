@@ -75,9 +75,11 @@ export const MORE_LIGHT_FORMAT = 29;
 export const IN_ROWS_FORMAT = 30;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
 export const LYING_PRINTS_FORMAT = 32;
-export const NEWEST_FORMAT = LYING_PRINTS_FORMAT;
+/** Has a shape whose rows of photos were found for another space than the one it has now. Older versions would move its photos. */
+export const KEPT_ROWS_FORMAT = 34;
+export const NEWEST_FORMAT = KEPT_ROWS_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [25, 28, 31];
+const OTHERS_FORMATS: readonly number[] = [25, 28, 31, 33];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -111,6 +113,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   // Layout and stickers are each page's own. All pages share the background and how photos look.
   const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
   const layouts = allPages.map((page) => page?.layout);
+  if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;
   if ((background?.kind === "surface" && LATER_SURFACES.includes(background.surface)) || photoStyle?.shadow?.lying || layouts.some((one) => one?.kind === "scatter" && one.prints)) return LYING_PRINTS_FORMAT;
   const known = parseStickers(stickers ?? []).stickers;
   const isOfPrints = ({ drawing, fromPreset }: CollageSticker) => fromPreset || stickerDrawings[drawing].group === "desk";
@@ -262,6 +265,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   largePhotoIds: photoIds,
   layout,
   hasRoomBelowFaces: yesOrNo,
+  pageId: () => startingChoices.pageId,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
@@ -368,12 +372,12 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   });
   const openAt = before.length - first;
   const isKept = (i: number) => i === openAt || read[i] !== undefined || opened[i]!.choices.photoIds.length > 0;
-  const pagesFrom = (start: number, end: number) => opened.flatMap(({ choices, places }, i): Page[] => (i >= start && i < end && isKept(i) ? [{ ...ownOf(choices), ...(places && { places }) }] : []));
+  const pagesFrom = (start: number, end: number) => opened.flatMap(({ choices, places }, i): Page[] => (i >= start && i < end && isKept(i) ? [{ ...ownOf(choices), pageId: `${i}`, ...(places && { places }) }] : []));
   const [readBefore, readAfter] = [pagesFrom(0, openAt), pagesFrom(openAt + 1, opened.length)];
   const open = opened[openAt]!;
   return {
     ...open, nameOf: names, isRepaired: !isWhole || opened.some(({ isRepaired }) => isRepaired),
-    choices: { ...open.choices, pages: readBefore.length + readAfter.length > 0 ? { before: readBefore, after: readAfter } : null },
+    choices: { ...open.choices, pageId: `${openAt}`, pages: readBefore.length + readAfter.length > 0 ? { before: readBefore, after: readAfter } : null },
   };
 }
 
@@ -683,8 +687,19 @@ function fit(value: unknown): { readonly fit?: Fit } {
   }
 }
 
+/** Without them the photos of a shape are in rows that suit its space. */
+function rowsOf(value: unknown): Pick<ShapeLayout, "rowsFor"> {
+  try {
+    const { x, y, width, height } = fieldsOf(value) ?? {};
+    const [place, length] = [(from: unknown) => number(from, 0, LARGEST_NUMBER), (from: unknown) => number(from, 1, LARGEST_NUMBER)];
+    return { rowsFor: { x: place(x), y: place(y), width: length(width), height: length(height) } };
+  } catch {
+    return {};
+  }
+}
+
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, prints, byDate, isCentered, wide, isTall, isNeat, fit: made, drawn } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, prints, byDate, isCentered, wide, isTall, isNeat, rowsFor, fit: made, drawn } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
@@ -710,7 +725,7 @@ function layout(value: unknown): Layout {
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
         kind, form, ...wordsFrom(words, drawn), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
-        ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...((byDate === "due" || byDate === "done") && { byDate }),
+        ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...rowsOf(rowsFor), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": return { kind, ...(prints === true && { prints }), ...fitting };

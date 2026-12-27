@@ -10,7 +10,10 @@ import type { ShapeLaying } from "../src/shape-laying.ts";
 /** As `isTyping`, whose file needs a page. */
 const isTyping = (label: string | undefined) => label === "Edit letters";
 
-beforeEach(() => void vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(crypto, "randomUUID").mockReturnValue("0-0-0-0-0"); // New pages are compared with each other.
+});
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -72,6 +75,8 @@ test("a shape that is left before its photos are laid is laid for Undo, and lett
 const cases: Record<string, readonly ((editing: Editing) => void)[]> = {
   "Undo of another size": [(editing) => editing.change("Shape", heart), (editing) => editing.change("Size", { size: "Story 9:16" }), (editing) => editing.undo()],
   "another page": [(editing) => editing.change("Add page", withPageAdded(editing.choices, undefined)), (editing) => editing.openPage(0), (editing) => editing.change("Shape", heart), (editing) => editing.openPage(1), (editing) => editing.openPage(0)],
+  "Undo and Redo of pasted letters": [(editing) => editing.startDrag("Edit letters"), (editing) => editing.change("Edit letters", lettersAs("2027")), (editing) => editing.endDrag(), (editing) => editing.undo(), (editing) => editing.redo()],
+  "Undo of pasted letters whose field is still in use": [(editing) => editing.startDrag("Edit letters"), (editing) => editing.change("Edit letters", lettersAs("2027")), (editing) => editing.undo(), (editing) => editing.redo()],
   "Undo and then another change": [(editing) => editing.change("Shape", heart), (editing) => editing.change("Shape", star), (editing) => editing.undo(), (editing) => editing.change("Gap", { gap: 9 })],
 };
 test.each(Object.entries(cases))("%s before the photos are laid gives the same as after it", (_, steps) => {
