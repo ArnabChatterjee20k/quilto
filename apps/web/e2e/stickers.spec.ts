@@ -222,6 +222,71 @@ test("a preset on a surface brings its small things in one step, and they go wit
   await expect(summary).toHaveText("Paper clip"); // The mat's own things went with its layout.
 });
 
+test("tape of a preset goes with its photo when the notebook changes, comes back with Undo, and goes away with the photo", async ({ page }) => {
+  test.setTimeout(300_000); // Without a graphics card, a surface takes seconds each time.
+  const summary = page.locator("#sticker-summary"), keep = () => expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 60_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Journal page", exact: true }).click();
+  await expect(summary).toHaveText("2 stickers");
+  await page.locator("#sticker-section > summary").click();
+  const pickTape = () => page.locator("#sticker-list").getByRole("button", { name: "Paper tape" }).click();
+  /** What is just below the tape, where its photo is. */
+  const photoBelow = async () => {
+    const { x, y, height } = await ring(page), at = { x, y: y + height * 1.5 };
+    const picture = (await page.screenshot({ clip: { x: at.x, y: at.y, width: 1, height: 1 } })).toString("base64");
+    const color = await page.evaluate(async (picture) => {
+      const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob()), 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, picture);
+    return { at, color };
+  };
+  await pickTape();
+  const start = await ring(page), { color } = await photoBelow();
+  expect([0x30, 0x50, 0x70, 0x90, 0xb0, 0x60]).toContain(color[0]); // A photo, and neither paper nor its white edge. Each has its own gray.
+
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowLeft");
+  await keep();
+  const moved = await ring(page);
+  expect(Math.hypot(moved.x - start.x, moved.y - start.y)).toBeGreaterThan(15);
+  expect((await photoBelow()).color).toEqual(color);
+  // On a slow computer, a held key can be more than one step.
+  const place = async () => { const { x, y } = await ring(page); return [x, y].map(Math.round); };
+  let steps = 0;
+  for (; (await page.locator("#undo").getAttribute("title")) !== "Undo: Preset"; steps++) await page.locator("#undo").click();
+  await expect.poll(place).toEqual([start.x, start.y].map(Math.round));
+  for (let i = 0; i < steps; i++) await page.locator("#redo").click();
+  await expect.poll(place).toEqual([moved.x, moved.y].map(Math.round));
+
+  await keep();
+  await page.reload();
+  await expect(summary).toHaveText("2 stickers", { timeout: 60_000 });
+  await page.locator("#sticker-section > summary").click();
+  await pickTape();
+  const after = await ring(page);
+  expect([after.x, after.y].map(Math.round)).toEqual([moved.x, moved.y].map(Math.round));
+
+  // Somebody who makes it blue still wants it on the photo.
+  await page.locator("#sticker-colors").getByRole("radio", { name: "Blue", exact: true }).check();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 15; i++) await page.keyboard.press("ArrowRight");
+  await keep();
+  expect(Math.hypot((await ring(page)).x - moved.x, (await ring(page)).y - moved.y)).toBeGreaterThan(5);
+  expect((await photoBelow()).color).toEqual(color);
+
+  const { at } = await photoBelow();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(at.x, at.y + 25);
+  await page.keyboard.press("Delete");
+  await expect(summary).toHaveText("Pencil");
+  await page.locator("#undo").click();
+  await expect(summary).toHaveText("2 stickers");
+});
+
 test("words on a ribbon are typed there, and move, grow, turn and come back with it", async ({ page }) => {
   const WHITE = [255, 255, 255];
   await add(page, "Ribbon");

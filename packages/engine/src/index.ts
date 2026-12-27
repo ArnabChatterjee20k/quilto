@@ -27,7 +27,7 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { glowPresets, gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
-export { collagePresets, lookOf, presetGroups, presetsIn, presetsInOrder, spacesOf } from "./collage-presets.ts";
+export { collagePresets, lookOf, presetGroups, presetsIn, presetsInAll, presetsInOrder, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
 export { ideasFor, SUGGESTED_AT_ONCE, suggestPresets } from "./suggested-presets.ts";
 export type { Idea, PhotoFacts, SuggestedPreset, SuggestionReason } from "./suggested-presets.ts";
@@ -59,13 +59,13 @@ export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";
 export { addText, captionLimits, changeText, fontForOlder, keptFont, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
-export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";
+export type { CollageText, FirstPlace, MadeSmaller, TextAlign, TextBacking, TextFont } from "./text.ts";
 export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
 export { breakLines, widthsNeeded } from "./text-lines.ts";
 export type { TextLine } from "./text-lines.ts";
-export { placeThings, placeThingsInSteps } from "./lying-things.ts";
-export type { AroundThings } from "./lying-things.ts";
+export { holdsPhoto, holdsWell, onItsPhoto, photoHeldBy, placeThings, placeThingsInSteps } from "./lying-things.ts";
+export type { AroundThings, OnPhoto } from "./lying-things.ts";
 export { moveInPile } from "./pile.ts";
 export { addSticker, changeSticker, isStickerDrawing, stickerLimits, stickerSides, stickerTones } from "./sticker.ts";
 export type { CollageSticker, StickerWords } from "./sticker.ts";

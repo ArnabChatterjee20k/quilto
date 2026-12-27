@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Download, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 /** A very light and a very dark one, which Match photos changes most. */
 const COLORS = ["#c83232", "#32a046", "#3250c8", "#f8f4d8", "#8c32b4", "#32a0a0", "#e07830", "#101014"];
@@ -83,7 +85,8 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     await page.keyboard.press("Escape");
   }
   if (isRich) for (const [section, name] of [["collage-frame", "Mac window"], ["light", "Palm leaf"]] as const) {
-    await page.locator(`#${section}-section > summary`).click();
+    if (section === "collage-frame") await openFrames(page, "Whole collage");
+    else await page.locator(`#${section}-section > summary`).click();
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
     await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
   }
@@ -143,6 +146,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
 
 test("a video of a preset on a surface has the surface, the shadows of the prints and the small things", async ({ page }) => {
   test.setTimeout(300_000); // Without a graphics card, a surface takes seconds.
+  await showGroupOf(page, "Dark walnut");
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("2 stickers");
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -172,6 +176,7 @@ test("a tour of many photos goes close and still has the surface, from one drawi
   });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 52 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: COLORS[i % COLORS.length]! }))));
   await expect(page.locator("#status")).toContainText("Added 52", { timeout: 30_000 });
+  await showGroupOf(page, "Dark walnut");
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
