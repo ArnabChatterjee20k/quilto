@@ -2,12 +2,12 @@ import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { INK, solid } from "../src/background-choices.ts";
-import { photoReplaced, startingChoices, withoutPhotos, withoutFormerLook } from "../src/collage-choices.ts";
+import { photoReplaced, photosSwapped, startingChoices, withoutFormerLook, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { startingFrame } from "../src/collage-frame.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SWAP_PHOTOS } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -415,4 +415,18 @@ test("only locks and settings for later changes leave the picture as it was", ()
   expect(looksTheSame({ ...large, largePhotoIds: ["a"] }, large)).toBe(false);
   expect(looksTheSame({ ...large, layout: before.layout, largePhotoIds: ["a"] }, { ...large, layout: before.layout })).toBe(true);
   for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { texts: [title] }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
+});
+
+test("knows which photos the person swapped, and not those that Shuffle did", () => {
+  const editing = createEditing({ ...startingChoices, photoIds: ["a", "b", "c", "d", "e"] }, () => {});
+  const swapped = () => [...photosSwappedByHand(editing.history)].sort();
+  editing.change("Shuffle", photosSwapped(editing.choices, "a", "b"));
+  expect(swapped()).toEqual([]);
+  editing.change(SWAP_PHOTOS, photosSwapped(editing.choices, "c", "e"));
+  expect(swapped()).toEqual(["c", "e"]);
+  editing.change("Shuffle", photosSwapped(editing.choices, "a", "d"));
+  expect(swapped()).toEqual(["c", "e"]);
+  editing.undo();
+  editing.undo();
+  expect(swapped()).toEqual([]);
 });

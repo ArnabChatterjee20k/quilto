@@ -36,6 +36,36 @@
     return { size, name, read: async (start, end) => bytesOf(await invoke("read_collage_file", { file, start, end })) };
   };
 
+  /** What came of it is only at its place once all of it is there. */
+  const writePicture = async (picture, file, signal, onProgress) => {
+    for (let start = 0; start < file.size; start += PART_BYTES) {
+      signal.throwIfAborted();
+      await ask("write_picture", await file.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture), start: String(start) } });
+      onProgress(Math.min(1, (start + PART_BYTES) / file.size));
+    }
+    await ask("finish_picture", { picture, size: file.size });
+  };
+
+  window.chooseFolder = async () => {
+    const name = await ask("choose_picture_folder");
+    return name === null ? undefined : {
+      name,
+      async write(file, signal, onProgress) {
+        const picture = await ask("open_in_folder", { name: file.name });
+        const discard = () => invoke("discard_picture", { picture });
+        signal.addEventListener("abort", discard);
+        try {
+          await writePicture(picture, file, signal, onProgress);
+        } catch (error) {
+          await discard();
+          throw error;
+        } finally {
+          signal.removeEventListener("abort", discard);
+        }
+      },
+    };
+  };
+
   window.saveFile = async (file, name, signal, onProgress = () => {}) => {
     const place = await ask("choose_picture_file", { name });
     if (place === null) return undefined;
@@ -51,11 +81,7 @@
         return undefined;
       }
       signal.throwIfAborted();
-      for (let start = 0; start < made.size; start += PART_BYTES) {
-        await ask("write_picture", await made.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture), start: String(start) } });
-        onProgress(Math.min(1, (start + PART_BYTES) / made.size));
-      }
-      await ask("finish_picture", { picture, size: made.size });
+      await writePicture(picture, made, signal, onProgress);
     } catch (error) {
       await discard();
       throw error;

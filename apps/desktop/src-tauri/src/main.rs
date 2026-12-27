@@ -33,10 +33,13 @@ fn main() {
         .manage(closing::Questions::default())
         .manage(second_start::WaitingStarts::default())
         .manage(picture_file::OpenPicture::default())
+        .manage(picture_file::ChosenFolder::default())
         .manage(collage_file::GivenFile::default())
         .manage(small_copies::SmallCopies::default())
         .invoke_handler(tauri::generate_handler![
             picture_file::choose_picture_file,
+            picture_file::choose_picture_folder,
+            picture_file::open_in_folder,
             picture_file::write_picture,
             picture_file::finish_picture,
             picture_file::discard_picture,

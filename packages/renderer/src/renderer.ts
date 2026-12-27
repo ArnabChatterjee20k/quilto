@@ -126,6 +126,10 @@ export interface Renderer {
   prepareEffects(): Promise<void>;
   /** The same for shadows and frames. */
   prepareStyles(): Promise<void>;
+  /** The same for photos in a shape, also with the colors and effects that were used so far. */
+  prepareShapes(): Promise<void>;
+  /** Whether that has something to do since colors or effects were used. */
+  readonly isShapeDue: boolean;
   /** The same for the tints of a photomosaic. */
   prepareTints(): Promise<void>;
   /** The same for blurred background pictures. That takes several programs, with a moment for others after each. */
@@ -232,7 +236,10 @@ const CHECK_SIZE = 8;
  */
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
-    onRestored(): void; onPatternReady?(): void; readonly showsCheckerboard?: boolean;
+    onRestored(): void; onPatternReady?(): void;
+    /** With it, the picture from before stays when photos go into a shape before the program for that is built, and this is called once it is. Without it, that drawing waits. */
+    onShapeReady?(): void;
+    readonly showsCheckerboard?: boolean;
     /** So that nothing is built for photos until there are some. */
     readonly startsWithoutPhotos?: boolean;
   },
@@ -300,6 +307,9 @@ export function createRenderer(
   /** What is drawn to, when it isn't the element. */
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
+  /** Whether the element still shows photos, so that they can stay while something is built. */
+  let showsPhotos = false;
+  let waitingFor: PhotoProgram | undefined;
 
   /** Each is built when it is first drawn. */
   let resources = new Map<PhotoProgram, Resources>();
@@ -699,7 +709,7 @@ export function createRenderer(
 
   function draw(): void {
     askedCount++;
-    if (disposed) return;
+    if (disposed || isWaitingForShape()) return;
     const startedAt = performance.now();
     drawCalls = 0;
     if (collage) backgroundDrawing.prepare(background, wholeCanvas(collage), apart !== undefined);
@@ -807,7 +817,26 @@ export function createRenderer(
       }
     }
     drawMs = performance.now() - startedAt;
-    isUpToDate ||= apart === undefined && levelToDraw === undefined && !gl!.isContextLost();
+    if (apart || levelToDraw !== undefined) return;
+    isUpToDate ||= !gl!.isContextLost();
+    showsPhotos = photoIds.length > 0;
+  }
+
+  /** Has what is missing built beside the page. Whoever draws light on a clear background reads it from the element at once, so that one waits. */
+  function isWaitingForShape(): boolean {
+    if (!options.onShapeReady || apart || levelToDraw !== undefined || !figures || !showsPhotos || !isOpaque(background) || gl!.isContextLost()) return false;
+    const kind = programNeeded();
+    if (resources.has(kind)) return false;
+    if (waitingFor === kind) return true;
+    waitingFor = kind;
+    void prepare(kind).catch(() => {}).then(() => {
+      if (waitingFor !== kind) return;
+      waitingFor = undefined;
+      if (!resources.has(kind)) showsPhotos = false; // The next drawing builds it, or says why it can't.
+      isUpToDate = false;
+      options.onShapeReady!();
+    });
+    return true;
   }
 
   function resourcesFor(kind: PhotoProgram): Resources {
@@ -829,6 +858,17 @@ export function createRenderer(
       preparations.set(kind, preparation);
     }
     return preparation;
+  }
+
+  /** The programs that the next press may need because it puts photos with these colors into a shape or out of it. */
+  function missingForShapes(): PhotoProgram[] {
+    const pairs = [["adjusted", "adjusted in a shape"], ["effects", "effects in a shape"]] as const;
+    return pairs.flatMap((pair) => (pair.some((kind) => resources.has(kind)) ? pair.filter((kind) => !resources.has(kind)) : []));
+  }
+
+  async function prepareShapes(): Promise<void> {
+    await prepare("styled in a shape");
+    for (const kind of missingForShapes()) await prepare(kind);
   }
 
   /** Until it can be used without waiting, or nobody needs it any more. */
@@ -910,11 +950,13 @@ export function createRenderer(
   function programNeeded(): PhotoProgram {
     const hasStyle = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
     if (levelToDraw === undefined) {
+      if (figures && effects) return "effects in a shape";
+      if (figures && (adjustments || tints)) return "adjusted in a shape";
       if (effects) return "effects";
       if (adjustments || (tints && hasStyle)) return "adjusted";
       if (tints) return "tinted";
     } // Without the photos themselves there is nothing to adjust.
-    return hasStyle ? "styled" : "plain";
+    return figures ? "styled in a shape" : hasStyle ? "styled" : "plain";
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
@@ -1119,7 +1161,7 @@ export function createRenderer(
     hasRoomForSharper = true;
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
-    isUpToDate = false;
+    isUpToDate = showsPhotos = false;
     options.onRestored();
   }
 
@@ -1282,19 +1324,25 @@ export function createRenderer(
       const widthPx = Math.max(1, Math.round(width * pixelRatio));
       const heightPx = Math.max(1, Math.round(height * pixelRatio));
       // Setting either one clears the element, even to the same value.
+      if (element.width !== widthPx || element.height !== heightPx) showsPhotos = false;
       if (element.width !== widthPx) element.width = widthPx;
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    prepareAdjustments: () => prepare("adjusted"),
-    prepareEffects: () => prepare("effects"),
+    prepareAdjustments: () => prepare(figures ? "adjusted in a shape" : "adjusted"),
+    prepareEffects: () => prepare(figures ? "effects in a shape" : "effects"),
     prepareStyles: () => prepare("styled"),
+    prepareShapes,
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
     prepareGlow,
     preparePattern,
     redrawPattern: () => void (isUpToDate = false),
+
+    get isShapeDue() {
+      return missingForShapes().length > 0;
+    },
 
     get isUpToDate() {
       return isUpToDate;
@@ -1479,15 +1527,19 @@ type StartedProgram = ReturnType<typeof startProgram>;
 /**
  * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
  * and tints, which makes it slower than one without them would be. That with effects can do the same, and is only built for them. The one for a photomosaic's tiles has nothing but tints.
+ * Finding where a shape cuts a photo made each frame take up to half as long again. So only collages in a shape have it, in three more programs that can do the same.
  */
-type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects";
+type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects" | "styled in a shape" | "adjusted in a shape" | "effects in a shape";
 
 const partsOf: Record<PhotoProgram, ShaderParts> = {
-  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false },
-  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false },
-  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false },
-  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false },
-  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true },
+  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
+  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
+  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: false },
+  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false, isShaped: false },
+  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: false },
+  "styled in a shape": { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: true },
+  "adjusted in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: true },
+  "effects in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: true },
 };
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
