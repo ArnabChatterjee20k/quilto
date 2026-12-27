@@ -1894,7 +1894,7 @@ function keepFocus(change: () => void): void {
   const hasLostFocus = document.activeElement === null || document.activeElement === document.body;
   const focused = (hasLostFocus && focusedBeforeDrag) || document.activeElement;
   change();
-  if (isDragging()) return void (focusedBeforeDrag ??= focused);
+  if (isDragging() || picking.isCarrying) return void (focusedBeforeDrag ??= focused);
   focusedBeforeDrag = undefined;
   if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && (!isShown(focused) || getComputedStyle(focused).visibility === "hidden")) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
@@ -1960,7 +1960,7 @@ function fromWhole({ scale, offsetX, offsetY }: View): View {
 let sizeInDrag: { readonly width: number; readonly height: number } | undefined;
 /** During a drag it is asked for only once, because that works out the style and the places of the whole page. */
 function stageSize() {
-  if (!isDragging() || stageResized) sizeInDrag = undefined;
+  if (!(isDragging() || picking.isCarrying) || stageResized) sizeInDrag = undefined;
   return (sizeInDrag ??= { width: stage.clientWidth, height: stage.clientHeight });
 }
 
