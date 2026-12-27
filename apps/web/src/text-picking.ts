@@ -27,7 +27,7 @@ import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, with
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { textsApart } from "./texts-apart.ts";
-import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
+import { asUnmovedAs, noteUnmoved, unmovedText, withLookByApp } from "./unmoved-texts.ts";
 import { lookWhereItLands, readableOnPhotos } from "./unreadable-texts.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import type { PhotoCommands } from "./view-input.ts";
@@ -737,7 +737,7 @@ export function createTextPicking(
       const given: OwnLook = stays ? was : was.followsBackground === false ? { ...was, ...readableOnPhotos(was) } : lookWhereItLands(before, isBesideNow, background);
       if (isBesideNow) gotUnderneath.delete(text.id);
       else gotUnderneath.set(text.id, { was, given });
-      if (!isSame(given, now)) texts = texts.map((one) => (one === text ? asUnmovedAs(text, changeText([text], text.id, given)[0]!) : one));
+      if (!isSame(given, now)) texts = texts.map((one) => (one === text ? withLookByApp(text, given) : one));
     }
     return texts;
   }

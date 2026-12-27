@@ -1,6 +1,6 @@
 import { noteSilent, withReadableFiles } from "./kept-originals.ts";
 import { drawTilesFor } from "./page-tiles.ts";
-import { adjustingWorker, encoder, pictureWorker } from "./parts.ts";
+import { adjustingWorker, encoder, encodingWorker, pictureWorker } from "./parts.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
 import { readPictureParts } from "./picture-parts.ts";
@@ -78,7 +78,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       resolve(outcome);
     };
     const start = async () => {
-      const [url, encoderUrl, parts, adjustingWorkerUrl, surfaceSheet, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readPictureParts(picture), soon(adjustingWorker.load()), memory !== "least" ? sheetForPicture(picture.collage, { width, height }) : undefined, withReadableFiles(picture), areFilesHeld]);
+      const [url, encoderUrl, parts, adjustingWorkerUrl, encodingWorkerUrl, surfaceSheet, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readPictureParts(picture), soon(adjustingWorker.load()), soon(encodingWorker.load()), memory !== "least" ? sheetForPicture(picture.collage, { width, height }) : undefined, withReadableFiles(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });
@@ -97,7 +97,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture: { ...readable, surfaceSheet }, ...choices, dpi, memory, fileName, encoderUrl, adjustingWorkerUrl, parts } satisfies PictureRequest, surfaceSheet ? [surfaceSheet.pixels.buffer] : []);
+      worker.postMessage({ picture: { ...readable, surfaceSheet }, ...choices, dpi, memory, fileName, encoderUrl, adjustingWorkerUrl, encodingWorkerUrl, parts } satisfies PictureRequest, surfaceSheet ? [surfaceSheet.pixels.buffer] : []);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });
