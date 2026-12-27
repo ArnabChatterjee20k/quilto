@@ -3,6 +3,7 @@ import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@qui
 import { hasPrints, lying } from "./lying-code.ts";
 import { insideOf, paperUnder, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { edgesOf, placedWithEdges, sideRoomOf, withoutEdges } from "./page-edges.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
 
@@ -74,34 +75,40 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
     return opened.isOlder === false ? undefined : opened.places;
   }
 
+  function placeOthers(photos: readonly Photo[], choices: CollageChoices): TilePlacements {
+    const mosaic = photomosaicIn(choices) && photos.length > 0 ? mosaics?.place(photos, choices) : undefined;
+    if (mosaic) return mosaic;
+    const kept = openedPlacesOf(photos, choices);
+    if (!kept) return placed(photos, choices);
+    return {
+      photoIds: photos.map(({ id }) => id), placements: Float32Array.from(kept.placements),
+      angles: kept.angles ? Float32Array.from(kept.angles) : new Float32Array(photos.length),
+    };
+  }
+
+  const arePlaced = (photos: readonly Photo[], choices: CollageChoices) => photomosaicIn(choices) !== undefined || openedPlacesOf(photos, choices) !== undefined || calculated(photos, choices, PREPARE_FOR_MS) !== undefined;
+
   return {
-    place(photos, choices) {
-      const mosaic = photomosaicIn(choices) && photos.length > 0 ? mosaics?.place(photos, choices) : undefined;
-      if (mosaic) return mosaic;
-      const kept = openedPlacesOf(photos, choices);
-      if (!kept) return placed(photos, choices);
-      return {
-        photoIds: photos.map(({ id }) => id), placements: Float32Array.from(kept.placements),
-        angles: kept.angles ? Float32Array.from(kept.angles) : new Float32Array(photos.length),
-      };
-    },
-    prepare: (photos, choices) => photomosaicIn(choices) !== undefined || openedPlacesOf(photos, choices) !== undefined || calculated(photos, choices, PREPARE_FOR_MS) !== undefined,
+    place: (photos, choices) => placedWithEdges(photos, choices, (others) => placeOthers(others, choices)),
+    prepare: (all, choices) => arePlaced(withoutEdges(all, choices), choices),
     open(choices, places) {
       noteOpened(choices, places?.titleRoom);
       if (places?.mosaic) mosaics?.open(choices, places.mosaic);
       opened = places && !places.mosaic ? { choices, photoIds: new Set(choices.photoIds), places } : undefined;
     },
-    toKeep(photos, choices) {
+    toKeep(all, choices) {
+      const photos = withoutEdges(all, choices);
+      const count = choices.photoIds.length - (edgesOf(choices).right ? 1 : 0);
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
       const common = () => {
         const titleRoom = titlesIn(choices)?.room, paper = paperUnder(choices);
-        return { canvas: insideOf(choices), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }), ...(paper && { paper }) };
+        return { canvas: insideOf(choices), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }), ...(paper && { paper }), ...sideRoomOf(choices) };
       };
       if (photomosaicIn(choices)) {
-        const mosaic = photos.length < choices.photoIds.length ? undefined : mosaics?.toKeep(photos, choices);
+        const mosaic = photos.length < count ? undefined : mosaics?.toKeep(photos, choices);
         return mosaic && { ...common(), shapes: [], placements: [], mosaic };
       }
-      if (photos.length < choices.photoIds.length) return opened && isSame(goneBy(choices), goneBy(opened.choices)) && isSame(opened.places.paper, paperUnder(choices)) ? opened.places : undefined;
+      if (photos.length < count) return opened && isSame(goneBy(choices), goneBy(opened.choices)) && isSame(opened.places.paper, paperUnder(choices)) ? opened.places : undefined;
       const kept = openedPlacesOf(photos, choices);
       if (kept) return kept;
       const { placements, angles } = placed(photos, choices);
@@ -121,13 +128,13 @@ const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.
 
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room];
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room, sideRoomOf(choices)];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
-    && isSameRoom(places.titleRoom, titlesIn(choices)?.room)
+    && isSameRoom(places.titleRoom, titlesIn(choices)?.room) && isSame(places.sideRoom, sideRoomOf(choices).sideRoom)
     && isSame([places.canvas, places.layout, places.paper], [insideOf(choices), drawnLayout(choices), paperUnder(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }

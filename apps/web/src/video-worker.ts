@@ -1,5 +1,5 @@
-import { FLOATS_PER_TINT, wholeCanvas } from "@quilto/engine";
-import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
+import { FLOATS_PER_TINT } from "@quilto/engine";
+import { createRenderer, surfaceCanvas, THUMBNAIL_SIZE } from "@quilto/renderer";
 import { openPictureParts } from "./opened-parts.ts";
 import type { PictureParts } from "./opened-parts.ts";
 import { sampleOf } from "./photo-sample.ts";
@@ -170,7 +170,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: background.kind === "photo" ? background.photoId : background.imageId, bitmap: copy, width, height });
     copy.close();
   }
-  if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, wholeCanvas(collage));
+  if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, surfaceCanvas(collage));
   renderer.resize(size.width, size.height, 1);
   renderer.setView(viewFor(collage, size, { zoom: FIRST_ZOOM, fixed: middle }));
   await giveSharperCopies((part) => tell({ progress: READING_SHARE / 2 + (READING_SHARE / 2) * part }));
@@ -267,7 +267,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
   collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, stops: _24, placements: _6, crops: _7, backgroundPhoto: _8, surfaceSheet: _23, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
-  captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _22, captionSides: _18, faces: _19, ...others
+  captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _22, captionSides: _18, faces: _19, isJoined: _joined, ...others
 }: Picture) => others;
 
 /** Checked with the types only. */

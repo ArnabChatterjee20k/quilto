@@ -256,6 +256,8 @@ export interface Collage {
   readonly margin: number;
   /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */
   readonly titleRoom?: TitleRoom;
+  /** How far from the left and the right edge of the canvas a photo reaches that goes over to the page beside it. Layouts leave that free, and a gap. */
+  readonly sideRoom?: { readonly left: number; readonly right: number };
   readonly gap: number;
   readonly cornerRadius: number;
   /** Unset, the layout decides. In freeform, give the arrangement's. */
@@ -272,6 +274,14 @@ export interface Collage {
   readonly background: Background | Color;
   /** Over the background and under everything else. */
   readonly patternOnTop?: PatternOnTop;
+  /** With it, the background and its pattern go on across several pages next to each other, and this one shows its part. */
+  readonly pageAmong?: PageAmong;
+}
+
+/** One of several pages of the same size. The first has `index` 0. */
+export interface PageAmong {
+  readonly index: number;
+  readonly count: number;
 }
 
 /**

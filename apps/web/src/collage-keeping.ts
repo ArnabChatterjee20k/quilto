@@ -75,8 +75,10 @@ export interface PageThatStays {
    * nothing is opened or kept any more.
    */
   sayNotLoaded(): boolean;
-  /** Undefined when the page can show it at once. */
-  untilShowable(choices: CollageChoices): Promise<void> | undefined;
+  /** A collage comes, and this is all that is known of it. The page can load what it needs side by side with it. */
+  loadAhead(coming: { readonly hasPages: boolean }): void;
+  /** Resolves once all parts of the page are there that these choices can't be shown without. Undefined when they are. */
+  untilShowable(choices: CollageChoices): Promise<unknown> | undefined;
   /** Whether leaving loses something that the page has, so it asked before. */
   readonly wouldLose: boolean;
   /** All photos and images that it could still need, with their originals. */
@@ -504,7 +506,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           inSecond = true;
           second.onerror = breakDown;
           second.onmessage = listen;
-          whenShowable(opened, () => openLate({ ...opened, pictures: secondPictures, isNewCopy: opened.collageId === ids.newCopyId, inSecond: waiting }));
+          openLate({ ...opened, pictures: secondPictures, isNewCopy: opened.collageId === ids.newCopyId, inSecond: waiting });
           for (const data of early!) listen({ data });
         };
         second.onerror = () => second.terminate();
@@ -513,12 +515,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           else if (!("opened" in data)) early?.push(data);
           else if (data.opened.collageId) {
             early = [];
-            setTimeout(takeOver, PRECEDENCE_MS, data.opened);
+            void Promise.resolve(data.opened.choices && thisPage.untilShowable(data.opened.choices)).then(() => setTimeout(takeOver, PRECEDENCE_MS, data.opened));
           } else second.terminate(); // It can't be used either.
         };
         second.postMessage({ ...openRequest(ids), inSecond: true, hasSecond: false, isBack: false } satisfies KeepingRequest);
       };
       const breakDown = async (event: Event) => {
+        await isReady; // What was read stays.
         const isNew = hasNewVersion();
         worker.terminate();
         missed = [];
@@ -593,27 +596,25 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         worker.postMessage({ ...openRequest({ wantedId: ownId, lastOpenId: undefined }), inSecond, hasSecond: !inSecond && hasNotedSecond(), isBack: true } satisfies KeepingRequest);
       };
       let waiting = setTimeout(wait, ANSWER_MS);
-      /** What arrived after a collage that the page can't show yet. Its thumbnails are for photos that the page doesn't know before. */
-      let held: KeepingNews[] | undefined;
-      const whenShowable = ({ choices }: OpenedCollage, open: () => void) => {
-        const showable = choices && thisPage.untilShowable(choices);
-        if (!showable) return open();
-        clearTimeout(waiting);
-        held = [];
-        void showable.then(async () => {
-          open();
-          await new Promise((resolve) => setTimeout(resolve)); // The page shows it a moment after it was told.
-          const news = held!;
+      /** What came after a collage that the page isn't ready for yet. */
+      let held: { readonly data: KeepingNews }[] | undefined;
+      let isReady: Promise<unknown> | undefined;
+      const listen = (news: { readonly data: KeepingNews }) => {
+        if (held) return void held.push(news);
+        const { data } = news;
+        isReady = "opened" in data && data.opened.choices ? thisPage.untilShowable(data.opened.choices) : undefined;
+        if (!isReady) return take(news);
+        clearTimeout(waiting); // The storage has answered.
+        held = [news];
+        isReady = isReady.then(async () => {
+          for (let next = held!.shift(); next; next = held!.shift()) {
+            take(next);
+            await new Promise((resolve) => setTimeout(resolve)); // As without waiting: the page has the collage before its small copies come.
+          }
           held = undefined;
-          for (const data of news) take(data);
         });
       };
-      const listen = ({ data }: { readonly data: KeepingNews }) => {
-        if (held) held.push(data);
-        else if ("opened" in data && !isGoingOn) whenShowable(data.opened, () => take(data));
-        else take(data);
-      };
-      const take = (data: KeepingNews) => {
+      const take = ({ data }: { readonly data: KeepingNews }) => {
         if ("leftAreDone" in data) return data.leftAreDone.forEach(forgetLeftChoices);
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);
@@ -625,7 +626,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           waiting = setTimeout(wait, READ_MS);
         }
         if ("isReading" in data) return;
-        if ("isComing" in data) onComing();
+        if ("isComing" in data) {
+          onComing();
+          thisPage.loadAhead(data);
+        }
         else if ("pictures" in data) pictures.push(...data.pictures);
         else if ("collageId" in data) {
           isLettingGo = false;

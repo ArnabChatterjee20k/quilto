@@ -1,4 +1,4 @@
-import { createSheetDrawing, GraphicsLost } from "@quilto/renderer";
+import { createSheetDrawing, GraphicsLost, surfaceKey } from "@quilto/renderer";
 import type { SheetRequest, SurfaceSheet } from "@quilto/renderer";
 import { hasWebGL } from "./picture-tiles.ts";
 
@@ -42,8 +42,8 @@ let onScreen: string | undefined;
 const firstForScreen = new Set<Promise<unknown>>();
 
 /** The color is laid over it later. */
-const keyOf = ({ background: { surface, centimeter, angle }, canvas: { width, height }, side, isQuick }: SheetRequest) => [surface, centimeter, angle, width, height, side, isQuick].join();
-const areaOf = ({ background: { surface, centimeter, angle }, canvas: { width, height } }: SheetRequest) => [surface, centimeter, angle, width, height].join();
+const keyOf = ({ background, canvas, side, isQuick }: SheetRequest) => [surfaceKey(background, canvas), side, isQuick].join();
+const areaOf = ({ background, canvas }: SheetRequest) => surfaceKey(background, canvas);
 
 addEventListener("message", async ({ data: request }: MessageEvent<SurfaceRequest>) => {
   const { id } = request;

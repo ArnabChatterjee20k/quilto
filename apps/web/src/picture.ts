@@ -21,6 +21,8 @@ export interface PhotoToDraw {
 /** A collage and everything needed to draw it as a file, at any size. */
 export interface Picture {
   readonly collage: Collage;
+  /** A photo goes over to another page, whose picture has the same scale. */
+  readonly isJoined?: boolean;
   /** Around the whole collage. Its place is in `collage.within`. */
   readonly frame?: DrawnFrame | undefined;
   /** Over everything else. */

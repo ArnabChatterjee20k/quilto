@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
  * Something that isn't needed before the first collage is seen can come later (see `later-sections.ts` and `parts.ts`). Else raise the limit
  * in the pull request that needs it, so that it is a decision.
  */
-const limits = { "before the page can be used": 412, "with what follows right away": 460 };
+const limits = { "before the page can be used": 412, "with what follows right away": 460, "with the tools after that": 10 };
 
 const folder = `${import.meta.dirname}/dist`;
 const read = (path: string) => readFileSync(`${folder}${path}`, "utf8");
@@ -23,11 +23,13 @@ function withImports(paths: readonly string[], all = new Set<string>()): Set<str
 
 const page = read("/index.html");
 const first = withImports([...page.matchAll(/<(?:script|link)[^>]*(?:src|href)="[^"]*(\/assets\/[^"]+\.js)"/g)].map(([, path]) => path!));
-const next = [...[...first].map(read).join("").matchAll(/assets\/(sections-[\w-]+\.js)/g)].map(([, name]) => `/assets/${name}`);
-if (first.size === 0 || next.length === 0) throw new Error("The scripts of the page have other names now, so this doesn't know them any more");
+const later = (name: string) => [...[...first].map(read).join("").matchAll(new RegExp(`(?:assets/|\\./)(${name}-[\\w-]+\\.js)`, "g"))].map(([, file]) => `/assets/${file}`);
+const [next, tools] = [later("sections"), later("tools")];
+if (first.size === 0 || next.length === 0 || tools.length === 0) throw new Error("The scripts of the page have other names now, so this doesn't know them any more");
 
 const size = (paths: Iterable<string>) => [...paths].reduce((sum, path) => sum + gzipSync(read(path), { level: 9 }).length, 0);
-const sizes = { "before the page can be used": size(first), "with what follows right away": size(withImports(next, new Set(first))) };
+const usual = withImports(next, new Set(first));
+const sizes = { "before the page can be used": size(first), "with what follows right away": size(usual), "with the tools after that": size(withImports(tools, new Set(usual))) - size(usual) };
 for (const [when, bytes] of Object.entries(sizes)) {
   const most = limits[when as keyof typeof limits] * 1000;
   console.log(`${(bytes / 1000).toFixed(1)} kB of scripts ${when}, at most ${most / 1000}`);

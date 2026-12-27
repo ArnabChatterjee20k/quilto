@@ -1,8 +1,8 @@
 import { surfaceColors } from "@quilto/engine";
 import type { CanvasSize, SurfaceBackground } from "@quilto/engine";
 import type { CanvasPlace } from "./background-drawing.ts";
-import { createSurfacePainting, samplesFor, wholeCanvas } from "./surface-painting.ts";
-import type { SheetRequest, SurfaceSheet, Waiting } from "./surface-painting.ts";
+import { createSurfacePainting, samplesFor, surfaceKey, wholeCanvas } from "./surface-painting.ts";
+import type { SheetRequest, SurfaceCanvas, SurfaceSheet, Waiting } from "./surface-painting.ts";
 
 /** Longest side of the good drawing that stands for a surface on screen. It takes up to 31 MB of GPU memory. */
 const LARGEST_SHEET = 2400;
@@ -37,7 +37,6 @@ interface Drawn {
   readonly area: readonly [number, number, number, number];
 }
 
-const keyOf = ({ surface, centimeter, angle }: SurfaceBackground, { width, height }: CanvasSize) => [surface, centimeter, angle, width, height].join();
 const areaOf = ({ width, height }: CanvasSize, { scale, offsetX, offsetY }: CanvasPlace) => [scale / width, scale / height, offsetX / width, offsetY / height] as const;
 const longerSide = ({ width, height }: CanvasSize) => Math.max(width, height);
 
@@ -73,7 +72,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     gl.generateMipmap(gl.TEXTURE_2D);
   }
 
-  async function improve(background: SurfaceBackground, canvas: CanvasSize, key: string, side: number): Promise<void> {
+  async function improve(background: SurfaceBackground, canvas: SurfaceCanvas, key: string, side: number): Promise<void> {
     const wanted = improving = `${key} ${side}`;
     const isOver = () => improving !== wanted || isGone();
     const askedAt = performance.now();
@@ -94,7 +93,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
   /* With `drawSheet`. */
   let isImpossible = drawSheet === undefined;
   /** What the element should show. */
-  let wanted: { readonly background: SurfaceBackground; readonly canvas: CanvasSize; readonly key: string; readonly side: number } | undefined;
+  let wanted: { readonly background: SurfaceBackground; readonly canvas: SurfaceCanvas; readonly key: string; readonly side: number } | undefined;
   /** The last one that was started. Those before it are over. */
   let following: object | undefined;
   let isDrawingQuickly = false;
@@ -102,7 +101,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
   const previews = new Map<string, Drawn | undefined>();
 
   /** Hands it to the graphics some rows at a time. */
-  async function uploaded(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize, isGood: boolean, isOver: () => boolean): Promise<Drawn | undefined> {
+  async function uploaded(sheet: SurfaceSheet, background: SurfaceBackground, canvas: SurfaceCanvas, isGood: boolean, isOver: () => boolean): Promise<Drawn | undefined> {
     const { width, height, pixels } = sheet, size = { width, height };
     const texture = painting.emptyTexture(size, true);
     for (let top = 0; top < height; top += ROWS_AT_ONCE) {
@@ -115,7 +114,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     }
     finishTexture(texture);
     const { place } = wholeCanvas(canvas, longerSide(size));
-    return { key: keyOf(background, canvas), surface: background.surface, texture, size, isGood, area: areaOf(size, place) };
+    return { key: surfaceKey(background, canvas), surface: background.surface, texture, size, isGood, area: areaOf(size, place) };
   }
 
   /** Brings what the element shows closer to `wanted`, until nothing is missing. */
@@ -169,11 +168,11 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
   const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[0], longerSide(target)));
   const hasPreview = (key: string, target: CanvasSize) => previews.has(key) || forPreview(key, longerSide(target)) !== undefined;
 
-  function update(background: SurfaceBackground, canvas: CanvasSize, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
+  function update(background: SurfaceBackground, canvas: SurfaceCanvas, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
     inUse = undefined;
     if (canvas.width <= 0 || canvas.height <= 0) return;
     const { surface, centimeter } = background;
-    const key = keyOf(background, canvas);
+    const key = surfaceKey(background, canvas);
     const side = sheetSide(canvas), wantedSide = longerSide(canvas) * place.scale;
     if (!isImpossible && onImproved) {
       if (isApart) {
@@ -220,12 +219,12 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     prepare: painting.prepare,
 
     /** Whether `update` for a preview has all it needs. */
-    isReadyApart: (background: SurfaceBackground, canvas: CanvasSize, target: CanvasSize) =>
-      (isImpossible ? painting.isSettled(background.surface) : hasPreview(keyOf(background, canvas), target)),
+    isReadyApart: (background: SurfaceBackground, canvas: SurfaceCanvas, target: CanvasSize) =>
+      (isImpossible ? painting.isSettled(background.surface) : hasPreview(surfaceKey(background, canvas), target)),
 
-    async prepareApart(background: SurfaceBackground, canvas: CanvasSize, target: CanvasSize): Promise<void> {
+    async prepareApart(background: SurfaceBackground, canvas: SurfaceCanvas, target: CanvasSize): Promise<void> {
       if (!isImpossible) {
-        const key = keyOf(background, canvas);
+        const key = surfaceKey(background, canvas);
         let drawn: Drawn | undefined;
         try {
           const sheet = await drawSheet!({ background, canvas, side: previewSide(target), isQuick: false, isForScreen: false });
@@ -250,7 +249,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     },
 
     /** Takes a finished drawing of all of the canvas, for `update` to use however close it comes. Throws when it has no place there. */
-    give(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void {
+    give(sheet: SurfaceSheet, background: SurfaceBackground, canvas: SurfaceCanvas): void {
       gl.getError();
       const texture = painting.emptyTexture(sheet, true);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sheet.width, sheet.height, gl.RGBA, gl.UNSIGNED_BYTE, sheet.pixels);
@@ -258,7 +257,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
       const error = gl.getError(); // Else it would only be black.
       if (error !== gl.NO_ERROR && error !== gl.CONTEXT_LOST_WEBGL) throw new RangeError("No graphics memory for the surface");
       free(shown);
-      shown = { key: keyOf(background, canvas), surface: background.surface, texture, size: sheet, isGood: true, area: areaOf(sheet, wholeCanvas(canvas, longerSide(sheet)).place) };
+      shown = { key: surfaceKey(background, canvas), surface: background.surface, texture, size: sheet, isGood: true, area: areaOf(sheet, wholeCanvas(canvas, longerSide(sheet)).place) };
     },
 
     get textureBytes() {
@@ -267,7 +266,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     },
 
     /** Draws what `show` needs, in its own render target. `target` is the size of what is drawn to afterwards. */
-    update(background: SurfaceBackground, canvas: CanvasSize, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
+    update(background: SurfaceBackground, canvas: SurfaceCanvas, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
       update(background, canvas, place, target, isApart);
       if (isApart || inUse?.texture === inFrame) return;
       inFrame = inUse?.texture;

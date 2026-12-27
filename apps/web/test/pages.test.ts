@@ -4,7 +4,8 @@ import type { CollageText } from "@quilto/engine";
 import { clearedIfEmpty, photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
-import { choicesOfPage, openPageIndex, pageCount, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
+import { pagesToFill, spreadByDate, withPageAdded, withPageMoved, withPagesFilled, withoutPage, withPhotoOnPage } from "../src/page-changes.ts";
+import { choicesOfPage, openPageIndex, pageCount, withPageOpen } from "../src/pages.ts";
 
 const DAY = 86_400_000;
 const BLUE = { kind: "solid", color: [0.1, 0.2, 0.5, 1], grain: 0 } as const;
@@ -75,6 +76,39 @@ describe("pages", () => {
   it("keeps large photos large and in front, but not what was placed by hand in Freeform", () => {
     const pages = three({ photoIds: ["photo-3", ...idsOf(3), "photo-4", "photo-5"], largePhotoIds: ["photo-3"], isFreeform: true, keepLayout: true, keepsLayoutForFreeform: true, arrangement: { width: 3, height: 2, tiles: [] } });
     expect(choicesOfPage(pages, 1)).toMatchObject({ photoIds: ["photo-3", "photo-2"], largePhotoIds: ["photo-3"], isFreeform: false, arrangement: null, keepLayout: false });
+  });
+
+  it("fill an empty one with the photos of all, and texts stay on their pages", () => {
+    const written = withPageOpen({ ...three(), texts: [text("first")], captions: { "photo-1": { words: "Mia" } } }, 2);
+    const added = withPageAdded(written);
+    expect(pagesToFill(added)).toBe(4);
+    const filled = withPagesFilled(added, dayOf);
+    expect([openPageIndex(filled), pageCount(filled), pagesToFill(filled)]).toEqual([3, 4, 0]);
+    expect(photosOn(filled).every(({ length }) => length > 0)).toBe(true);
+    expect(photosOn(filled).flat().sort()).toEqual(idsOf(6));
+    expect(choicesOfPage(filled, 0).texts.map(({ id }) => id)).toEqual(["first"]);
+    expect([0, 1, 2, 3].map((i) => choicesOfPage(filled, i)).filter(({ photoIds, captions }) => photoIds.includes("photo-1") && captions["photo-1"]?.words === "Mia")).toHaveLength(1);
+  });
+
+  it("fill an empty one without touching a page that was placed by hand", () => {
+    const all = three({ photoIds: idsOf(12) });
+    const arrangement = { width: 3, height: 2, tiles: [] };
+    for (const byHand of [{ isFreeform: true, arrangement }, { lockedPhotoIds: [all.photoIds[0]!] }, { goesOver: { photoId: all.photoIds[0]!, share: 0.3 } }] as Partial<CollageChoices>[]) {
+      const added = withPageAdded(withPageOpen({ ...all, ...byHand }, 2));
+      expect(pagesToFill(added)).toBe(3);
+      const filled = withPagesFilled(added, dayOf);
+      expect(choicesOfPage(filled, 0)).toEqual(choicesOfPage(added, 0));
+      expect(photosOn(filled).every(({ length }) => length > 0)).toBe(true);
+      expect(photosOn(filled).flat().sort()).toEqual(idsOf(12).sort());
+    }
+  });
+
+  it("aren't filled when a page would stay empty, or the open one has something", () => {
+    const few = withPageAdded(withPageAdded(single({ photoIds: idsOf(2) })));
+    expect([pagesToFill(few), withPagesFilled(few, dayOf)]).toEqual([0, few]);
+    const added = withPageAdded(three());
+    expect(pagesToFill({ ...added, texts: [text("only")] })).toBe(0);
+    expect([pagesToFill(three()), pagesToFill(single()), pagesToFill(single({ photoIds: [] }))]).toEqual([0, 0, 0]);
   });
 
   it("loses no text when there are fewer pages than before", () => {
