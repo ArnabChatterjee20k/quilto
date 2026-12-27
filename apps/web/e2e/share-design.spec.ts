@@ -208,6 +208,7 @@ test("a preset on a table comes with its small things, and with several pages bo
   await startWithPhotos(page, [3, 2]);
   await spread(page, 2);
   const without = (await things.textContent())!;
+  await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).click();
   await preset("Wooden desk").click();
   await expect(things).not.toHaveText(without);
   const withThings = (await things.textContent())!;
@@ -278,7 +279,6 @@ test("a text from a link has the same lines in the collage before and after the 
   await addPhotos(page, ["#f09090", "#90f090", "#9090f0", "#f0f090"]);
   await expect.poll(() => linesInMiddle(page), DRAWN).toBe(1); // Without room for the whole word, it goes on in a second one.
   await page.reload();
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
   await expect.poll(() => linesInMiddle(page), DRAWN).toBe(1);
 });
 
