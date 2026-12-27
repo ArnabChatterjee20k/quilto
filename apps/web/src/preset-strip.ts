@@ -765,6 +765,7 @@ export function createPresetStrip(
 
 /** How a shape is drawn and filled, which differs between versions of Quilto. */
 const waysOf = ({ layout }: Pick<CollageChoices, "layout">) => (layout.kind === "shape" ? [layout.isTall ?? false, layout.isNeat ?? false] : []);
+
 /** The photos have found their places in the shape that was chosen before, which is no change by the person. */
 const isOnlyLaid = (after: CollageChoices, before: CollageChoices) => after.layout.kind === "shape" && before.layout.kind === "shape" && isSame({ ...after.layout, order: undefined }, { ...before.layout, order: undefined })
   && Object.keys(after).every((part) => part === "layout" || after[part as keyof CollageChoices] === before[part as keyof CollageChoices]);
