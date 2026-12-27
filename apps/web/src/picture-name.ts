@@ -21,23 +21,37 @@ const bytes = new TextEncoder();
 
 /**
  * The name of a saved picture, without the ending: the title or else the largest text, and the size, or the size and the day,
- * such as "Quilto story 2026-12-24". Each choice in the export dialog has its own, so nobody sends the small one to a print shop.
+ * such as "Quilto story 2026-12-24". One of several pages has its number in front: "2 Summer, story". Each choice in the export dialog has its own, so nobody sends the small one to a print shop.
  */
-export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date): string {
+export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date, page?: PageOfPicture): string {
   const sizeInName = sizeOfFile(size, choice, scale).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
   const title = titleIn(texts);
-  return title ? `${title}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}`;
+  return numberOf(page) + (title ? `${title}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}`);
+}
+
+/** Counted from 1. */
+export interface PageOfPicture {
+  readonly number: number;
+  readonly count: number;
 }
 
 /** The same for a video, which has only one size. */
-export function videoName(texts: readonly CollageText[], now: Date): string {
-  return titleIn(texts) ?? `Quilto video ${dayOf(now)}`;
+export function videoName(texts: readonly CollageText[], now: Date, page?: PageOfPicture): string {
+  return `${numberOf(page)}${titleIn(texts) ?? `Quilto video ${dayOf(now)}`}`;
+}
+
+/** In front and with zeros, so that folders show the pages in their order, whatever their titles are. */
+function numberOf(page: PageOfPicture | undefined): string {
+  return page ? `${`${page.number}`.padStart(`${page.count}`.length, "0")} ` : "";
 }
 
 /** The same for a collage that is saved as a file, such as "Quilto 2026-12-24". */
 export function collageFileName(texts: readonly CollageText[], now: Date): string {
   return titleIn(texts) ?? `Quilto ${dayOf(now)}`;
 }
+
+/** What all pages are named after together: the first one that has a title. */
+export const textsForAll = (pages: readonly (readonly CollageText[])[]): readonly CollageText[] => pages.find((texts) => titleIn(texts) !== undefined) ?? [];
 
 function titleIn(texts: readonly CollageText[]): string | undefined {
   return textsForName(texts).map(({ words }) => titleFrom(words)).find((title) => title !== "");

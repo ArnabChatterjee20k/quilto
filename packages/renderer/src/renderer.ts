@@ -1,13 +1,13 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
+  type Background, type Collage, type Point, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View, type DistanceMap,
 } from "@quilto/engine";
 import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { EFFECT_KINDS, SOFT_COLUMNS } from "./photo-effects.ts";
-import { premultiplied, startProgram, type WarmUp } from "./program.ts";
+import { createTexture, premultiplied, startProgram, type WarmUp } from "./program.ts";
 import { FRAME_SHAPES, fragmentShader, SHAPE_PART, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
 import {
@@ -35,6 +35,12 @@ export interface RendererStats {
   readonly drawMs: number;
   /** The GPU name the browser reports, to tell software rendering apart. */
   readonly gpuName: string;
+}
+
+/** So many times larger, around a point of the canvas that stays where it is. */
+export interface Closer {
+  readonly zoom: number;
+  readonly fixed: Point;
 }
 
 export interface Renderer {
@@ -120,6 +126,10 @@ export interface Renderer {
   prepareEffects(): Promise<void>;
   /** The same for shadows and frames. */
   prepareStyles(): Promise<void>;
+  /** The same for photos in a shape, also with the colors and effects that were used so far. */
+  prepareShapes(): Promise<void>;
+  /** Whether that has something to do since colors or effects were used. */
+  readonly isShapeDue: boolean;
   /** The same for the tints of a photomosaic. */
   prepareTints(): Promise<void>;
   /** The same for blurred background pictures. That takes several programs, with a moment for others after each. */
@@ -135,11 +145,12 @@ export interface Renderer {
   /**
    * A small picture of another collage, `width` by `height` device pixels, with the thumbnails that are here. Neither the
    * element nor what it shows next changes. What the graphics have to build for it is built first, on its own. The picture arrives when the GPU has got that far, so nothing waits for it.
-   * Undefined when the context is lost.
+   * Undefined when the context is lost. With `closer`, only a part of it is seen.
    */
   drawApart(
     width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
     crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array, matches?: readonly (PhotoMatch | undefined)[],
+    closer?: Closer,
   ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
@@ -209,10 +220,11 @@ const FLOATS_PER_EFFECT = 4;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
+const SHAPE_UNIT = SHARPER_UNIT + 1;
 /** Pixels of a sharper copy uploaded in one go: 4 MB. */
 const LARGEST_PART = 2 ** 20;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
-const BACKGROUND_UNIT = SHARPER_UNIT + 1;
+const BACKGROUND_UNIT = SHAPE_UNIT + 1;
 const PATTERN_UNIT = BACKGROUND_UNIT + 5;
 /** In CSS pixels. */
 const CHECK_SIZE = 8;
@@ -224,7 +236,10 @@ const CHECK_SIZE = 8;
  */
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
-    onRestored(): void; onPatternReady?(): void; readonly showsCheckerboard?: boolean;
+    onRestored(): void; onPatternReady?(): void;
+    /** With it, the picture from before stays when photos go into a shape before the program for that is built, and this is called once it is. Without it, that drawing waits. */
+    onShapeReady?(): void;
+    readonly showsCheckerboard?: boolean;
     /** So that nothing is built for photos until there are some. */
     readonly startsWithoutPhotos?: boolean;
   },
@@ -241,6 +256,8 @@ export function createRenderer(
   let chunks: (Chunk | undefined)[] = [];
   /** No further chunk fits, so there is no need to try with every photo. */
   let isFull = false;
+  /** The outline of the word that photos form, when a font drew it. */
+  let shapeMap: { readonly map: DistanceMap; readonly texture: WebGLTexture } | undefined;
   const softCopies = new Map<string, PlacedSoftCopy>();
   let softSlots: SharedSlot[] = [];
 
@@ -290,6 +307,9 @@ export function createRenderer(
   /** What is drawn to, when it isn't the element. */
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
+  /** Whether the element still shows photos, so that they can stay while something is built. */
+  let showsPhotos = false;
+  let waitingFor: PhotoProgram | undefined;
 
   /** Each is built when it is first drawn. */
   let resources = new Map<PhotoProgram, Resources>();
@@ -689,7 +709,7 @@ export function createRenderer(
 
   function draw(): void {
     askedCount++;
-    if (disposed) return;
+    if (disposed || isWaitingForShape()) return;
     const startedAt = performance.now();
     drawCalls = 0;
     if (collage) backgroundDrawing.prepare(background, wholeCanvas(collage), apart !== undefined);
@@ -797,7 +817,26 @@ export function createRenderer(
       }
     }
     drawMs = performance.now() - startedAt;
-    isUpToDate ||= apart === undefined && levelToDraw === undefined && !gl!.isContextLost();
+    if (apart || levelToDraw !== undefined) return;
+    isUpToDate ||= !gl!.isContextLost();
+    showsPhotos = photoIds.length > 0;
+  }
+
+  /** Has what is missing built beside the page. Whoever draws light on a clear background reads it from the element at once, so that one waits. */
+  function isWaitingForShape(): boolean {
+    if (!options.onShapeReady || apart || levelToDraw !== undefined || !figures || !showsPhotos || !isOpaque(background) || gl!.isContextLost()) return false;
+    const kind = programNeeded();
+    if (resources.has(kind)) return false;
+    if (waitingFor === kind) return true;
+    waitingFor = kind;
+    void prepare(kind).catch(() => {}).then(() => {
+      if (waitingFor !== kind) return;
+      waitingFor = undefined;
+      if (!resources.has(kind)) showsPhotos = false; // The next drawing builds it, or says why it can't.
+      isUpToDate = false;
+      options.onShapeReady!();
+    });
+    return true;
   }
 
   function resourcesFor(kind: PhotoProgram): Resources {
@@ -819,6 +858,17 @@ export function createRenderer(
       preparations.set(kind, preparation);
     }
     return preparation;
+  }
+
+  /** The programs that the next press may need because it puts photos with these colors into a shape or out of it. */
+  function missingForShapes(): PhotoProgram[] {
+    const pairs = [["adjusted", "adjusted in a shape"], ["effects", "effects in a shape"]] as const;
+    return pairs.flatMap((pair) => (pair.some((kind) => resources.has(kind)) ? pair.filter((kind) => !resources.has(kind)) : []));
+  }
+
+  async function prepareShapes(): Promise<void> {
+    await prepare("styled in a shape");
+    for (const kind of missingForShapes()) await prepare(kind);
   }
 
   /** Until it can be used without waiting, or nobody needs it any more. */
@@ -900,11 +950,13 @@ export function createRenderer(
   function programNeeded(): PhotoProgram {
     const hasStyle = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
     if (levelToDraw === undefined) {
+      if (figures && effects) return "effects in a shape";
+      if (figures && (adjustments || tints)) return "adjusted in a shape";
       if (effects) return "effects";
       if (adjustments || (tints && hasStyle)) return "adjusted";
       if (tints) return "tinted";
     } // Without the photos themselves there is nothing to adjust.
-    return hasStyle ? "styled" : "plain";
+    return figures ? "styled in a shape" : hasStyle ? "styled" : "plain";
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
@@ -962,12 +1014,28 @@ export function createRenderer(
   function cutInto(uniforms: Resources["uniforms"]): void {
     gl!.uniform1i(uniforms.shapeFigureCount, figures?.length ?? 0);
     if (!figures) return;
+    const drawn = figures.find(({ map }) => map);
+    if (drawn) uploadShape(drawn.map!);
+    gl!.uniform4f(uniforms.shapeMapArea, drawn?.box.x ?? 0, drawn?.box.y ?? 0, drawn?.box.width ?? 0, drawn?.box.height ?? 0);
+    if (drawn) return;
     let first = 0;
-    const ranges = figures.flatMap(({ box, parts }) => [box.x, box.x + box.width, first, (first += parts.length)]);
+    const ranges = figures.flatMap(({ box, parts }, i) => {
+      const next = figures![i + 1]?.box, bottom = box.y + box.height;
+      const tops = figures!.slice(i + 1).map(({ box }) => box.y).filter((y) => y >= bottom);
+      const right = next && next.y < bottom ? (box.x + box.width + next.x) / 2 : FAR, down = tops.length > 0 ? (bottom + Math.min(...tops)) / 2 : FAR;
+      return [right, down, first, (first += parts.length)];
+    });
     const parts = figures.flatMap(({ parts }) => parts);
     gl!.uniform4fv(uniforms.shapeFigures, ranges);
     gl!.uniform4fv(uniforms.shapeParts, parts.flatMap(({ numbers }) => numbers));
     gl!.uniform1iv(uniforms.shapeKinds, parts.map(({ kind, isHole, beginsGroup }) => (kind === "quad" ? SHAPE_PART.quad : 0) | (isHole ? SHAPE_PART.hole : 0) | (beginsGroup ? SHAPE_PART.beginsGroup : 0)));
+  }
+
+  function uploadShape(map: DistanceMap): void {
+    if (shapeMap?.map === map) return;
+    if (shapeMap) gl!.deleteTexture(shapeMap.texture);
+    shapeMap = { map, texture: createTexture(gl!, SHAPE_UNIT, gl!.LINEAR) };
+    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.R16F, map.columns, map.lines, 0, gl!.RED, gl!.FLOAT, map.distances);
   }
 
   /** Around circles and hexagons, film has no holes and nothing is taped. Along the cut of a shape, a stamp and torn paper would have no edge of their own either. */
@@ -1039,28 +1107,28 @@ export function createRenderer(
     return uprightImage(bottomUp, width, height);
   }
 
-  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches) => {
+  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
     const program = programNeeded();
     const isGlow = background.kind === "glow";
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
-    const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
+    const image = isBuilt ? drawInto(width, height, nextCollage, closer) : undefined;
     ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
   };
 
-  function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
+  function drawInto(width: number, height: number, nextCollage: Collage, { zoom, fixed }: Closer = { zoom: 1, fixed: { x: 0, y: 0 } }): Promise<ImageData | undefined> {
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
     gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
     gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.RGBA8, width, height);
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     const scale = width / wholeCanvas(nextCollage).width / pixelRatio;
-    view = { scale, offsetX: (nextCollage.within?.x ?? 0) * scale, offsetY: (nextCollage.within?.y ?? 0) * scale };
+    view = { scale: scale * zoom, offsetX: ((nextCollage.within?.x ?? 0) + fixed.x * (1 - zoom)) * scale, offsetY: ((nextCollage.within?.y ?? 0) + fixed.y * (1 - zoom)) * scale };
     apart = { framebuffer, width, height };
     draw();
     apart = undefined;
@@ -1085,6 +1153,7 @@ export function createRenderer(
     finishedBackground = createFinishedBackground(gl!);
     chunks = [];
     isFull = false;
+    shapeMap = undefined;
     thumbnails.clear();
     softCopies.clear();
     softSlots = [];
@@ -1092,7 +1161,7 @@ export function createRenderer(
     hasRoomForSharper = true;
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
-    isUpToDate = false;
+    isUpToDate = showsPhotos = false;
     options.onRestored();
   }
 
@@ -1255,19 +1324,25 @@ export function createRenderer(
       const widthPx = Math.max(1, Math.round(width * pixelRatio));
       const heightPx = Math.max(1, Math.round(height * pixelRatio));
       // Setting either one clears the element, even to the same value.
+      if (element.width !== widthPx || element.height !== heightPx) showsPhotos = false;
       if (element.width !== widthPx) element.width = widthPx;
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    prepareAdjustments: () => prepare("adjusted"),
-    prepareEffects: () => prepare("effects"),
+    prepareAdjustments: () => prepare(figures ? "adjusted in a shape" : "adjusted"),
+    prepareEffects: () => prepare(figures ? "effects in a shape" : "effects"),
     prepareStyles: () => prepare("styled"),
+    prepareShapes,
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
     prepareGlow,
     preparePattern,
     redrawPattern: () => void (isUpToDate = false),
+
+    get isShapeDue() {
+      return missingForShapes().length > 0;
+    },
 
     get isUpToDate() {
       return isUpToDate;
@@ -1302,6 +1377,7 @@ export function createRenderer(
       element.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("webglcontextrestored", onContextRestored);
       for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);
+      if (shapeMap) gl.deleteTexture(shapeMap.texture);
       releaseSharperTexture();
       backgroundDrawing.dispose();
       patternDrawing.dispose();
@@ -1411,6 +1487,8 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
   return pixels.filter(({ covered }) => covered < 0.999);
 }
 
+/** Farther than any place on a canvas. */
+const FAR = 1e9;
 const WARM_UP_SIZE = 8;
 
 /**
@@ -1449,15 +1527,19 @@ type StartedProgram = ReturnType<typeof startProgram>;
 /**
  * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
  * and tints, which makes it slower than one without them would be. That with effects can do the same, and is only built for them. The one for a photomosaic's tiles has nothing but tints.
+ * Finding where a shape cuts a photo made each frame take up to half as long again. So only collages in a shape have it, in three more programs that can do the same.
  */
-type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects";
+type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects" | "styled in a shape" | "adjusted in a shape" | "effects in a shape";
 
 const partsOf: Record<PhotoProgram, ShaderParts> = {
-  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false },
-  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false },
-  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false },
-  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false },
-  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true },
+  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
+  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
+  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: false },
+  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false, isShaped: false },
+  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: false },
+  "styled in a shape": { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: true },
+  "adjusted in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: true },
+  "effects in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: true },
 };
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
@@ -1481,6 +1563,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shapeFigures: gl.getUniformLocation(program, "shapeFigures"),
     shapeParts: gl.getUniformLocation(program, "shapeParts"),
     shapeKinds: gl.getUniformLocation(program, "shapeKinds"),
+    shapeMapArea: gl.getUniformLocation(program, "shapeMapArea"),
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),
@@ -1497,6 +1580,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
   gl.uniform1i(gl.getUniformLocation(program, "sharperCopies"), SHARPER_UNIT);
+  gl.uniform1i(gl.getUniformLocation(program, "shapeMap"), SHAPE_UNIT);
 
   const vertexArray = gl.createVertexArray();
   gl.bindVertexArray(vertexArray);

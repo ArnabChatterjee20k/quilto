@@ -1,4 +1,4 @@
-//! Writes a collage to the file that the person picked in the system's own dialog, and nowhere else.
+//! Writes a collage to the file that the person picked in the system's own dialog, or its pages into the folder, and nowhere else.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -13,7 +13,7 @@ use tauri::{Manager, State, WebviewWindow};
 
 use crate::closing::{Questions, ask};
 #[cfg(target_os = "linux")]
-use crate::linux::ask_for_file;
+use crate::linux::{ask_for_file, ask_for_folder};
 use crate::unfinished_files;
 
 /// Why nothing was saved, in the names that the page's `saveFile` promises.
@@ -237,12 +237,7 @@ pub fn choose_picture_file(
         .unwrap_or(OsStr::new("the folder you picked"))
         .to_string_lossy()
         .into_owned();
-    let notes = window
-        .path()
-        .app_local_data_dir()
-        .map_err(io::Error::other)?
-        .join("unfinished-files");
-    let picture = open.open(chosen, &notes)?;
+    let picture = open.open(chosen, &notes_folder(&window)?)?;
     Ok(Some(ChosenPlace { picture, folder }))
 }
 
@@ -258,6 +253,72 @@ fn ask_for_file(window: &WebviewWindow, folder: Option<&Path>, name: &str, endin
         .add_filter(ending.to_uppercase(), &[ending])
         .blocking_save_file()?;
     chosen.into_path().ok()
+}
+
+/// Where the pages go. Only the last one that was picked.
+#[derive(Default)]
+pub struct ChosenFolder(Mutex<Option<PathBuf>>);
+
+/// Gives the folder's name, or nothing when the person closed the dialog, or the app.
+#[tauri::command(async)]
+pub fn choose_picture_folder(
+    window: WebviewWindow,
+    questions: State<Questions>,
+    folder: State<ChosenFolder>,
+) -> Result<Option<String>, Problem> {
+    let Some(chosen) = questions.ask_for_file(|| ask_for_folder(&window))? else {
+        return Ok(None);
+    };
+    let name = chosen
+        .file_name()
+        .unwrap_or(OsStr::new("the folder you picked"))
+        .to_string_lossy()
+        .into_owned();
+    *folder.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(chosen);
+    Ok(Some(name))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ask_for_folder(window: &WebviewWindow) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let chosen = window.dialog().file().set_parent(window).blocking_pick_folder()?;
+    chosen.into_path().ok()
+}
+
+/// A new picture in the folder that was picked. The page can't choose another one, and no file there is replaced.
+#[tauri::command(async)]
+pub fn open_in_folder(
+    window: WebviewWindow,
+    folder: State<ChosenFolder>,
+    open: State<OpenPicture>,
+    name: &str,
+) -> Result<u32, Problem> {
+    let folder = folder.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let place = folder
+        .and_then(|folder| free_place(&folder, name))
+        .ok_or(Problem::Other)?;
+    Ok(open.open(place, &notes_folder(&window)?)?)
+}
+
+/// Such as "Summer 2 (3).png", when there is a "Summer 2.png" already. Nothing when this is no name for a picture.
+fn free_place(folder: &Path, name: &str) -> Option<PathBuf> {
+    let ending = ending_of(name).filter(|ending| ["png", "jpg"].contains(ending))?;
+    let start = name.strip_suffix(ending)?.strip_suffix('.')?;
+    let is_free =
+        |place: &PathBuf| fs::symlink_metadata(place).is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    let others = (2..10_000).map(|number| folder.join(format!("{start} ({number}).{ending}")));
+    let first = folder.join(name);
+    // In a folder that is gone or closed to us every name is free, and writing says what is wrong.
+    if !folder.is_dir() {
+        return Some(first);
+    }
+    std::iter::once(first).chain(others).find(is_free)
+}
+
+fn notes_folder(window: &WebviewWindow) -> io::Result<PathBuf> {
+    let data = window.path().app_local_data_dir().map_err(io::Error::other)?;
+    Ok(data.join("unfinished-files"))
 }
 
 /// Writes the bytes in the request's body. The header `picture` has the number, and `start` the place of the first byte.
@@ -404,6 +465,34 @@ mod tests {
         open.finish(next, 4).unwrap();
         assert_eq!(fs::read(folder.0.join("next.png")).unwrap(), b"next");
         assert_eq!(folder.names(), ["next.png"]);
+    }
+
+    #[test]
+    fn pages_get_a_free_name_in_their_folder_and_nowhere_else() {
+        let folder = Folder::new("pages");
+        assert_eq!(
+            free_place(&folder.0, "Summer 2.png"),
+            Some(folder.0.join("Summer 2.png"))
+        );
+        fs::write(folder.0.join("Summer 2.png"), "earlier").unwrap();
+        fs::create_dir(folder.0.join("Summer 2 (2).png")).unwrap();
+        assert_eq!(
+            free_place(&folder.0, "Summer 2.png"),
+            Some(folder.0.join("Summer 2 (3).png"))
+        );
+        for name in [
+            "../out.png",
+            "/out.png",
+            "in/out.png",
+            "..",
+            ".png",
+            "run.sh",
+            "png",
+            "",
+        ] {
+            assert_eq!(free_place(&folder.0, name), None, "{name}");
+        }
+        assert_eq!(folder.names(), ["Summer 2 (2).png", "Summer 2.png"]);
     }
 
     #[test]

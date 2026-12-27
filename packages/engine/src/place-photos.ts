@@ -5,12 +5,12 @@ import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
-import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
+import { placesInShape, roughShapePlaces, stepsInShape, usableOrder } from "./photo-shape.ts";
 import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
-import { placeStrips } from "./strips.ts";
+import { placeStrips, placeStripsInRows } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
@@ -36,6 +36,12 @@ export function* placeLayoutInSteps(photos: readonly Photo[], collage: Collage):
   if (collage.layout.kind !== "shape") return placeLayout(photos, collage);
   const places = yield* stepsInShape(photos, collage.layout, areaForPhotos(collage), lengthOrZero(collage.gap));
   return { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) };
+}
+
+/** Like `placeLayout`, for a slider that would have to search the places in a shape anew at each step. Undefined where that is quick, or known already. */
+export function placeRoughly(photos: readonly Photo[], collage: Collage): TilePlacements | undefined {
+  const places = roughShapePlaces(photos, collage);
+  return places && collage.layout.kind === "shape" ? { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) } : undefined;
 }
 
 function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: number): Float32Array {
@@ -121,7 +127,11 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
-  if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips === "rows") return { placements: placeStripsInRows(photos, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips) {
+    const isBalanced = layout.strips === "reels";
+    return { placements: placeStrips(photos, isBalanced ? "film" : layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap, isBalanced) };
+  }
 
   let wide = new Set(layout.wide?.filter((photo) => photo < count));
   const requested = layout.columns;

@@ -29,6 +29,9 @@ function expect(holds: boolean, what: string): void {
   if (!holds) throw new Error(what);
 }
 
+/** No check counts on one before it, because each can be on another machine. */
+const allLoaded = () => loadStickers(ids.map((drawing) => ({ ...plain, drawing })));
+
 export const stickerChecks: Record<string, () => Promise<void>> = {
   "stickers: a later one is drawn once its file is there": async () => {
     const candle = { ...plain, drawing: "candle" } as const;
@@ -39,6 +42,7 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
     expect(drawn([candle]).some((value) => value !== 0), "nothing is drawn after that");
   },
   "stickers: every one fills its frame, so its handles are at its corners": async () => {
+    await allLoaded();
     for (const drawing of ids) {
       const [, , width, height] = stickerDrawings[drawing].box;
       const scale = (plain.size * CANVAS.width) / Math.max(width, height);
@@ -48,6 +52,7 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
     }
   },
   "stickers: a mirrored one points the other way, and the white edge goes all around": async () => {
+    await allLoaded();
     const [arrow, mirrored] = [drawn([{ ...plain, drawing: "curved-arrow" }]), drawn([{ ...plain, drawing: "curved-arrow", isMirrored: true }])];
     const alpha = (data: Uint8ClampedArray, x: number, y: number) => data[(y * CANVAS.width + x) * 4 + 3]!;
     let wrong = 0;
@@ -60,6 +65,7 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
     }
   },
   "stickers: a saved picture in bands has them as in one piece, and larger ones are as sharp": async () => {
+    await allLoaded();
     await loadTextFonts([{ words: "Hip hip hooray!", font: "montserrat" }]);
     // In two pictures, so that no more of them lie on the seam than can be told apart.
     for (const some of [ids.filter((id) => !stickerDrawings[id].isLater), ids.filter((id) => stickerDrawings[id].isLater)]) {
@@ -83,6 +89,7 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
     expect(partly <= 3, `its edge is ${partly} pixels wide`);
   },
   "stickers: words fit into the room of every drawing in every font, and are not mirrored": async () => {
+    await allLoaded();
     const texts = ["Mia", "Hip hip hooray!", "gÅjy Ở ﬁ", "Donaudampfschifffahrt", "Our summer by the sea with all of the cousins and the two dogs, 2026", "WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW"];
     await loadTextFonts(textFonts.flatMap((font) => texts.map((words) => ({ words, font }))));
     const view = { scale: 1, offsetX: 0, offsetY: 0 };

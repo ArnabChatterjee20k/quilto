@@ -22,14 +22,14 @@ jobs:
   # Each on a machine of its own, so that nothing slows down the benchmark, which fails when a performance target is missed.
   browser:
     runs-on: ubuntu-latest
-    # The saved pictures take the longest: 24 minutes with the captions and all frames.
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: pixels, run: "npm run check:pixels -w @quilto/renderer" }
-          - { name: pictures, run: "npm run check:pictures -w @quilto/web" }
+          - { name: pictures 1, run: "npm run check:pictures -w @quilto/web -- --part=1/2" }
+          - { name: pictures 2, run: "npm run check:pictures -w @quilto/web -- --part=2/2" }
           - { name: bench, run: "npm run bench -w @quilto/web" }
     name: browser (${{ matrix.name }})
     steps:

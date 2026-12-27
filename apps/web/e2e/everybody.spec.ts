@@ -25,11 +25,13 @@ const round = (page: Page) => page.locator("#photo-round");
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 
 let pageErrors: Error[];
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
   test.slow(); // Finding faces takes seconds.
-  return page.goto("/");
+  await page.goto("/");
+  // These drawn photos look alike, and what is said about that goes first.
+  await page.addStyleTag({ content: "#sorting-note { display: none; }" });
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
@@ -914,19 +916,22 @@ test("a sticker over a face is said although nobody answered who is cut off, and
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
   await page.locator("aside > details > summary", { hasText: "Stickers" }).click();
   await page.getByRole("button", { name: "Add star", exact: true }).click();
-  await page.getByLabel("Sticker size").press("End");
+  await focusSize(page);
+  await page.keyboard.press("End");
   const { x, y } = await ring(page);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 12, y + 12, { steps: 4 }); // Put there by the person.
   await page.mouse.up();
   await page.locator("[data-text=done]").click();
+  await expect(page.locator("#text-toolbar")).toBeHidden(); // It hides the messages.
 
   const asks = page.locator("#covering-note");
   for (const preset of ["Gallery", "Snapshots"]) {
     await choosePreset(page, preset);
     await page.waitForTimeout(1_500); // Both have looked by then.
   }
+  await expect(asks).toBeVisible();
   await expect(asks).toContainText("A sticker covers a face.");
   await expect(note(page)).toBeHidden();
   await asks.getByRole("button", { name: "Dismiss" }).click();
@@ -1008,7 +1013,7 @@ test("on a phone, the buttons stay while the note about people waits behind the 
   await choosePreset(page, "Beehive");
   await expect(note(page)).toBeVisible(FACE_WAIT);
   await expect(page.locator("#zoom")).toBeHidden(); // It takes their place.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect.poll(async () => (await placesKept(page)).layout.kind, { timeout: 20_000 }).toBe("honeycomb"); // "Kept on this device" can still be about the photos alone.
   const next = await page.context().newPage();
   await next.setViewportSize({ width: 390, height: 844 });
   await page.close();

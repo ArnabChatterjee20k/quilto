@@ -321,4 +321,58 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     await stage.renderer.prepareAdjustments();
     expectSame(show(stage, { adjustments: STRONG }, placements), changed);
   },
+
+  async "photos with changed colors go into a shape and out of it without building anything, once that is prepared"() {
+    const placements = grid(4, 2, 30, 26, 4), heart = { layout: { kind: "shape", form: "heart" } } as const;
+    const stage = openStage(70, 60);
+    for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+    expectEqual(stage.renderer.isShapeDue, false, "due before");
+    show(stage, { adjustments: STRONG }, placements);
+    expectEqual(stage.renderer.isShapeDue, true, "due with colors");
+    await stage.renderer.prepareShapes();
+    expectEqual(stage.renderer.isShapeDue, false, "due once prepared");
+    const calls = countCalls(stage.gl, ["linkProgram"]);
+    show(stage, heart, placements);
+    show(stage, { ...heart, adjustments: STRONG }, placements);
+    show(stage, { adjustments: STRONG }, placements);
+    expectEqual(calls.linkProgram, 0, "programs built by the presses");
+  },
+
+  async "the picture from before stays until the program for a shape is built, and only where it can"() {
+    const placements = grid(4, 2, 30, 26, 4), heart = { layout: { kind: "shape", form: "heart" } } as const;
+    const filled = async (stage: Stage) => {
+      for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+      return stage;
+    };
+    const expected = await filled(openStage(70, 60));
+    const [before, inHeart, inColors] = [{}, heart, { ...heart, adjustments: STRONG }].map((look) => show(expected, look, placements));
+    let readyCount = 0;
+    const isReady = async (count: number) => {
+      for (let i = 0; i < 500 && readyCount < count; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      expectEqual(readyCount, count, "times it was ready");
+    };
+    const stage = await filled(openStage(70, 60, 1, undefined, false, () => void readyCount++));
+    expectSame(show(stage, {}, placements), before!);
+    expectSame(show(stage, heart, placements), before!); // The same task, so the element still has it.
+    expectEqual(stage.renderer.isUpToDate, false, "up to date while it waits");
+    await isReady(1);
+    expectSame(stage.pixels(), inHeart!);
+    // Another one is chosen before the first is built. That isn't called for twice.
+    expectSame(show(stage, { ...heart, adjustments: STRONG }, placements), inHeart!);
+    expectSame(show(stage, {}, placements), before!);
+    expectSame(show(stage, { ...heart, adjustments: STRONG }, placements), before!);
+    await isReady(2);
+    expectSame(stage.pixels(), inColors!);
+
+    // Nothing is there that could stay: at the start, with another size, and where light is read from the element at once.
+    for (const change of ["start", "size", "clear"]) {
+      const other = await filled(openStage(change === "size" ? 80 : 70, 60, 1, undefined, false, () => { throw new Error("nobody waits"); }));
+      if (change !== "start") show(other, {}, placements);
+      if (change === "size") other.renderer.resize(70, 60, 1);
+      const look = change === "clear" ? { ...heart, background: { kind: "transparent" } as const } : heart;
+      show(other, look, placements);
+      expectEqual(other.renderer.isUpToDate, true, `drawn at once: ${change}`);
+      if (change !== "clear") expectSame(other.pixels(), inHeart!);
+    }
+  },
 };
