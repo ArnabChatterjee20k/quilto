@@ -169,12 +169,7 @@ export function createSettings(
     showFromTop(section);
   }));
   // What sets how strong or wide it is lies below all choices, which can be below the edge.
-  const part = (id: string) => document.getElementById(id)!;
-  for (const [choices, setting] of [["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]] as const)
-    part(choices).addEventListener("valuechange", () => requestAnimationFrame(() => setTimeout(() => {
-      const chosen = part(choices).querySelector("[data-checked]"); // After the section has its new height.
-      if (chosen && part(setting).checkVisibility()) showBelow(chosen, part(setting));
-    })));
+  bringSettingsUp([["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]]);
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -346,6 +341,27 @@ export function showBelow(choice: Element, below: Element): void {
   const { panel, top, bottom } = sightOf(below);
   const missing = below.getBoundingClientRect().bottom + ROOM_BELOW - bottom, most = choice.getBoundingClientRect().top - ROOM_ABOVE - top;
   panel.scrollTop += Math.max(0, Math.min(missing, most));
+}
+
+/** After a choice, brings the setting that belongs to it into sight. It can come later, but not once the person does something else. */
+function bringSettingsUp(pairs: readonly (readonly [choices: string, setting: string])[]): void {
+  let awaited: string | undefined;
+  for (const type of ["pointerdown", "wheel", "keydown"]) addEventListener(type, () => (awaited = undefined), { capture: true, passive: true });
+  for (const [choicesId, id] of pairs) {
+    const [choices, setting] = [document.getElementById(choicesId)!, document.getElementById(id)!];
+    // After the section has its new height.
+    const bringUp = () => requestAnimationFrame(() => setTimeout(() => {
+      const chosen = choices.querySelector("[data-checked]");
+      if (awaited !== id || !chosen || !setting.checkVisibility()) return;
+      awaited = undefined;
+      showBelow(chosen, setting);
+    }));
+    choices.addEventListener("valuechange", () => {
+      awaited = id;
+      bringUp();
+    });
+    new ResizeObserver(() => awaited === id && bringUp()).observe(setting);
+  }
 }
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */

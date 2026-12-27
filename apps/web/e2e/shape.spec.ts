@@ -330,6 +330,7 @@ for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["
 });
 
 test("the button beside the presets takes the field in the settings when that is in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await start(page, 12);
   await section(page, "Layout");
   await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).click();
