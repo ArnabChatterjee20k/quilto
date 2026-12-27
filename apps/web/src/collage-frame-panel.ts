@@ -15,6 +15,7 @@ import type { FramesSection } from "./frames-section.ts";
 import { scrollInRow, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { loadTextFonts } from "./text-fonts.ts";
+import { isShown } from "./shown.ts";
 
 export interface CollageFramePanel {
   show(choices: CollageChoices): void;
@@ -193,7 +194,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   /** On a phone they are in one row. */
   const showChosen = () => {
     const chosen = kinds.querySelector<HTMLElement>(`[value="${kinds.value}"]`)!;
-    if (chosen.checkVisibility()) scrollInRow(kinds, chosen);
+    if (isShown(chosen)) scrollInRow(kinds, chosen);
   };
   section.onCollageShown(() => {
     drawPreviews();

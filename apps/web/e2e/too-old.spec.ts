@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 for (const [browser, script] of [
   ["Safari before 16.4", () => Reflect.deleteProperty(window, "OffscreenCanvas")],
@@ -49,5 +50,12 @@ test("without the functions that Safari 16.4 doesn't have yet, photos are added,
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await expect(page.locator("#presets canvas, #presets img").first()).toBeVisible();
+  const headings = page.locator("aside > details > summary");
+  for (let i = 0; i < await headings.count(); i++) if (!await headings.nth(i).locator("..").evaluate((section: HTMLDetailsElement) => section.open)) await headings.nth(i).click();
+  await headings.filter({ hasText: "Frames" }).click();
+  await resizeWindow(page, { width: 683, height: 680 });
+  await expect(page.locator("#frame")).toBeInViewport();
+  await resizeWindow(page, { width: 1280, height: 800 });
+  await expect(page.locator("#frame")).toBeInViewport();
   expect(errors).toEqual([]);
 });

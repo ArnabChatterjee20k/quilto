@@ -181,6 +181,48 @@ for (const [name, open, field, first, more] of [
     await expect(words).toBeInViewport({ ratio: 0.99 });
   });
 
+test("with the Tab key everything in Background can be seen, also with Fine-tune unfolded", async ({ page }) => {
+  await resizeWindow(page, { width: 1280, height: 720 });
+  const heading = headings(page).filter({ hasText: "Background" }), fineTune = page.locator("#background-adjustments");
+  await heading.click();
+  for (const isUnfolded of [false, true]) {
+    if (isUnfolded) await fineTune.locator("summary").click();
+    await heading.focus();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      let stops = 0;
+      while (stops < 40) {
+        await page.keyboard.press(key);
+        const stop = await page.evaluate(() => {
+          const focused = document.activeElement!, section = document.querySelector<HTMLElement>("#background-section")!, bar = document.querySelector<HTMLElement>("#background-adjustments")!;
+          if (!section.contains(focused) || focused.parentElement === section) return undefined;
+          const { top, bottom } = focused.getBoundingClientRect(), around = section.getBoundingClientRect(), isBar = bar.contains(focused) || getComputedStyle(bar).position === "static";
+          return { name: focused.outerHTML.slice(0, 120), above: top - around.top - section.querySelector("summary")!.offsetHeight, below: (isBar ? around.bottom : bar.getBoundingClientRect().top) - bottom };
+        });
+        if (!stop) break;
+        stops++;
+        expect(stop.above, `${key} ${stop.name}`).toBeGreaterThanOrEqual(-1);
+        expect(stop.below, `${key} ${stop.name}`).toBeGreaterThanOrEqual(-1);
+      }
+      expect(stops).toBeGreaterThan(4);
+    }
+  }
+});
+
+test("in browsers that would keep several sections open, one closes the others", async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(HTMLDetailsElement.prototype, "name"));
+  await page.route("/", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replaceAll('<details name="settings"', "<details") });
+  });
+  await page.reload();
+  for (const name of ["Adjust", "Frames", "Background"]) {
+    await headings(page).filter({ hasText: name }).click();
+    await expect(page.locator("aside > details[open] > summary")).toHaveText([new RegExp(`^${name}`)]);
+  }
+  await headings(page).filter({ hasText: "Background" }).click();
+  await expect(page.locator("aside > details[open]")).toHaveCount(0);
+});
+
 test("after a low window, all names are in sight again in a high one", async ({ page }) => {
   await resizeWindow(page, { width: 960, height: 540 });
   await headings(page).filter({ hasText: "Stickers" }).click();

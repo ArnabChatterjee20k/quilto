@@ -162,6 +162,11 @@ export function createSettings(
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags, framesSection);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
+  // Safari before 17.2 and Firefox before 130 don't close the others by themselves.
+  const sections = document.querySelectorAll<HTMLDetailsElement>("aside > details");
+  if (!("name" in HTMLDetailsElement.prototype)) for (const section of sections) onOpenOrClose(section, () => {
+    if (section.open) for (const other of sections) if (other !== section) other.open = false;
+  });
   const cutRow = keepRowsCut(document.querySelector("aside")!);
   // Last, when the panels have filled their sections, so it moves only once.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => {

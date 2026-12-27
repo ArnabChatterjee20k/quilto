@@ -9,6 +9,7 @@ import { patternColors, patternFrom, patternName, startingPattern } from "./patt
 import { onOpenOrClose } from "./section-opening.ts";
 import { scrollInRow, slider } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
+import { isShown } from "./shown.ts";
 
 export interface PatternPanel {
   /** Puts the pattern in the controls. */
@@ -111,7 +112,7 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
     if (said.textContent !== name) said.textContent = name;
     // Asking whether it is in sight makes the browser work out every style, which takes longer than all the rest of a slider's step.
     const isAsBefore = inSight?.pattern === pattern && inSight?.background === background && inSight.size === canvasSize;
-    if (!part.open || (!isAsBefore && !part.checkVisibility())) {
+    if (!part.open || (!isAsBefore && !isShown(part))) {
       inSight = undefined;
       return;
     }

@@ -2317,7 +2317,7 @@ function showSection(panel: string, id: string, rowId?: string): void {
   }
   const summary = section.querySelector("summary")!;
   // In a panel of its own, a section has no title to go to.
-  (summary.checkVisibility() ? summary : section.querySelector<HTMLElement>(":is(input, [role=radio]):is(:checked, [aria-checked=true])"))?.focus({ preventScroll: true });
+  (isShown(summary) ? summary : section.querySelector<HTMLElement>(":is(input, [role=radio]):is(:checked, [aria-checked=true])"))?.focus({ preventScroll: true });
 }
 
 /** Opens the Size section. */

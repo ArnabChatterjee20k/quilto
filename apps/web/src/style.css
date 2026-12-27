@@ -4797,6 +4797,11 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
       overscroll-behavior: contain;
     }
 
+    /* Unfolded, it would leave nothing of the choices above it. */
+    #background-adjustments[open] {
+      position: static;
+    }
+
     /* They take no room from the sections. Where those fill the panel, it scrolls to them. */
     #panel-notes {
       height: 0;
