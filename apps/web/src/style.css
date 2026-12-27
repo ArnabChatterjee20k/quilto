@@ -5185,13 +5185,6 @@ body[data-keyboard] {
     height: max(round(36dvh, 1px), 252px);
   }
 
-  /* And for a frame and its width. On the smallest ones, messages over the collage need the room, or they wait and nobody reads them. */
-  @media (height >= 600px) {
-    [data-panel="settings"] aside {
-      height: max(round(36dvh, 1px), 252px);
-    }
-  }
-
   #frames-section > .controls,
   #collage-frame-section:not([hidden]) {
     gap: 6px;
@@ -5201,22 +5194,22 @@ body[data-keyboard] {
     padding-top: 0;
   }
 
-  /* In one line, so that Effects is in sight below it. */
-  #filter-strength:not([hidden]) {
+  /* In one line, so that Effects is in sight below it, and the width of a frame at all. */
+  :is(#filter-strength, #collage-frame-width):not([hidden]) {
     grid-template-columns: auto 1fr auto;
     align-items: center;
     column-gap: 12px;
   }
 
-  #filter-strength > .row {
+  :is(#filter-strength, #collage-frame-width) > .row {
     display: contents;
   }
 
-  #filter-strength > ui-slider-control {
+  :is(#filter-strength, #collage-frame-width) > ui-slider-control {
     grid-area: 1 / 2;
   }
 
-  #filter-strength ui-slider-value {
+  :is(#filter-strength, #collage-frame-width) ui-slider-value {
     grid-area: 1 / 3;
     min-width: 3ch;
     text-align: right;

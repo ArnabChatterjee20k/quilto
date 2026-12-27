@@ -1,6 +1,7 @@
 import { chromium, expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 const USUAL = 16; // What browsers have when nobody changed it.
@@ -381,3 +382,15 @@ for (const size of [{ width: 320, height: 568 }, { width: 480, height: 320 }])
           }, canShare), `${percent} %`).toEqual([]);
       });
   });
+
+test("with letters twice as large on a small phone, the way to the border of photo frames ends where its slider is in sight", async () => {
+  await inBrowserWith(2 * USUAL, sizes[0]!, async (page) => {
+    await addPhotos(page);
+    await openFrames(page, "Each photo");
+    await page.locator("#frame").getByRole("radio", { name: "Print" }).tap();
+    await page.locator("#to-border").tap();
+    await expect(page.locator("#frame-width-row [type=range]")).toBeFocused();
+    await page.waitForTimeout(500); // Time for what scrolls after the section has opened.
+    await expect(page.locator("#frame-width-row")).toBeInViewport({ ratio: 0.99 });
+  });
+});
