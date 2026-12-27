@@ -13,10 +13,23 @@ jobs:
   check:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
+      max-parallel: 2
       matrix:
-        browser: [webkit, firefox]
-        part: [pictures, 1/12, 2/12, 3/12, 4/12, 5/12, 6/12, 7/12, 8/12, 9/12, 10/12, 11/12, 12/12]
+        include:
+          - { browser: webkit, part: silent, run: "keeping.spec.ts -g 'photos whose files are silent from the start|while no photo has arrived nothing' --repeat-each=2" }
+          - { browser: firefox, part: pictures }
+          - { browser: firefox, part: 1 of 12, run: "--shard=1/12" }
+          - { browser: firefox, part: 2 of 12, run: "--shard=2/12" }
+          - { browser: firefox, part: 3 of 12, run: "--shard=3/12" }
+          - { browser: firefox, part: 4 of 12, run: "--shard=4/12" }
+          - { browser: firefox, part: 5 of 12, run: "--shard=5/12" }
+          - { browser: firefox, part: 6 of 12, run: "--shard=6/12" }
+          - { browser: firefox, part: 7 of 12, run: "--shard=7/12" }
+          - { browser: firefox, part: 8 of 12, run: "--shard=8/12" }
+          - { browser: firefox, part: 9 of 12, run: "--shard=9/12" }
+          - { browser: firefox, part: 10 of 12, run: "--shard=10/12" }
+          - { browser: firefox, part: 11 of 12, run: "--shard=11/12" }
+          - { browser: firefox, part: 12 of 12, run: "--shard=12/12" }
     # Playwright's WebKit is closest to Safari on a Mac. Firefox takes many times as long there, because it finds no graphics card.
     runs-on: ${{ matrix.browser == 'webkit' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -37,8 +50,8 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
+      - if: matrix.run
+        run: npm run e2e -w @quilto/web -- ${{ matrix.run }}
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
