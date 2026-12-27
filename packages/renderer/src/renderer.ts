@@ -1045,7 +1045,7 @@ export function createRenderer(
       if (figures && effects) return "effects in a shape";
       if (figures && (adjustments || tints)) return "adjusted in a shape";
       if (effects) return "effects";
-      if (adjustments || (tints && hasStyle)) return "adjusted";
+      if (adjustments || (tints && (hasStyle || photoStyle.shadow))) return "adjusted";
       if (tints) return "tinted";
     } // Without the photos themselves there is nothing to adjust.
     return figures ? "styled in a shape" : hasStyle ? "styled" : "plain";
