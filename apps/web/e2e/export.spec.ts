@@ -17,6 +17,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { kept } from "./kept.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -1355,7 +1356,7 @@ test("photos whose files get other photos of the same size are saved as they wer
 
 test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
   test.slow();
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -1943,21 +1944,25 @@ test.describe("on a phone that can share files", () => {
   test("a picture that was saved isn't made again to share it, until the collage changes", async ({ page }) => {
     const saved = await exportPicture(page, "PNG", "Quick share");
     await page.locator("#dismiss-saving-result").tap();
-    let workers = 0;
-    page.on("worker", (worker) => worker.url().startsWith("blob:") && workers++);
+    // Others are started meanwhile, for the previews.
+    await page.evaluate(() => {
+      const started: string[] = [];
+      Object.assign(window, { started, Worker: class extends Worker { constructor(url: string | URL, options?: WorkerOptions) { super(url, options); started.push(options?.name ?? ""); } } });
+    });
+    const made = () => page.evaluate(() => (window as unknown as { started: string[] }).started.filter((name) => name === "picture-worker").length);
     await page.getByRole("button", { name: "Export" }).tap();
     await page.locator("#share-picture").tap();
     await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
     await expect(page.locator(result)).toBeHidden();
     const again = await exportPicture(page, "PNG", "Quick share");
     expect(again.equals(saved)).toBe(true);
-    expect(workers).toBe(0);
+    expect(await made()).toBe(0);
     expect(await storedPictures(page)).toBe(1);
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(1);
+    expect(await made()).toBe(1);
     await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(2);
+    expect(await made()).toBe(2);
   });
 
   test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
@@ -2097,8 +2102,7 @@ test.describe("on a phone that can share files", () => {
 
   test("one font file that arrives is enough for a picture from before to be outdated", async ({ page }) => {
     await typeText(page, "Mia МОРЕ");
-    await page.waitForTimeout(1200); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await kept(page, 1200);
     // The frame of a kept text stays as wide as it is, so only the letters change.
     await page.route(/montserrat.*woff2/, (route) => route.abort());
     await page.reload();
@@ -2114,8 +2118,7 @@ test.describe("on a phone that can share files", () => {
   test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
     test.slow(); // It loads the page twice.
     await typeText(page, "МОРЕ");
-    await page.waitForTimeout(1200); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await kept(page, 1200);
     let letIn = () => {};
     const isHeld = new Promise<void>((resolve) => (letIn = resolve));
     await page.route(/montserrat-latin-(?!ext)/, async (route) => { // The page can ask for it at any time.

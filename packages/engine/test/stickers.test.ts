@@ -16,9 +16,9 @@ test("every group has drawings, and each has a name of its own", () => {
   for (const group of stickerGroups) expect(drawings.filter((drawing) => drawing.group === group).length, group).toBeGreaterThan(3);
   expect(new Set(drawings.map(({ name }) => name)).size).toBe(drawings.length);
   const later = JSON.parse(laterPartsFile()) as Record<string, StickerPart[]>;
-  expect(Object.entries(stickerDrawings).filter(([, { isLater }]) => isLater).map(([id]) => id)).toEqual(Object.keys(later));
+  expect(Object.keys(stickerDrawings)).toEqual(Object.keys(later));
   for (const parts of Object.values(later)) expect(parts.length).toBeGreaterThan(0);
-  for (const { name, parts } of [...drawings, ...Object.entries(later).map(([name, parts]) => ({ name, parts }))]) for (const { path } of parts) expect(path, name).toMatch(/^M[-\d.,\sMLHVCSQTAZmlhvcsqtaz]+$/);
+  for (const [name, parts] of Object.entries(later)) for (const { path } of parts) expect(path, name).toMatch(/^M[-\d.,\sMLHVCSQTAZmlhvcsqtaz]+$/);
 });
 
 test("a sticker is put on top within the limits, once for each id", () => {
