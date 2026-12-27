@@ -141,7 +141,7 @@ function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, 
   const figures = figuresIn(form, area, true);
   if (figures.length !== cut.figures.length || !figures.every(({ box }, i) => isNearlyAsWide(box, cut.figures[i]!.raster.figure.box))) return yield* findPlaces(count, usual, { ...form, rowsFor: undefined }, area, gap);
   const stretched = cut.figures.map(({ raster, pieces }, i) => ({ raster: { ...raster, figure: figures[i]! }, pieces }));
-  return inArrowOrder(yield* placesIn({ figures: stretched, widest: widestGapIn(form, area) ?? cut.widest }, gap, isNeat), form, area);
+  return inArrowOrder(yield* placesIn({ figures: stretched, widest: (yield* widestGapInSteps(form, area)) ?? cut.widest }, gap, isNeat), form, area);
 }
 
 /** In a figure that is stretched by more than this to one side, photos would look too long for its rows. */
