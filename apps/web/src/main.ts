@@ -467,7 +467,7 @@ const people = createPeopleComparison((id) => {
   const faces = library.foundFacesOf(id);
   return typeof faces === "object" ? faces : []; // It can be gone by now.
 }, async (id) => {
-  const photo = photoOf(id);
+  const [photo] = library.has(id) ? library.photosOf([id]) : []; // It can be on another page.
   return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
 }, noteFacesToSort);
 /** What sorting out waited for is known now. */
@@ -928,13 +928,16 @@ const allPhotos = createAllPhotos(renderer, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
+  get ofAllPages() {
+    return library.photosOf(photoIdsToSort());
+  },
   isChosen: isChosenPhoto,
   areFacesToCome,
   get isComparing() {
     return alikePhotos.isComparing;
   },
   get lockedIds() {
-    return editing.choices.lockedPhotoIds;
+    return allChoicesOfPages().flatMap(({ lockedPhotoIds }) => lockedPhotoIds);
   },
   fileOf: library.fileOf,
   hasThumbnail: library.hasThumbnail,
@@ -1195,9 +1198,10 @@ const coveringNote = createCoveringNote({
 const sortingNote = createSortingNote({
   sortOut: sortedOut,
   get photoIds() {
-    return editing.choices.photoIds;
+    return photoIdsToSort();
   },
   look: (groups) => allPhotos.openGroups(groups),
+  isChosen: isChosenPhoto,
   areFacesToCome,
   findFacesSooner: library.findFacesSooner,
   get isSaying() {
@@ -2499,19 +2503,42 @@ function takeBroughtBack(): void {
   }, 0);
 }
 
-let swappedByHand = { steps: editing.history.undoSteps, photoIds: new Set<string>() };
-/** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
-function isChosenPhoto(id: string): boolean {
-  const { choices, history } = editing, { photoIds, lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background } = choices, mosaic = photomosaicIn(choices);
-  if (swappedByHand.steps !== history.undoSteps) swappedByHand = { steps: history.undoSteps, photoIds: photosSwappedByHand(history) };
-  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in captions || id in ownAdjustments || (background.kind === "photo" && background.photoId === id)
-    || (mosaic !== undefined && formedPhotoId(photoIds, mosaic) === id) || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
+const allChoicesOfPages = () => Array.from({ length: pageCount(editing.choices) }, (_, index) => choicesOfPage(editing.choices, index));
+
+/** Of all pages, one after the other. The same list until one comes, goes or is moved. */
+let toSort: { readonly choices: CollageChoices; readonly photoIds: readonly string[] } | undefined;
+function photoIdsToSort(): readonly string[] {
+  const { choices } = editing;
+  if (toSort?.choices === choices) return toSort.photoIds;
+  const photoIds = photoIdsOfAllPages(choices), before = toSort?.photoIds;
+  toSort = { choices, photoIds: before?.length === photoIds.length && photoIds.every((id, i) => id === before[i]) ? before : photoIds };
+  return toSort.photoIds;
 }
 
-/** Those of these photos that are alike, blurry or very dark, as far as they are compared. */
-function sortedOut(photoIds = editing.choices.photoIds): SortGroup[] {
-  const ids = library.photosOf(photoIds).map(({ id }) => id);
-  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+let chosen: { readonly choices: CollageChoices; readonly steps: typeof editing.history.undoSteps; readonly photoIds: ReadonlySet<string> } | undefined;
+/** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
+function isChosenPhoto(id: string): boolean {
+  const { choices, history } = editing;
+  if (chosen?.choices !== choices || chosen.steps !== history.undoSteps) chosen = { choices, steps: history.undoSteps, photoIds: new Set([...photosSwappedByHand(history), ...allChoicesOfPages().flatMap(chosenOnPage)]) };
+  return chosen.photoIds.has(id);
+}
+
+function chosenOnPage(page: CollageChoices): string[] {
+  const { photoIds, lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background } = page, mosaic = photomosaicIn(page);
+  return [
+    ...lockedPhotoIds, ...largePhotoIds, ...[crops, captions, ownAdjustments].flatMap((all) => Object.keys(all)), ...(background.kind === "photo" ? [background.photoId] : []),
+    ...((mosaic && [formedPhotoId(photoIds, mosaic)]) ?? []).flatMap((id) => id ?? []), ...freeform.movedIn(page),
+  ];
+}
+
+/** Those of all photos, or of these, that are alike, blurry or very dark, as far as they are compared. Each page by itself: the same photo can be meant to be on two. */
+function sortedOut(some?: readonly string[]): SortGroup[] {
+  const only = some && new Set(some);
+  return allChoicesOfPages().flatMap(({ photoIds }, index, { length }) => {
+    const ids = library.photosOf(photoIds).map(({ id }) => id).filter((id) => !only || only.has(id));
+    const groups = sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+    return length > 1 ? groups.map((group) => ({ ...group, page: index + 1 })) : groups;
+  });
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */

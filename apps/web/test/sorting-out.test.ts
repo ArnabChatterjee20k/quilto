@@ -109,8 +109,14 @@ test("each photo is in one group: alike, or else very dark, or else blurry", () 
 
 test("the line says what is there", () => {
   const [alike, blurry, dark] = [{ kind: "alike", photoIds: ["a", "b"] }, { kind: "blurry", photoIds: ["c"] }, { kind: "dark", photoIds: ["d"] }] as const;
-  expect(sortText([alike, alike, blurry])).toBe("5 photos look alike or blurry.");
-  expect(sortText([dark])).toBe("1 photo looks dark.");
+  const none = () => false;
+  // The best ones stay, and so does what the person did something with, so they aren't counted.
+  expect(sortText([{ ...alike, page: 1 }, { ...alike, page: 1 }, { ...blurry, page: 2 }], none)).toBe("2 photos look like others and could go.");
+  expect(sortText([{ ...alike, page: 1 }, { ...alike, page: 3 }], none)).toBe("2 photos on 2 pages look like others and could go.");
+  expect(sortText([alike], none)).toBe("1 photo looks like another one and could go.");
+  // Without a number, nothing sounds worse than it is.
+  expect(sortText([alike, blurry], () => true)).toBe("Some photos look alike or blurry.");
+  expect(sortText([{ ...alike, doubt: "different people", doubtfulIds: alike.photoIds.slice(1) }, dark], none)).toBe("Some photos look alike or dark.");
   expect(kindsText([alike, blurry, dark])).toBe("alike, blurry or dark");
   expect(groupsWith(new Set(["a", "c"]), [alike, blurry, dark])).toEqual([blurry]);
 });
@@ -131,7 +137,7 @@ test("a doubt is about single photos, each compared with the best one", () => {
   const cup = Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`cup-${i}`, { faces: 0, like: Array.from({ length: 18 }, (_, j) => `cup-${j}`).filter((id) => id !== `cup-${i}`) }]));
   expect(sorted({ ...cup, "cup-7": { ...cup["cup-7"], others: { "cup-0": false } } })[0]).toMatchObject({ photoIds: { 0: "cup-0" }, doubt: "different picture", doubtfulIds: ["cup-7"] });
   const [people] = sorted({ a: { faces: 1, like: ["b", "c", "d"] }, b: { faces: 1, like: ["c", "d"], others: { a: false } }, c: { faces: 1, like: ["d"] }, d: {} });
-  expect(people).toEqual({ kind: "alike", photoIds: ["a", "b", "c", "d"], doubt: "different people", doubtfulIds: ["b", "d"] });
+  expect(people).toEqual({ kind: "alike", photoIds: ["a", "b", "c", "d"], doubt: "different people", doubtfulIds: ["b", "c", "d"] }); // Two people of a team can look the same.
   // Nothing could be compared with one whose faces nobody knows, however good it is.
   expect(sorted({ a: { sharpness: 1, light: 160, like: ["b", "c"] }, b: { faces: 0, sharpness: 0.7, like: ["c"] }, c: { faces: 0, sharpness: 0.7 } })).toEqual([{ kind: "alike", photoIds: ["b", "a", "c"], doubt: "faces unknown", doubtfulIds: ["a"] }]);
 });
@@ -140,4 +146,12 @@ test("a doubt goes with the photos that it is about", () => {
   const group = { kind: "alike", photoIds: ["a", "b", "c"], doubt: "different people", doubtfulIds: ["b"] } as const;
   expect(groupsWith(new Set(["a", "b"]), [group])).toEqual([{ kind: "alike", photoIds: ["a", "b"], doubt: "different people", doubtfulIds: ["b"] }]);
   expect(groupsWith(new Set(["a", "c"]), [group])).toEqual([{ kind: "alike", photoIds: ["a", "c"] }]);
+});
+
+test("the same view with and without somebody are two groups, and each has a best photo", () => {
+  const ids = ["sea-1", "sea-2", "sea-3", "anna-1", "anna-2"], others = Object.fromEntries(ids.slice(3).map((id) => [id, false] as const));
+  const photos = Object.fromEntries(ids.map((id) => [id, { faces: id.startsWith("anna") ? 1 : 0, sharpness: id === "sea-2" ? 1 : 0.7, like: ids.filter((other) => other !== id), ...(id.startsWith("sea") && { others }) }]));
+  const groups = sorted(photos);
+  expect(groups.map(({ photoIds }) => [...photoIds].sort())).toEqual([["sea-1", "sea-2", "sea-3"], ["anna-1", "anna-2"]]);
+  expect(groups.map(({ doubt }) => doubt)).toEqual([undefined, undefined]);
 });
