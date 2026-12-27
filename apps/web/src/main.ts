@@ -220,6 +220,8 @@ let layoutChanged = true;
 let cropsChanged = false;
 /** While the view is somewhere else so that what is typed is in sight. */
 let viewBeforeTyping: View | undefined;
+/** How far up the view is, only while a menu covers the picked photo. */
+let raisedBy = 0;
 /** During the typing. Then it is where the person wants it. */
 let personMovedView = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
@@ -1381,11 +1383,12 @@ const noteOpened = listenForBack([
   { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
   { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
   { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  { get isOpen() { return picking.isMoreOpen; }, close: () => void picking.stepBack() },
   { get isOpen() { return picking.isCropping; }, close: () => void picking.stepBack() },
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
-], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
+], [document.body, element("photo-look"), element("more-for-photo"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 for (const type of ["pointerdown", "keydown"]) canvas.addEventListener(type, showNewPlaces, { capture: true });
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
@@ -2599,10 +2602,13 @@ function drawCollageFrame(): void {
     drawAllPhotos(hasMoved);
     return;
   }
+  view = panView(view, 0, raisedBy);
   followTyping();
   view = viewIsFitted
     ? fittedView()
     : fromWhole(keepCanvasInView(ofWhole(view), wholeCanvas(collageNow()), { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART));
+  raisedBy = picking.coveredByMore;
+  view = panView(view, 0, -raisedBy);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);

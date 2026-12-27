@@ -530,6 +530,8 @@
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
         <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
+        <button type="button" class="quiet" data-photo="more" aria-expanded="false" aria-controls="more-for-photo">More</button>
+        <div id="more-for-photo" role="group" aria-label="More for this photo" hidden></div>
         <button type="button" class="quiet" data-photo="remove" aria-label="Remove">
           <span>Remove</span>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10M8.5 9v4.5M11.5 9v4.5" /></svg>
@@ -766,7 +768,7 @@
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
-            <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small.</p>
+            <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small, on a phone under More.</p>
           </div>
           <ui-slider id="count" min="0" max="2" default-value="0">
             <div class="row"><span id="count-label">Rows</span><ui-slider-value></ui-slider-value></div>
@@ -1168,9 +1170,9 @@
             <ui-segmented-control-item value="glow">Glow</ui-segmented-control-item>
             <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
             <ui-segmented-control-item value="surface">Surface</ui-segmented-control-item>
-            <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
-            <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
-            <ui-segmented-control-item value="photo">Photo</ui-segmented-control-item>
+            <ui-segmented-control-item value="photo-colors">Photo colors</ui-segmented-control-item>
+            <ui-segmented-control-item value="photo">Your photo</ui-segmented-control-item>
+            <ui-segmented-control-item value="image">Other image</ui-segmented-control-item>
             <ui-segmented-control-item value="none">None</ui-segmented-control-item>
           </ui-segmented-control>
           <div id="background-choices" role="radiogroup" aria-label="Backgrounds"></div>

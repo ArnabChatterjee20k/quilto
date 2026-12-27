@@ -41,9 +41,9 @@ test("a collage saved as a file opens again with everything, and once more witho
   await page.locator("#collage").focus();
   for (const key of ["Enter", "Shift+ArrowDown", "Shift+ArrowDown", "Escape", "Escape"]) await page.keyboard.press(key);
   await page.locator("aside summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080" }]))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page);
   const summaries = await page.locator("aside .summary").allTextContents();
   const originals = await storedOriginals(page);
@@ -708,9 +708,9 @@ test("a photo that is kept with the bytes of another file counts as missing, and
 test("before and after saving, the image behind counts among the small copies", async ({ page }) => {
   await addPhotos(page, 2);
   await page.locator("aside summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080" }]))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page);
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve) => {

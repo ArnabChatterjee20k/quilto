@@ -1861,7 +1861,8 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* In one row with usual letters. Wider ones get a second row. */
-[data-photo="remove"] svg {
+[data-photo="remove"] svg,
+#photo-toolbar [data-photo="more"] {
   display: none;
 }
 
@@ -5746,7 +5747,7 @@ body[data-keyboard] {
 
 /* From the list of all photos, there is one button more beside those. */
 #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
-  @container (width < 89.375rem) {
+  @container (37.5rem <= width < 89.375rem) {
     column-gap: 0;
 
     & button {
@@ -5824,35 +5825,6 @@ body[data-keyboard] {
       width: 44px;
       padding: 0;
     }
-  }
-
-  /* One row that scrolls where it is too narrow, because a second one would shrink the collage. */
-  #photo-toolbar {
-    flex-wrap: nowrap;
-    justify-content: start;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-padding: 0 56px 0 8px; /* What gets the focus must not stop below Done. */
-    scrollbar-width: none;
-  }
-
-  @media (pointer: fine) {
-    #photo-toolbar {
-      scrollbar-width: thin;
-    }
-  }
-
-  #photo-toolbar button {
-    flex: none;
-  }
-
-  /* Always in reach. What scrolls below it fades out. */
-  #photo-toolbar [data-photo="done"] {
-    position: sticky;
-    right: -8px;
-    border-radius: 0;
-    background: var(--floating);
-    box-shadow: -4px 0 4px var(--floating);
   }
 
   /* Low, so the collage keeps its size. */
@@ -6073,124 +6045,135 @@ body[data-keyboard] {
   }
 }
 
+#photo-toolbar > [data-photo="lock"][data-is-locked] .more {
+  display: none;
+}
+
+/* Six in one row, each large enough for a finger. The others are behind More, see `photo-picking.ts`. */
 @container (width < 37.5rem) {
-  #photo-toolbar button {
-    min-width: 42px;
-    padding: 0 3px;
-    font-size: 0.8125rem;
+  #photo-toolbar {
+    --has-more: 1; /* Read by the script. */
+    --letters: 14.5; /* How many times as wide as one letter is high all words are together. */
+    --taken: 100px; /* By the bin, the gaps and the space around the words. */
+    right: 6px;
+    left: 6px;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: auto;
+    max-width: 24rem;
+    padding: 6px 4px;
+
+    & > button {
+      flex: 1 1 auto;
+      min-width: 44px;
+      padding: 0 4px;
+      font-size: min(0.9375rem, (100cqi - 12px - var(--taken)) / var(--letters));
+    }
+
+    &:has(#back-to-all-photos:not([hidden])) {
+      --taken: 144px;
+    }
+
+    &:has(#more-for-photo > [data-photo="crop"]) {
+      --letters: 12;
+
+      & > [data-photo="swap"][aria-pressed="true"] ~ [data-photo="more"] {
+        display: none;
+      }
+    }
+
+    & > :is([data-photo="remove"], #back-to-all-photos) {
+      flex: none;
+      justify-content: center;
+      width: 44px;
+      padding: 0;
+    }
   }
 
-  [data-photo="remove"] span {
+  #photo-toolbar [data-photo="more"] {
+    display: block;
+  }
+
+  /* So that nobody hits it beside another one. */
+  #photo-toolbar > [data-photo="remove"] {
+    margin-left: 12px;
+
+    & span {
+      display: none;
+    }
+
+    & svg {
+      display: block;
+    }
+  }
+
+  /* What it says then is longer. */
+  #photo-toolbar > [data-photo="swap"][aria-pressed="true"] ~ :is([data-photo="crop"], [data-photo="replace"]) {
     display: none;
   }
 
-  #photo-toolbar [data-photo="remove"] svg {
-    display: block;
-  }
-}
-
-/* So that all buttons fit from 390 pixels on. On narrower phones the others scroll below Remove and Done, and show it by one that is cut off. */
-@container (width < 32.5rem) {
-  #photo-toolbar {
-    --done-width: max(34px, 2.1rem);
-    right: 6px;
-    left: 6px;
-    width: auto;
-    max-width: none;
-    padding-inline: 4px;
-    scroll-padding-right: calc(var(--done-width) + 40px);
-  }
-
-  /* They share the room that is left. */
-  #photo-toolbar button {
-    flex: 1 0 auto;
-    min-width: 34px;
-    padding: 0 1px;
-    font-size: 0.75rem;
-  }
-
-  #photo-toolbar :is([data-photo="remove"], [data-photo="done"]) {
-    position: sticky;
-    flex: none;
-    width: 34px;
-    border-radius: 0;
+  #more-for-photo:not([hidden]) {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    display: grid;
+    min-width: 200px;
+    max-width: 100%;
+    max-height: calc(100cqb - 100% - 32px);
+    padding: 6px;
+    overflow-y: auto;
+    border-radius: 14px;
     background: var(--floating);
-    box-shadow: -4px 0 4px var(--floating);
-  }
+    box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
 
-  #photo-toolbar [data-photo="done"] {
-    width: var(--done-width);
-  }
-
-  #photo-toolbar [data-photo="remove"] {
-    right: calc(var(--done-width) - 4px);
-  }
-
-  #photo-toolbar [data-photo="done"] {
-    right: -4px;
-  }
-}
-
-/* With room for Unlock, which is longer than Lock. */
-@container (24.25rem <= width < 25.625rem) {
-  #photo-toolbar button {
-    min-width: 32px;
-    font-size: 0.70312rem;
-  }
-}
-
-/* Here the row scrolls anyway, so nothing is gained by narrow buttons. */
-@container (width < 24.25rem) {
-  #photo-toolbar {
-    --done-width: max(36px, 2.1rem);
-    scroll-padding-right: calc(var(--done-width) + 42px);
-  }
-
-  #photo-toolbar button {
-    min-width: 36px;
-    padding: 0 2px;
-  }
-
-  #photo-toolbar [data-photo="remove"] {
-    width: 36px;
-  }
-}
-
-/* People who come from the list of all photos mostly remove some. So the way back, Remove and Done are always in sight, and the others scroll between them. */
-@container (width < 37.5rem) {
-  #photo-toolbar:has(#back-to-all-photos:not([hidden])) {
-    --done-width: max(44px, 2.1rem);
-    padding-inline: 4px;
-    scroll-padding: 0 calc(var(--done-width) + 52px) 0 48px;
-
-    & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
-      position: sticky;
-      z-index: 1;
-      width: 44px;
-      min-width: 44px;
-      border-radius: 0;
-      background: var(--floating);
+    & button {
+      min-height: 44px;
+      padding: 0 14px;
+      text-align: start;
     }
 
-    & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
-      flex: none;
+    /* It changes the layout, unlike the others. */
+    & [data-photo="arrange"] {
+      position: relative;
+      margin-top: 9px;
+
+      &::before {
+        position: absolute;
+        inset: -5px 8px auto;
+        height: 1px;
+        background: var(--edge);
+        content: "";
+      }
     }
 
-    & #back-to-all-photos {
-      left: -4px;
-      box-shadow: 4px 0 4px var(--floating);
+    /* Two lines, so that some of the photo stays in sight. */
+    @container (height < 25rem) {
+      display: flex;
+      flex-wrap: wrap;
+      max-width: min(100%, 21rem);
+
+      & button {
+        padding: 0 11px;
+        font-size: min(0.9375rem, 5cqi);
+      }
+
+      & [data-photo="arrange"] {
+        margin: 0 0 0 9px;
+
+        &::before {
+          inset: 10px auto 10px -5px;
+          width: 1px;
+          height: auto;
+        }
+      }
     }
 
-    & [data-photo="remove"] {
-      right: calc(var(--done-width) - 4px);
-      box-shadow: -4px 0 4px var(--floating);
+    & .more {
+      display: inline;
     }
 
-    & [data-photo="done"] {
-      right: -4px;
-      width: var(--done-width);
-      min-width: 0;
-      box-shadow: none;
+    & .more + span {
+      text-transform: none;
     }
   }
 }

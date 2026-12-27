@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { placeList } from "../src/photo-list.ts";
 import type { PhotoFile } from "./generated-photos.ts";
+import { openMore } from "./more-for-photo.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0"];
 const status = (page: Page) => page.locator("#status");
@@ -176,6 +177,7 @@ for (const width of [390, 320])
       await addPhotos(page, 60);
       await page.locator("#collage").focus();
       await page.keyboard.press("Enter");
+      await openMore(page);
       await page.getByRole("button", { name: "Lock place" }).click();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "All photos" }).tap();
@@ -431,7 +433,7 @@ for (const width of [1440, 1200, 1000, 760, 390, 320])
     if (zoom) expect(box.x + box.width).toBeLessThan(zoom.x);
   });
 
-for (const width of [360, 390, 1440])
+for (const width of [320, 350, 360, 375, 390, 1440])
   test(`${width} pixels wide, the way back, Remove and Done are in sight for a photo from the list, also with Make large`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await addPhotos(page, 12);
@@ -451,6 +453,32 @@ for (const width of [360, 390, 1440])
       // Its word or the bin, never both.
       await expect(remove.locator("span")).toBeVisible({ visible: width === 1440 });
       await expect(remove.locator("svg")).toBeVisible({ visible: width < 600 });
+      if (width < 600) {
+        const swap = toolbar.getByRole("button", { name: "Swap" });
+        const [height, letters] = await swap.evaluate((button) => [button.getBoundingClientRect().height, parseFloat(getComputedStyle(button).fontSize)] as const);
+        expect(height).toBeGreaterThanOrEqual(43.99);
+        expect(letters).toBeGreaterThanOrEqual(13);
+        // Each word stands in the middle of its button.
+        const rooms = await toolbar.locator("button:visible").evaluateAll((all) => all.filter((button) => button.innerText.trim()).map((button) => {
+          const words = document.createRange();
+          words.selectNodeContents(button);
+          const [outer, inner] = [button.getBoundingClientRect(), words.getBoundingClientRect()];
+          return { word: button.innerText.trim(), left: inner.left - outer.left, right: outer.right - inner.right };
+        }));
+        expect(rooms.length).toBeGreaterThan(3);
+        for (const { word, left, right } of rooms) {
+          expect(Math.min(left, right), word).toBeGreaterThanOrEqual(0);
+          expect(Math.abs(left - right), word).toBeLessThan(1);
+        }
+        await swap.click();
+        for (const state of ["swapping", "at rest"]) {
+          expect(await toolbar.evaluate((bar) => bar.scrollWidth - bar.clientWidth), state).toBe(0);
+          if (state === "swapping") await page.keyboard.press("Escape");
+        }
+        await toolbar.getByRole("button", { name: "More", exact: true }).click();
+        await expect(toolbar.getByRole("button", { name: "Crop" })).toBeVisible();
+        await page.keyboard.press("Escape");
+      }
       const heights = await toolbar.locator("button:visible").evaluateAll((all) => all.map((button) => button.getBoundingClientRect().height));
       expect(new Set(heights).size, `${heights}`).toBe(1);
       await toolbar.getByRole("button", { name: "Done" }).click();

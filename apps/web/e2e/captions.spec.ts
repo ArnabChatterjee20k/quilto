@@ -8,6 +8,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 import { openAllFonts } from "./fonts.ts";
 import { kept } from "./kept.ts";
+import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
@@ -232,6 +233,7 @@ for (const [width, height] of [[1200, 800], [390, 780]] as const)
     const field = page.getByLabel("Caption of this photo");
     await pickFirst(page);
     const button = page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true });
+    await openMore(page);
     await button.click();
     await expect(field).toBeFocused();
     await expect(field).toBeInViewport();
@@ -450,6 +452,7 @@ test.describe("above a phone's keyboard", () => {
   test("captions are written one after the other, and the keyboard stays open", async ({ page }) => {
     const [field, next] = [page.locator("#caption-words"), page.locator("#next-caption")];
     await pickFirst(page);
+    await openMore(page);
     await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).tap();
     await openKeyboard(page, 300);
     for (const [i, name] of ["Mia", "Tom", "Ann", "Ben", "Zoe"].entries()) {
@@ -473,6 +476,7 @@ test.describe("above a phone's keyboard", () => {
       await page.setViewportSize({ width, height });
       const [photo, field, next] = [page.locator("#caption-photo"), page.locator("#caption-words"), page.locator("#next-caption")];
       await pickFirst(page);
+      await openMore(page);
       await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).tap();
       await expect(photo).toBeHidden(); // The collage has room enough without a keyboard.
       await openKeyboard(page, 300);
@@ -503,6 +507,7 @@ test.describe("above a phone's keyboard", () => {
       await page.keyboard.press("Enter");
       for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
       await expect(page.locator("#status")).toHaveText(/^Photo 7 of 7: stripes\.png/);
+      await openMore(page);
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await openKeyboard(page, 300);
       // In the small copy few of the stripes are quite black or white.
@@ -522,6 +527,7 @@ test.describe("above a phone's keyboard", () => {
       await page.locator("#crop-toolbar").getByRole("slider").focus();
       for (let i = 0; i < 5; i++) await page.keyboard.press("PageUp");
       await page.keyboard.press("Escape");
+      await openMore(page);
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await expect(photo).toBeVisible();
       await expect.poll(look).toEqual({ isSharp: true, isRedAbove: false, isRedBeside: false });
@@ -534,6 +540,7 @@ test.describe("above a phone's keyboard", () => {
       await expect(page.locator("#status")).toContainText("Added 1 photo");
       await page.locator("#collage").focus();
       await page.keyboard.press("Enter");
+      await openMore(page);
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await page.keyboard.type("Mia");
       await page.getByText("Font, size and place of all captions").tap();
