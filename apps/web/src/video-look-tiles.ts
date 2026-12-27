@@ -173,7 +173,7 @@ export function createVideoLookTiles(drawSamples: (canvas: CanvasSize, placement
       const light: ShadeKind = picture.light?.kind ?? "palm";
       for (const tile of tiles) {
         tile.reason.textContent = reasonsAgainst(tile.look, picture, isPhotomosaic) ?? "";
-        tile.at = movement(tile.look, { canvas, placements: samplePlacements, angles: new Float32Array(COUNT), seconds: SECONDS, light, hasTexts: false, focus: { left: 60, top: 4, right: 92, bottom: 24 } });
+        tile.at = movement(tile.look, { canvas, placements: samplePlacements, angles: new Float32Array(COUNT), seconds: SECONDS, light, hasTexts: false, hasStickers: false, focus: { left: 60, top: 4, right: 92, bottom: 24 } });
       }
       if (tiles.find(({ look }) => look === chosen())!.reason.textContent) {
         showGroup("arrive"); // One that is off can't be chosen.

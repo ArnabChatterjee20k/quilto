@@ -15,7 +15,7 @@ import type { FrameKind } from "../src/frame-kinds.ts";
 import { isLaterShade, shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
 import type { LightAndShadow } from "../src/light-and-shadow.ts";
-import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, GLOW_FORMAT, IN_ROWS_FORMAT, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, LYING_PRINTS_FORMAT, PUT_DOWN_FORMAT, MAGNET_FORMAT, MORE_LIGHT_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, PATTERN_ON_TOP_FORMAT, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, SURFACES_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, GLOW_FORMAT, IN_ROWS_FORMAT, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, LYING_PRINTS_FORMAT, PUT_DOWN_FORMAT, MAGNET_FORMAT, MORE_LIGHT_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, PATTERN_ON_TOP_FORMAT, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, SURFACES_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, KEPT_ROWS_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -29,7 +29,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pages: null, fromLook: ["lightAndShadow", "matching"],
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pageId: "", pages: null, fromLook: ["lightAndShadow", "matching"],
   patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
@@ -487,7 +487,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![25, 28, 31, 33, 34].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![25, 28, 31, 33].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
@@ -547,6 +547,14 @@ describe("readCollage", () => {
     }
     // Where they can't stand in rows, an older one shows the same.
     for (const words of ["7", "50", "MIA"]) expect(formatFor({ ...choices, layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true } })).toBe(NEAT_LETTERS_FORMAT);
+  });
+
+  it("keeps the space that the rows of a shape were found for", () => {
+    const rowsFor = { x: 35, y: 35.5, width: 1010, height: 1280 }, heart = { kind: "shape", form: "heart", isTall: true } as const;
+    expect(formatFor({ ...choices, layout: { ...heart, rowsFor } })).toBe(KEPT_ROWS_FORMAT);
+    expect(formatFor({ ...choices, layout: heart })).toBeLessThan(KEPT_ROWS_FORMAT);
+    expect(readCollage({ ...stored, format: KEPT_ROWS_FORMAT as never, choices: { ...choices, layout: { ...heart, rowsFor } } }, pictures)).toMatchObject({ choices: { layout: { ...heart, rowsFor } } });
+    for (const broken of [{ ...rowsFor, width: 0 }, { ...rowsFor, y: -1 }, { x: 1 }, "wide", null]) expect(read({ ...stored, choices: { ...choices, layout: { ...heart, rowsFor: broken } } }).choices.layout).toEqual(heart);
   });
 
   it("keeps the way letters place their photos, new or former", () => {
@@ -738,7 +746,7 @@ describe("readCollage", () => {
   });
 
   it("replaces only what is broken", () => {
-    const broken: { [Name in keyof CollageChoices]: unknown[] } = {
+    const broken: { [Name in Exclude<keyof CollageChoices, "pageId">]: unknown[] } = { // That one is new after each start.
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
@@ -784,7 +792,7 @@ describe("readCollage", () => {
       for (const value of values) {
         const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, [name]: value } });
         expect(isRepaired, `${name} ${JSON.stringify(value)}`).toBe(true);
-        for (const [other, expected] of Object.entries(choices))
+        for (const [other, expected] of Object.entries({ ...choices, pageId: opened.pageId }))
           if (other !== name) expect(opened[other as keyof CollageChoices], `${other} when ${name} is ${JSON.stringify(value)}`).toEqual(expected);
       }
   });

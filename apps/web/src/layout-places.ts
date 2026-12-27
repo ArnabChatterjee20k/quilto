@@ -1,4 +1,4 @@
-import { isSame, placeLayoutInSteps, placeRoughly } from "@quilto/engine";
+import { isSame, placeLayoutInSteps } from "@quilto/engine";
 import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
 import { insideOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -18,8 +18,6 @@ const PREPARE_FOR_MS = 8;
 export interface LayoutPlaces {
   /** The photos as `photosInPlaces` gives them. */
   place(photos: readonly Photo[], choices: CollageChoices): TilePlacements;
-  /** Nearly the same places, for a slider that moves on before the exact ones of a shape are found. Undefined when `place` gives those quickly. */
-  placeRoughly(photos: readonly Photo[], choices: CollageChoices): TilePlacements | undefined;
   /** Works a little on the same places, and says whether `place` gives them at once now. Otherwise call it again in the next frame, so that the page doesn't stop. */
   prepare(photos: readonly Photo[], choices: CollageChoices): boolean;
   /** Call it with what was kept, before anything of it is placed. */
@@ -58,11 +56,6 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
     return one;
   }
 
-  function isRemembered(photos: readonly Photo[], choices: CollageChoices): boolean {
-    const collage = collageFrom(choices, photos.length);
-    return remembered.some((one) => isSamePhotos(one.photos, photos) && isSame(one.collage, collage));
-  }
-
   function placed(photos: readonly Photo[], choices: CollageChoices): TilePlacements {
     const one = calculated(photos, choices)!;
     return { photoIds: one.tiles.photoIds, placements: one.tiles.placements.slice(), angles: one.tiles.angles.slice() };
@@ -90,7 +83,6 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
         angles: kept.angles ? Float32Array.from(kept.angles) : new Float32Array(photos.length),
       };
     },
-    placeRoughly: (photos, choices) => (openedPlacesOf(photos, choices) || isRemembered(photos, choices) ? undefined : placeRoughly(photos, collageFrom(choices, photos.length))),
     prepare: (photos, choices) => photomosaicIn(choices) !== undefined || openedPlacesOf(photos, choices) !== undefined || calculated(photos, choices, PREPARE_FOR_MS) !== undefined,
     open(choices, places) {
       noteOpened(choices, places?.titleRoom);

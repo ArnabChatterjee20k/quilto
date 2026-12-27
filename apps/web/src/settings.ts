@@ -59,6 +59,8 @@ export interface Settings {
   typeOnFrame(id: FrameWords["id"]): void;
   /** Opens the field for the number or letters that photos form. */
   writeLetters(): void;
+  /** As its button in Layout does. */
+  startPhotomosaic(): void;
 }
 
 /** What the layout made of the choices. */
@@ -119,6 +121,10 @@ export function createSettings(
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
     onLayout();
   });
+  const startPhotomosaic = () => {
+    editing.change(`${layouts.photomosaic.name} layout`, { layout: photomosaicPanel.layoutToStart(), isFreeform: false, arrangement: freeform.kept });
+    onLayout();
+  };
   // Strips are a grid too, so it is marked already and sends no change.
   const leaveStrips = () => {
     const { layout, isFreeform } = editing.choices;
@@ -198,6 +204,7 @@ export function createSettings(
     changesInDrags,
     joinDrags,
     writeLetters: () => shapePanel.write(),
+    startPhotomosaic,
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, isOutdated, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;

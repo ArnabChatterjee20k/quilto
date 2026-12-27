@@ -188,6 +188,8 @@ export interface ShapeLayout {
   readonly isTall?: true;
   /** Letters have rows that end where their strokes do, and gaps no wider than thin strokes bear. Unset in collages from before they had. */
   readonly isNeat?: true;
+  /** The space for which the rows were found. They stay the same rows when the edge around the collage gets wider or narrower, so nobody changes places. Unset, they are found for the space there is. */
+  readonly rowsFor?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 }
 
 /** The distance to the outline for each cell of a word's box, see `mapOf`. As text, so that it is kept, compared and undone like all else. */

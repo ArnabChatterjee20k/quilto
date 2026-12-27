@@ -75,6 +75,16 @@ test("each way of putting prints down keeps them whole and on the canvas, and ha
   }
 });
 
+test("in a heap, a print covers no more than the outer tenth of another one", () => {
+  for (const [width, height] of [...canvases.slice(0, 3), [1500, 1000]] as const) for (const count of [2, 3, 4, 5, 6, 12]) for (let first = 0; first < shapes.length; first++) {
+    const prints = printsOf(photos(count + first).slice(first), width, height, "heap");
+    prints.forEach((print, i) => {
+      const tenth = print.width / 10, inner = { ...print, x: print.x + tenth, y: print.y + tenth, width: print.width - tenth * 2, height: print.height - tenth * 2 };
+      expect(covered([inner, ...prints.slice(i + 1)], 0), `${i} of ${count} from ${first} on ${width} x ${height}`).toBe(0);
+    });
+  }
+});
+
 test("in a notebook, what is stuck in lies on the paper and not on the rings, however many there are", () => {
   for (const [width, height] of [...canvases, [1500, 1000]] as const) for (const count of [1, 2, 3, 5, 6, 12, 40]) for (const angle of [0, 2]) {
     const centimeter = width / 20, all = photos(count), ringsEnd = width / 2 - 5.75 * centimeter;

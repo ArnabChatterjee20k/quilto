@@ -15,11 +15,17 @@ const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-
 const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * 86_400_000;
 const text = (id: string, words = id): CollageText => ({ id, words, x: 0.5, y: 0.5, width: 0.4, size: 0.09, angle: 0, font: "caveat", color: [1, 1, 1, 1], align: "left", backing: { kind: "none" } });
 const places: KeptPlaces = { canvas: { width: 3, height: 2 }, layout: { kind: "scatter" }, gap: 3, margin: 4, shapes: [1, 1], placements: [0, 0, 1, 1, 1, 1, 1, 1] };
+/** With the ids that pages have after a start. */
+const numbered = (choices: CollageChoices): CollageChoices => {
+  const { before, after } = choices.pages ?? { before: [], after: [] };
+  const withId = <Each>(page: Each, i: number) => ({ ...page, pageId: `${i}` });
+  return choices.pages ? { ...withId(choices, before.length), pages: { before: before.map(withId), after: after.map((page, i) => withId(page, before.length + 1 + i)) } } : { ...choices, pageId: "" };
+};
 /** Three pages with two photos each, the middle one open, and something of its own on each. */
 const three = (): CollageChoices => {
   const start = { ...startingChoices, photoIds: idsOf(6), captions: { "photo-0": { words: "Mia" }, "photo-5": { words: "Tom" } }, ownAdjustments: { "photo-4": { ...noAdjustments, warmth: 9 } }, lockedPhotoIds: ["photo-1"] };
   const first = { ...spreadByDate(start, 3, dayOf), texts: [text("t1", "Summer")], layout: { kind: "scatter" }, usuals: { spaces: "circles", style: "gallery" } } as CollageChoices;
-  return { ...withPageOpen(first, 1, places), margin: 7, spacesFrom: null, layout: { kind: "mosaic", seed: 4 } };
+  return numbered({ ...withPageOpen(first, 1, places), margin: 7, spacesFrom: null, layout: { kind: "mosaic", seed: 4 } });
 };
 const keptAs = (choices: CollageChoices): KeptCollage => ({ format: KEPT_FORMAT, changedAt: 5, choices, photoNames: photoIdsOfAllPages(choices).map((id) => `${id}.jpg`) });
 const brokenAs = (choices: unknown) => ({ ...keptAs(three()), choices });
@@ -40,7 +46,7 @@ describe("a kept collage with several pages", () => {
   });
 
   it("comes back as it was, stored in any way and from a file", async () => {
-    for (const choices of [three(), withPageOpen(three(), 0), withPageOpen(three(), 2), withPageAdded(three())]) {
+    for (const choices of [three(), withPageOpen(three(), 0), withPageOpen(three(), 2), numbered(withPageAdded(three()))]) {
       for (const isWebKit of [false, true]) {
         const packed = packCollage(keptAs(choices), isWebKit);
         expect(packed.format).toBe(PAGES_FORMAT);
@@ -201,7 +207,7 @@ describe("a kept collage with several pages", () => {
         expect([...photoIdsOfAllPages(editing.choices)].sort()).toEqual([...ids].sort());
         expect(reachablePhotoIds(editing.history).size).toBe(ids.length);
       }
-      expect(read(await unpackCollage(packCollage(keptAs(editing.choices), random(2) === 0)), ids)).toMatchObject({ isRepaired: false, choices: editing.choices });
+      expect(read(await unpackCollage(packCollage(keptAs(editing.choices), random(2) === 0)), ids)).toMatchObject({ isRepaired: false, choices: numbered(editing.choices) });
     }
   });
 });
