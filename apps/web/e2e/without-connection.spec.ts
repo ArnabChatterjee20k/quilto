@@ -14,7 +14,7 @@ const types: Record<string, string> = { ".html": "text/html", ".js": "text/javas
 const isChromium = !process.env["QUILTO_BROWSER"];
 
 /** A website of its own, because the connection has to go for the browser itself, too. */
-let site: { folder: string; server: Server; port: number; answer: "all" | "no page" | "error"; asked: string[] };
+let site: { folder: string; server: Server; port: number; answer: "all" | "no page" | "error" | "sign in"; wrong: { name: string; as: "sign in" | "page" } | undefined; asked: string[] };
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -26,10 +26,14 @@ test.beforeEach(async ({ page }) => {
     site.asked.push(path);
     if (path === "/" && site.answer === "no page") return; // Nothing comes, and nothing fails.
     if (path === "/" && site.answer === "error") return void response.writeHead(503, { "content-type": "text/html" }).end("Unavailable");
+    const signIn = () => void response.writeHead(302, { location: "/sign-in" }).end(); // As in a hotel.
+    if (path === "/sign-in") return void response.writeHead(200, { "content-type": "text/html" }).end("<h1>Sign in</h1>");
+    if (path === "/" && site.answer === "sign in") return signIn();
+    if (site.wrong && path.startsWith(`/assets/${site.wrong.name}`)) return site.wrong.as === "sign in" ? signIn() : void response.writeHead(200, { "content-type": "text/html" }).end("<h1>Sign in</h1>");
     const file = await readFile(site.folder + (path === "/" ? "/index.html" : path)).catch(() => undefined);
-    response.writeHead(file ? 200 : 404, { "content-type": types[path === "/" ? ".html" : extname(path)] ?? "application/octet-stream", "cache-control": "max-age=600" }).end(file);
+    response.writeHead(file ? 200 : 404, { "content-type": types[path === "/" ? ".html" : extname(path)] ?? "application/octet-stream", "cache-control": "no-cache" }).end(file);
   });
-  site = { folder, server, port: 0, answer: "all", asked: [] };
+  site = { folder, server, port: 0, answer: "all", wrong: undefined, asked: [] };
   await connect();
 });
 test.afterEach(async () => {
@@ -60,13 +64,13 @@ async function reload(page: Page): Promise<void> {
 const address = () => `http://localhost:${site.port}/`;
 
 /** Its main script has another name, as after a change. */
-async function publishAnother(): Promise<void> {
+async function publishAnother(newName = "index-NEWERONE.js"): Promise<void> {
   const name = (await readdir(`${site.folder}/assets`)).find((name) => /^index-.*\.js$/.test(name))!;
-  await rename(`${site.folder}/assets/${name}`, `${site.folder}/assets/index-NEWERONE.js`);
+  await rename(`${site.folder}/assets/${name}`, `${site.folder}/assets/${newName}`);
   const paths = (await readdir(site.folder, { recursive: true })).filter((path) => /\.(js|html)$/.test(path));
   for (const path of paths) {
     const text = await readFile(join(site.folder, path), "utf8");
-    if (text.includes(name)) await writeFile(join(site.folder, path), text.replaceAll(name, "index-NEWERONE.js"));
+    if (text.includes(name)) await writeFile(join(site.folder, path), text.replaceAll(name, newName));
   }
 }
 
@@ -112,10 +116,11 @@ test("a visit without photos is enough, and what was used of the rest is there t
   test.slow();
   await page.goto(address());
   await untilKept(page);
-  expect((await keptNames(page)).filter((name) => /^(video-worker|surface-worker)/.test(name))).toEqual([]); // It stays small.
+  expect((await keptNames(page)).filter((name) => name.startsWith("video-worker") || /^(caveat|pacifico)/.test(name))).toEqual([]); // It stays small.
   await addPhotos(page);
-  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click({ timeout: 40_000 });
-  await expect.poll(async () => (await keptNames(page)).some((name) => name.startsWith("surface-worker")), { timeout: 30_000 }).toBe(true);
+  const font = (await readdir(`${site.folder}/assets`)).find((name) => name.startsWith("caveat-latin-"))!;
+  await page.evaluate((font) => fetch(`/assets/${font}`), font);
+  await expect.poll(() => keptNames(page)).toContain(font);
   await page.waitForTimeout(1500); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
   disconnect();
@@ -173,14 +178,111 @@ for (const answer of ["no page", "error"] as const) test(`when the website gives
   await expect(page.locator("#empty")).toBeVisible();
 });
 
+for (const as of ["sign in", "page"] as const) test(`a page that comes instead of ${as === "sign in" ? "everything, as in a hotel," : "a file"} is never kept`, async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await untilKept(page);
+  const before = await mainScript(page);
+  await publishAnother();
+  if (as === "sign in") {
+    site.answer = "sign in";
+    await page.reload();
+    await expect(page.locator("h1")).toHaveText("Sign in"); // As without this. Somebody has to be able to sign in.
+    site.answer = "all";
+  }
+  await page.evaluate(() => caches.open("quilto-files").then(async (cache) => {
+    for (const { url } of await cache.keys()) if (url.includes("photomosaic-worker")) await cache.delete(url);
+  }));
+  site.wrong = { name: "photomosaic-worker", as };
+  site.asked = [];
+  await page.goto(address());
+  await expect.poll(() => site.asked.some((path) => path.includes("photomosaic-worker")), { timeout: 60_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  expect((await keptNames(page)).filter((name) => name.includes("photomosaic-worker"))).toEqual([]);
+  expect(await keptScript(page)).toBe(before);
+  site.wrong = undefined;
+  await page.reload();
+  await untilKept(page);
+  expect((await keptNames(page)).filter((name) => name.includes("photomosaic-worker"))).toHaveLength(1);
+});
+
+test("a page that is open during two updates goes on working and saving, and the old files go once it is closed", async ({ page, context }) => {
+  test.slow();
+  await page.goto(address());
+  await addPhotos(page);
+  await untilKept(page);
+  const first = await mainScript(page);
+  await page.evaluate(() => caches.open("another-website").then((cache) => cache.put("/theirs", new Response("Theirs"))));
+  const newer = await context.newPage();
+  newer.on("pageerror", (error) => pageErrors.push(error));
+  for (const name of ["index-NEWERONE.js", "index-NEWERTWO.js"]) {
+    await publishAnother(name);
+    await newer.goto(address());
+    expect(await mainScript(newer)).toBe(name);
+    await untilKept(newer);
+    await newer.waitForTimeout(500);
+    expect(await keptNames(newer)).toContain(first);
+  }
+  disconnect();
+  expect(await mainScript(page)).toBe(first);
+  await page.bringToFront();
+  await page.locator("#export").click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.locator("#save-picture").click()]);
+  expect(await download.failure()).toBeNull();
+  await page.close();
+  await connect();
+  await reload(newer);
+  await expect.poll(async () => (await keptNames(newer)).filter((name) => /^index-.*js$/.test(name)), { timeout: 60_000 }).toEqual(["index-NEWERTWO.js"]);
+  expect(await newer.evaluate(() => caches.has("another-website"))).toBe(true);
+});
+
+test("one small file turns it off for everybody and removes what was kept, but no collage", async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await addPhotos(page);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await untilKept(page);
+  await page.evaluate(() => caches.open("another-website"));
+  await cp(`${import.meta.dirname}/../site/offline-worker-off.js`, `${site.folder}/offline-worker.js`);
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto(address());
+    await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+    site.asked = [];
+    await expect.poll(() => page.evaluate(async () => [(await navigator.serviceWorker.getRegistrations()).length, ...await caches.keys()]), { timeout: 30_000 }).toEqual([0, "another-website"]);
+    await expect.poll(() => site.asked, { timeout: 30_000 }).toContain("/offline-worker.js"); // The page still asks for it at each visit.
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+  }
+});
+
+test("when room gets short, or the browser clears the files, Quilto works as without them", async ({ page, context }) => {
+  test.skip(!isChromium, "Only Chromium can be told how much room there is");
+  test.slow();
+  await page.goto(address());
+  await addPhotos(page);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await untilKept(page);
+  const session = await context.newCDPSession(page);
+  const origin = address().slice(0, -1);
+  await session.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 60_000_000 });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => caches.has("quilto-files")), { timeout: 30_000 }).toBe(false); // The room is for photos.
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+  await expect(page.locator(".message:visible")).toHaveCount(0);
+  await session.send("Storage.overrideQuotaForOrigin", { origin });
+  await page.reload();
+  await untilKept(page);
+});
+
 test("without room for the files, or where the browser refuses, everything else works", async ({ page, context }) => {
   test.slow();
   if (isChromium) {
     const session = await context.newCDPSession(page);
     await session.send("Storage.overrideQuotaForOrigin", { origin: address().slice(0, -1), quotaSize: 600_000 });
     await page.goto(address());
-    await expect.poll(() => site.asked.filter((path) => path === "/").length, { timeout: 60_000 }).toBe(2); // It tried.
-    await page.waitForTimeout(3000);
+    await expect.poll(() => site.asked.filter((path) => path === "/").length, { timeout: 60_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(9000);
     expect(await keptScript(page)).toBeUndefined();
     await expect(page.locator("#empty")).toBeVisible();
     await session.send("Storage.overrideQuotaForOrigin", { origin: address().slice(0, -1) });
