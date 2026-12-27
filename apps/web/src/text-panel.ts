@@ -443,7 +443,7 @@ function textsInWords({ texts, captions }: Pick<CollageChoices, "texts" | "capti
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */
-export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words", "Edit letters"].includes(label);
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words", "Edit letters", "Words on the collage frame"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
