@@ -553,9 +553,9 @@ test("a text whose font comes after typing gets the lines it would have had", as
     await route.continue();
   });
   await slow.goto("/");
-  await slow.locator("#choose-photos").setInputFiles(await generatePhotos(slow, [{ name: "a.jpg", width: 640, height: 480, color: "#305080" }]));
+  await slow.locator("#choose-photos").setInputFiles(await generatePhotos(slow, [{ name: "a.jpg", width: 600, height: 400, color: "#305080" }])); // In the size of the first page.
   await expect(slow.locator("#collage")).toBeVisible();
-  await slow.waitForFunction(() => performance.getEntriesByName("import-finished").length > 0); // It has its size.
+  await slow.waitForFunction(() => performance.getEntriesByName("import-finished").length > 0);
   await add(slow);
   await slow.getByRole("radio", { name: "Red", exact: true }).click();
   expect((await frames(slow))[0]!.width).not.toBeCloseTo(expected[0]!.width, 0);

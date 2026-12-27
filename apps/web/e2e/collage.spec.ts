@@ -6232,7 +6232,7 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
   await startWithTallPhotos(page, 1, 1200);
   await inPhotoSize(page);
   await page.locator("#collage").focus();
-  const undo = page.getByRole("button", { name: "Undo" });
+  const undo = page.getByRole("button", { name: "Undo" }), stepBefore = (await undo.getAttribute("title"))!;
   const zoom = page.getByRole("slider", { name: "Photo zoom" });
   const { frame, whole } = await startCropping(page);
   await expectColors(page, [[middleOf(frame), TOP]]);
@@ -6279,7 +6279,7 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
     expect((await boxOf(page, "#crop-whole")).width).toBeCloseTo(width, 0);
   }
   expect(await boxOf(page, "#crop-whole")).toEqual(whole);
-  await expect(undo).toHaveAttribute("title", "Undo: Grid layout");
+  await expect(undo).toHaveAttribute("title", stepBefore);
   await expect(page.locator("#reset-crop")).toBeDisabled();
 
   await page.keyboard.press("Control+Shift+z");
