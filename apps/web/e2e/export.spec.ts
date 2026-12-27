@@ -1996,21 +1996,25 @@ test.describe("on a phone that can share files", () => {
   test("a picture that was saved isn't made again to share it, until the collage changes", async ({ page }) => {
     const saved = await exportPicture(page, "PNG", "Quick share");
     await page.locator("#dismiss-saving-result").tap();
-    let workers = 0;
-    page.on("worker", (worker) => worker.url().startsWith("blob:") && workers++);
+    // Others are started meanwhile, for the previews.
+    await page.evaluate(() => {
+      const started: string[] = [];
+      Object.assign(window, { started, Worker: class extends Worker { constructor(url: string | URL, options?: WorkerOptions) { super(url, options); started.push(options?.name ?? ""); } } });
+    });
+    const made = () => page.evaluate(() => (window as unknown as { started: string[] }).started.filter((name) => name === "picture-worker").length);
     await page.getByRole("button", { name: "Export" }).tap();
     await page.locator("#share-picture").tap();
     await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
     await expect(page.locator(result)).toBeHidden();
     const again = await exportPicture(page, "PNG", "Quick share");
     expect(again.equals(saved)).toBe(true);
-    expect(workers).toBe(0);
+    expect(await made()).toBe(0);
     expect(await storedPictures(page)).toBe(1);
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(1);
+    expect(await made()).toBe(1);
     await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(2);
+    expect(await made()).toBe(2);
   });
 
   test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
