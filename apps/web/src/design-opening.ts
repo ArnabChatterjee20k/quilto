@@ -9,8 +9,8 @@ import { setText } from "./set-text.ts";
 const lists = new Intl.ListFormat("en");
 const DAMAGED = "This link is cut off or changed, so its design can’t be opened. Ask for it again.";
 
-/** Draws the photos of the collage, or examples when there are none, with these choices. `side` is the longer one, in CSS pixels. */
-type DrawDesign = (choicesWith: (choices: CollageChoices) => CollageChoices, side: number) => Promise<Blob | undefined>;
+/** Draws the photos of the collage once all of them are there, or examples when there are none, with these choices. `side` is the longer one, in CSS pixels. */
+type DrawDesign = (choicesWith: (choices: CollageChoices) => CollageChoices, side: number, isWanted: () => boolean) => Promise<Blob | undefined>;
 /** As wide as they are at most: see the style sheet. */
 const [WAITING_SIDE, OFFERED_SIDE] = [560, 408];
 
@@ -46,7 +46,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     const { width, height } = canvasOf(design.size);
     image.style.aspectRatio = `${width} / ${height}`; // Its place is there before it.
     const hasPhotos = editing.choices.photoIds.length > 0;
-    const file = await draw((choices) => (hasPhotos ? placedWell : (same: CollageChoices) => same)(withDesign(design)(choices)), side).catch(() => undefined);
+    const file = await draw((choices) => (hasPhotos ? placedWell : (same: CollageChoices) => same)(withDesign(design)(choices)), side, isWanted).catch(() => undefined);
     if (!isWanted()) return;
     image.hidden = file === undefined;
     if (file) image.src = URL.createObjectURL(file);
@@ -54,6 +54,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
 
   function wait(design: Design | undefined): void {
     waiting = design;
+    element("damaged-design").hidden = true;
     [usual.hidden, shared.hidden] = [design !== undefined, design === undefined];
     const image = element<HTMLImageElement>("waiting-design");
     if (design) void showPicture(image, design, WAITING_SIDE, () => waiting === design);
@@ -72,7 +73,10 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     const isEmpty = photoIdsOfAllPages(editing.choices).length === 0; // Not only an empty page.
     if (link.kind === "damaged") {
       forgetAddress();
-      if (isEmpty) element("before-start").textContent = DAMAGED;
+      if (isEmpty) {
+        element("damaged-design").textContent = DAMAGED;
+        element("damaged-design").hidden = false;
+      }
       else show("This link can’t be opened", DAMAGED, false);
       return announce(DAMAGED);
     }
@@ -96,8 +100,9 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     const image = element<HTMLImageElement>("offered-design");
     image.hidden = true;
     image.alt = editing.choices.photoIds.length > 0 ? "Your photos in this design" : "The design, with drawn photos";
-    if (isOffer) void showPicture(image, offered!, OFFERED_SIDE, () => dialog.open === true);
     dialog.open = true;
+    const design = offered;
+    if (isOffer) void showPicture(image, design!, OFFERED_SIDE, () => dialog.open === true && offered === design);
   }
   element("leave-design").addEventListener("click", () => (dialog.open = false));
   element("use-design").addEventListener("click", () => {

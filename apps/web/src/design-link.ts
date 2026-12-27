@@ -1,5 +1,5 @@
 import { isSame, stickerLimits, textLimits } from "@quilto/engine";
-import type { ShapeLayout } from "@quilto/engine";
+import type { CollageSticker, CollageText, ShapeLayout } from "@quilto/engine";
 import { isTooDeep } from "./collage-file.ts";
 import { startingChoices, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -39,10 +39,10 @@ export const isDesignLink = (hash: string) => hash.startsWith(START);
 export async function designLink(choices: CollageChoices, withWords: boolean): Promise<string> {
   const { layout, size, frameWords } = choices;
   const { background, ...look } = lookIn(choices);
-  const stickers = choices.stickers.map(({ words, ...sticker }) => (words && withWords ? { ...sticker, words } : sticker));
+  const stickers = choices.stickers.map(({ words, ...sticker }, i) => ({ ...sticker, id: `${i}`, ...(words && withWords && { words }) }));
   const written = writtenDown({
     ...look, ...(background.kind !== "image" && { background }), size, stickers,
-    texts: withWords ? choices.texts : look.texts,
+    texts: withWords ? choices.texts.map((text, i) => ({ ...text, id: `${i}` })) : look.texts,
   } as unknown as CollageChoices);
   const words = withWords && layout.kind === "shape" ? layout.words : undefined;
   const text = JSON.stringify({
@@ -86,14 +86,21 @@ function readDesign(value: unknown): Design | undefined {
   };
 }
 
-/** What changes when a collage gets this design. Its own texts and stickers stay under the new ones. The small things of a preset only lie on what they came with. */
+const FROM_DESIGN = "design";
+/** The id tells which words it came with. With others, it is the person's own by now. */
+const markFor = (words: string) => `${FROM_DESIGN}-${Array.from(words).reduce((sum, letter) => (Math.imul(sum, 31) + letter.codePointAt(0)!) >>> 0, 7).toString(36)}-`;
+const wordsOf = ({ words = "" }: { readonly words?: string | { readonly text: string } }) => (typeof words === "string" ? words : words.text);
+const asFromDesign = <Thing extends CollageText | CollageSticker>(thing: Thing): Thing => ({ ...thing, id: markFor(wordsOf(thing)) + crypto.randomUUID() });
+const isFromDesign = (thing: CollageText | CollageSticker) => thing.id.startsWith(markFor(wordsOf(thing)));
+
+/** What changes when a collage gets this design. What came with another one goes, and so nothing is there twice when it is the same. Its own texts and stickers stay under the new ones. The small things of a preset only lie on what they came with. */
 export function changesFromDesign({ look, size, texts, stickers, frameWords }: Design, current: CollageChoices, photoCount: number): Partial<CollageChoices> {
-  const next = { ...current, size };
+  const own = current.texts.filter((text) => !isFromDesign(text)), next = { ...current, size, texts: own };
   const changes = changesFrom(look, next, photoCount), { keepLayout, keepBackground } = current;
   return {
     ...changes, size, presetId: null,
-    texts: [...(changes.texts ?? current.texts), ...texts.map((text) => ({ ...text, id: crypto.randomUUID() }))].slice(0, textLimits.texts),
-    stickers: [...(keepLayout && keepBackground ? current.stickers : withoutThings(current.stickers)), ...(keepLayout || keepBackground ? withoutThings(stickers) : stickers).map((sticker) => ({ ...sticker, id: crypto.randomUUID() }))].slice(0, stickerLimits.stickers),
+    texts: [...(changes.texts ?? own), ...texts.map(asFromDesign)].slice(0, textLimits.texts),
+    stickers: [...(keepLayout && keepBackground ? current.stickers : withoutThings(current.stickers)).filter((sticker) => !isFromDesign(sticker)), ...(keepLayout || keepBackground ? withoutThings(stickers) : stickers).map(asFromDesign)].slice(0, stickerLimits.stickers),
     frameWords: { ...current.frameWords, ...frameWords },
   };
 }

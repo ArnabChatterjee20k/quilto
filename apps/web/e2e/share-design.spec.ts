@@ -208,7 +208,8 @@ test("a link that is cut off, changed or far too long says so, and nothing else 
     await expect(layout(page, "Circles")).toBeChecked();
   }
   const friend = await friendWith(page, link.slice(0, -12));
-  await expect(friend.locator("#before-start")).toHaveText(DAMAGED);
+  await expect(friend.locator("#damaged-design")).toHaveText(DAMAGED);
+  await expect(friend.locator("#sample-photos")).toBeHidden(); // It stands in its place.
   await expect(friend.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   await friend.context().close();
 });

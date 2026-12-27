@@ -102,6 +102,19 @@ describe("a link to a design", () => {
     expect(drawingsIn({ keepLayout: true, keepBackground: true })).toEqual(["heart", "paper-clip", "star"]);
   });
 
+  test("opened again changes nothing, and another design takes the place of the first, but not of what the person has or wrote", async () => {
+    const design = await open(await designLink(full, true)), current = collage({ texts: [text("own", { words: "Hello" })], stickers: [sticker("mine")] });
+    const withDesign = (from: CollageChoices, which: Design) => ({ ...from, ...changesFromDesign(which, from, 3) });
+    const once = withDesign(current, design), twice = withDesign(once, design);
+    const without = ({ texts, stickers, ...rest }: CollageChoices) => ({ ...rest, texts: texts.map(({ id: _, ...one }) => one), stickers: stickers.map(({ id: _, ...one }) => one) });
+    expect(without(twice)).toEqual(without(once));
+    expect([once.texts.length, once.stickers.length]).toEqual([3, 3]);
+    const other = await open(await designLink(collage({ texts: [text("x", { words: "Ben is 5" })] }), true));
+    const edited = { ...once, texts: once.texts.map((one, i) => (i === 1 ? { ...one, words: "Grandpa’s garden" } : one)) };
+    expect(withDesign(edited, other).texts.map(({ words }) => words)).toEqual(["Hello", "Grandpa’s garden", "Ben is 5"]);
+    expect(withDesign(edited, other).stickers.map(({ id }) => id)).toEqual(["mine"]);
+  });
+
   test("leaves out the person's own picture behind the photos", async () => {
     const link = await designLink(collage({ background: { kind: "image", imageId: "image-7", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } }), true);
     expect(await textIn(link)).not.toContain("image");
