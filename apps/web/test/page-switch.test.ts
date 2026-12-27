@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { CollageSticker, CollageText } from "@quilto/engine";
-import { photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
+import { photoIdsOfAllPages, photoReplaced, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollageFile } from "../src/collage-file.ts";
 import { looksTheSame } from "../src/editing.ts";
-import { formatFor, readCollage, writtenDown } from "../src/kept-collage.ts";
+import { formatFor, KEPT_FORMAT, readCollage, writtenDown } from "../src/kept-collage.ts";
 import { arePagesArranged, canHaveMorePages, spreadByDate, withOnePage, withPageAdded, withPageLess, withPageMore, withPageMoved, withPhotoOnPage, withSeveralPages, withoutPage } from "../src/page-changes.ts";
 import { choicesOfPage, openPageIndex, pageCount, pagesOf, withPageOpen } from "../src/pages.ts";
 
@@ -61,6 +62,16 @@ describe("the switch between one page and several", () => {
     expect(photosOn(withSeveralPages(grown, 2, () => undefined))).toEqual([["photo-0"], ["photo-2", "photo-3"], ["photo-02", "photo-005"]]);
     const pages = back(grown);
     expect(new Set(withOnePage(withoutPhotos(pages, new Set(["photo-0"]))).photoIds)).toEqual(new Set(["photo-2", "photo-3", "photo-02", "photo-005"]));
+  });
+
+  it("finds a replaced photo in the place of the old one, on both sides", () => {
+    const pages = onPage(several(), 1, { lockedPhotoIds: ["photo-2"], largePhotoIds: ["photo-2"] });
+    const one = photoReplaced(withOnePage(pages), "photo-2", "photo-90", 1.5);
+    const again = back(one);
+    expect(photosOn(again)).toEqual([["photo-0", "photo-1"], ["photo-90", "photo-3"], ["photo-4", "photo-5"]]);
+    expect(pagesOf(again)[1]).toMatchObject({ lockedPhotoIds: ["photo-90"], largePhotoIds: ["photo-90"], replacedShapes: { "photo-90": 1.5 } });
+    const other = photoReplaced(again, "photo-0", "photo-91", 1);
+    expect(withOnePage(other).photoIds).toEqual(one.photoIds.map((id) => (id === "photo-0" ? "photo-91" : id)));
   });
 
   it("shares background and other looks, and keeps margins and layouts apart", () => {
@@ -176,6 +187,17 @@ describe("what waits", () => {
       const read = opened({ ...value, choices: { ...value.choices, aside } });
       expect([read.isRepaired, read.choices.aside, read.choices.photoIds], JSON.stringify(aside)?.slice(0, 60)).toEqual([false, null, idsOf(6)]);
     }
+  });
+
+  it("stays on the device: a collage file with one page has nothing of the pages that wait", async () => {
+    const pages = onPage(several(), 1, { texts: [text("Secret of page two")], layout: { kind: "shape", form: "letters", words: "HIDDEN" } });
+    const files = async (choices: CollageChoices) => packCollageFile({ format: KEPT_FORMAT, changedAt: 5, choices, photoNames: idsOf(6) }, idsOf(6).map((id) => ({ id }))).text();
+    const one = withOnePage(pages);
+    expect(JSON.stringify(kept(one))).toMatch(/Secret of page two.*HIDDEN|HIDDEN.*Secret of page two/);
+    const file = await files(one);
+    expect(file).toContain("photo-5");
+    for (const hidden of ["Secret", "HIDDEN", "usualSpaces"]) expect(file).not.toContain(hidden);
+    expect(await files(pages)).toContain("Secret of page two"); // There it is in sight.
   });
 
   it("follows another background, needs no picture of its own, and is gone with the last photo", () => {

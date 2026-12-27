@@ -666,6 +666,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
     arrangement: arrangement && withPhoto(arrangement, goneId, newId),
     goesOver: choices.goesOver?.photoId === goneId ? { ...choices.goesOver, photoId: newId } : choices.goesOver,
+    aside: choices.aside && choices.aside.map((page) => (page.photoIds.includes(goneId) ? ownOf(photoReplaced(inLookOf(choices, page), goneId, newId, shape)) : page)),
   };
 }
 

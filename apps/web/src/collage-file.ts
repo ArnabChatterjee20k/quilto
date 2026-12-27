@@ -60,7 +60,9 @@ export function packCollageFile(collage: KeptCollage, pictures: readonly { reado
   const listed = pictures.map(({ id, picture, original }): PictureInFile => ({
     id, pictureBytes: picture?.size ?? 0, originalBytes: original?.size ?? 0, type: original?.type ?? "", lastModified: original instanceof File ? original.lastModified : 0,
   }));
-  const text = new TextEncoder().encode(JSON.stringify({ collage: { ...collage, choices: writtenDown(collage.choices), format: formatFor(collage.choices) }, pictures: listed }));
+  // Pages that wait behind a single one can't be seen, so nobody would know that others get to read them.
+  const choices = collage.choices.pages ? collage.choices : { ...collage.choices, aside: null };
+  const text = new TextEncoder().encode(JSON.stringify({ collage: { ...collage, choices: writtenDown(choices), format: formatFor(choices) }, pictures: listed }));
   const length = new DataView(new ArrayBuffer(4));
   length.setUint32(0, text.length, true);
   return new Blob([MARK, length.buffer, text, ...pictures.flatMap(({ picture, original }) => [picture ?? "", original ?? ""])]);
