@@ -22,7 +22,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, placesPhotosAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -72,7 +72,6 @@ import { photoCountText } from "./photo-list.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createOtherCanvas } from "./other-canvas.ts";
-import { createPhotoRounds } from "./photo-rounds.ts";
 import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
@@ -401,18 +400,28 @@ const editing = createEditing(startingChoices, (before) => {
   hasOnlyTurned &&= isTurningPage;
   noteChange();
   arrowDates.sort();
+  if (isWaitingForFaces(editing.choices)) facesAreDue = true; // Also after Undo.
 }, (after, before) => {
   const written = withOwnLetters(fitting.fittedToSpace(after, before));
-  const next = shapeLaying.begin(written, laidAnew(written, before), isDragging(), before);
+  // Whoever was laid without their faces is still placed once those are found, whatever else changes meanwhile.
+  const isStillWaiting = isWaitingForFaces(before) && shapeIn(written) !== undefined && isWaitingForFaces({ ...written, layout: before.layout });
+  const isPlaced = isStillWaiting && areFacesKnown(written.photoIds);
+  const laid = shapeLaying.begin(written, laidAnew(written, before, isPlaced), isDragging(), before);
+  const cropsThen = laidWithoutFaces.get(before.layout);
+  const endsWaiting = !shapeLaying.isUnderway && cropsThen !== undefined && !isLeftToQuilto(laid, cropsThen);
+  // Undo brings back the layout from before, for other photos or not arranged by the person.
+  const next = laid.layout === before.layout && (endsWaiting || (isStillWaiting && laid.photoIds !== before.photoIds)) ? { ...laid, layout: { ...laid.layout } } : laid;
+  if (isPlaced && next.layout === before.layout) laidWithoutFaces.delete(next.layout);
+  if (shapeIn(next) && !areFacesKnown(next.photoIds) && (isStillWaiting || placesPhotosAnew(written, before))) laidWithoutFaces.set(next.layout, isStillWaiting ? laidWithoutFaces.get(before.layout)! : next.crops);
   // Writing the same letters again gives another layout, in which nobody has moved.
-  if (next !== written || (shapeLaying.isUnderway && next.layout !== before.layout) || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
+  if (isStillWaiting || next !== written || (shapeLaying.isUnderway && next.layout !== before.layout) || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
     laidInShape = next;
-    layAgain = areFacesKnown(next.photoIds) ? undefined : () => laidAnew(written, before);
+    layAgain = areFacesKnown(next.photoIds) ? undefined : { steps: () => laidAnew(written, before, isStillWaiting), placesEverybody: isStillWaiting || placesPhotosAnew(written, before) };
   }
   return next;
 }, (choices) => placesToKeep(choices), (changed) => shapeLaying.settle(editing.history, changed?.layout, isTyping));
-function* laidAnew(after: CollageChoices, before: CollageChoices): Generator<void, CollageChoices> {
-  return yield* arrowDates.sorted(yield* shapeOrderInSteps(after, before, photosWithFaces));
+function* laidAnew(after: CollageChoices, before: CollageChoices, placesEverybody = false): Generator<void, CollageChoices> {
+  return yield* arrowDates.sorted(yield* shapeOrderInSteps(after, before, photosWithFaces, placesEverybody));
 }
 const shapeLaying = createShapeLaying(correctLaid);
 function correctLaid(from: Layout, to: Layout): void {
@@ -420,7 +429,9 @@ function correctLaid(from: Layout, to: Layout): void {
   if (isLast) laidInShape = { ...laidInShape!, layout: to };
   if (placedEarly?.layout === from) placedEarly = { ...placedEarly, layout: to };
   editing.finishLayout(from, to);
-  if (isLast && layAgain) useFacesSoon(); // They can have been found meanwhile.
+  const crops = laidWithoutFaces.get(from);
+  if (crops && isLeftToQuilto(editing.choices, crops)) laidWithoutFaces.set(to, crops);
+  if (crops || (isLast && layAgain)) useFacesSoon(); // They can have been found meanwhile.
   requestFrame();
 }
 /** Lays the photos of now by these steps, which is no step of its own for Undo. */
@@ -457,7 +468,9 @@ function allPhotoIds(): readonly string[] {
 /** The last choices whose photos were laid in a shape by themselves. */
 let laidInShape: CollageChoices | undefined;
 /** Lays them as if their faces had been known then. Unset when they were. */
-let layAgain: (() => Iterator<void, CollageChoices>) | undefined;
+let layAgain: { readonly steps: () => Iterator<void, CollageChoices>; readonly placesEverybody: boolean } | undefined;
+/** Layouts whose photos were laid without their faces, with the crops that there were then. Until the person arranges photos, they are due to be laid once more. */
+const laidWithoutFaces = new WeakMap<Layout, CollageChoices["crops"]>();
 /** Faces are still to be looked for in one of them, or their people to be compared. */
 const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
 const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => {
@@ -475,6 +488,14 @@ function noteFacesToSort(): void {
 /** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
+const isArrangedByHand = ({ lockedPhotoIds, placesTaken }: CollageChoices) => lockedPhotoIds.length > 0 || Object.keys(placesTaken).length > 0;
+/** The person has arranged none of the photos since they were laid with these crops. */
+const isLeftToQuilto = (choices: CollageChoices, crops: CollageChoices["crops"]) => !isArrangedByHand(choices) && Object.entries(choices.crops).every(([id, crop]) => isSame(crop, crops[id]));
+/** Nobody in it was placed for their faces yet, nor by the person. */
+function isWaitingForFaces(choices: CollageChoices): boolean {
+  const crops = laidWithoutFaces.get(choices.layout);
+  return crops !== undefined && shapeIn(choices) !== undefined && !isByDate(choices) && isLeftToQuilto(choices, crops);
+}
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
   const crop = cropOf(photo.id, choices.crops);
   return crop ? { ...photo, crop } : photo;
@@ -483,9 +504,12 @@ const arrowDates = createArrowDates(editing, library, photosWithFaces, layNow);
 /** All faces are known now, and weren't when the photos were laid in the shape: they move once. After the person has locked or moved a photo, all stay, and so they do in a kept collage. */
 function showFoundPeopleInShape(): void {
   const { choices } = editing;
-  if (!layAgain || shapeLaying.isUnderway || isByDate(choices) || !isAsLaidInShape(choices) || choices.lockedPhotoIds.length > 0 || Object.keys(choices.placesTaken).length > 0 || !areFacesKnown(choices.photoIds)) return;
-  const steps = layAgain();
-  layAgain = undefined;
+  if (shapeLaying.isUnderway || isByDate(choices) || isArrangedByHand(choices) || !areFacesKnown(choices.photoIds)) return;
+  const [isWaiting, isLast] = [isWaitingForFaces(choices), layAgain !== undefined && isAsLaidInShape(choices)];
+  if (!isWaiting && !isLast) return;
+  const steps = isLast && (!isWaiting || layAgain!.placesEverybody) ? layAgain!.steps() : laidAnew(choices, choices, true);
+  if (isLast) layAgain = undefined;
+  laidWithoutFaces.delete(choices.layout);
   layNow(steps);
 }
 /** What there was once photos began this collage or a preset was chosen, if their faces weren't known then, and what Undo brings back since. */
@@ -1095,11 +1119,11 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
   countCutPhotos: () => findCutPhotos().length,
   showCutPhotos() {
     everybodyNote.look();
-    cutPhotos.start();
+    photoRounds.showCut();
   },
   showSoftPhotos(choice) {
     smallFor = choice;
-    smallPhotos.start();
+    photoRounds.showSmall();
   },
   showPrintSizes() {
     showSizes();
@@ -1118,10 +1142,6 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
   if (facesAreDue) requestFrame();
 }), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
 
-const photoRounds = createPhotoRounds((id) => {
-  textPicking.pick(undefined);
-  picking.pick(id);
-}, keepFocus);
 /** Somebody is missing from them. In the collage's order. */
 function findCutPhotos(): readonly string[] {
   if (photomosaicIn(editing.choices)) return []; // Its photos are many and small, and together they show something else.
@@ -1130,21 +1150,6 @@ function findCutPhotos(): readonly string[] {
   const cut = new Set(photosCuttingFaces({ collage: collageNow(), photos: ids.map((id) => byId.get(id)!), placements, angles, crops: ids.map((id) => cropOf(id)) }).map((index) => ids[index]!));
   return editing.choices.photoIds.filter((id) => cut.has(id));
 }
-const cutPhotos = photoRounds.add({
-  label: "Photos that don’t show everybody",
-  next: "Next photo",
-  find: () => everybodyNote.photoIds, // Looking at faces would take too long in each step of a drag.
-  solve: {
-    text: "Show everybody",
-    get isPossible() {
-      return !everybodyNote.isAsGoodAsItGets;
-    },
-    run() {
-      picking.unpick(); // So that all can be seen, and what the note says.
-      everybodyNote.showEverybody();
-    },
-  },
-});
 const everybodyNote = createEverybodyNote({
   find: findCutPhotos,
   get choices() {
@@ -1182,7 +1187,7 @@ const everybodyNote = createEverybodyNote({
     } };
   },
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
-  lookAtThem: () => cutPhotos.start(),
+  lookAtThem: () => photoRounds.showCut(),
 }, () => {
   photoRounds.follow();
   presetStrip.notePeopleFound();
@@ -1209,18 +1214,40 @@ const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingN
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["add", "ask"]);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
-const smallPhotos = photoRounds.add({
-  label: "Photos too small for the print",
-  next: "Next small photo",
-  find() {
-    const { choices } = editing;
-    const collage = collageNow();
-    const factor = pictureScales[smallFor](wholeCanvas(collage));
-    const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size), paperScaleOf(smallFor, factor)));
-    const softIds = new Set(soft.map((index) => drawn.ids[index]!));
-    return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
-  },
-});
+const photoRounds = later<{ showCut(): void; showSmall(): void; follow(): void }>(({ createPhotoRounds }) => {
+  const rounds = createPhotoRounds((id) => {
+    textPicking.pick(undefined);
+    picking.pick(id);
+  }, keepFocus);
+  const cutPhotos = rounds.add({
+    label: "Photos that don’t show everybody",
+    next: "Next photo",
+    find: () => everybodyNote.photoIds, // Looking at faces would take too long in each step of a drag.
+    solve: {
+      text: "Show everybody",
+      get isPossible() {
+        return !everybodyNote.isAsGoodAsItGets;
+      },
+      run() {
+        picking.unpick(); // So that all can be seen, and what the note says.
+        everybodyNote.showEverybody();
+      },
+    },
+  });
+  const smallPhotos = rounds.add({
+    label: "Photos too small for the print",
+    next: "Next small photo",
+    find() {
+      const { choices } = editing;
+      const collage = collageNow();
+      const factor = pictureScales[smallFor](wholeCanvas(collage));
+      const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size), paperScaleOf(smallFor, factor)));
+      const softIds = new Set(soft.map((index) => drawn.ids[index]!));
+      return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
+    },
+  });
+  return { showCut: cutPhotos.start, showSmall: smallPhotos.start, follow: rounds.follow };
+}, { showCut() {}, showSmall() {}, follow() {} }, ["showCut"]);
 
 const dropTargets: DropTargets = {
   photoAt({ target, clientX, clientY }) {
