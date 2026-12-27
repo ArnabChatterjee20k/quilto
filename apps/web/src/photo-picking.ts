@@ -13,7 +13,7 @@ import type { PhotoCropping } from "./photo-cropping.ts";
 import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import type { DragSource, PhotoCommands } from "./view-input.ts";
-import { showBelow } from "./settings.ts";
+import { afterLayout, showBelow } from "./settings.ts";
 
 /** How long the note on a photo stays. */
 const NOTE_MS = 2500;
@@ -433,7 +433,7 @@ export function createPhotoPicking(
     document.querySelector<HTMLDetailsElement>("details:has(#layout)")!.open = true; // The photo's size and angle are there.
     show(picked);
     const sizeAndAngle = document.querySelector("#tile-shape")!;
-    requestAnimationFrame(() => showBelow(sizeAndAngle, sizeAndAngle));
+    afterLayout(() => showBelow(sizeAndAngle, sizeAndAngle));
     canvas.focus({ preventScroll: true });
   });
   frontButton.addEventListener("click", () => {

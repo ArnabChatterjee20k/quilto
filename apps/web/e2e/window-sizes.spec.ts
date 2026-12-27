@@ -181,6 +181,15 @@ for (const [name, open, field, first, more] of [
     await expect(words).toBeInViewport({ ratio: 0.99 });
   });
 
+test("Move and resize brings width, height and angle into sight", async ({ page }) => {
+  await resizeWindow(page, { width: 1280, height: 800 });
+  await headings(page).filter({ hasText: "Size" }).click();
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  await page.mouse.click(x + width / 4, y + height / 4);
+  await page.getByRole("button", { name: "Move and resize" }).click();
+  for (const id of ["width", "height", "angle"]) await expect(page.locator(`#tile-${id} ui-slider-control`)).toBeInViewport({ ratio: 0.99 });
+});
+
 test("with the Tab key everything in Background can be seen, also with Fine-tune unfolded", async ({ page }) => {
   await resizeWindow(page, { width: 1280, height: 720 });
   const heading = headings(page).filter({ hasText: "Background" }), fineTune = page.locator("#background-adjustments");
@@ -193,7 +202,7 @@ test("with the Tab key everything in Background can be seen, also with Fine-tune
       while (stops < 40) {
         await page.keyboard.press(key);
         const stop = await page.evaluate(() => {
-          const focused = document.activeElement!, section = document.querySelector<HTMLElement>("#background-section")!, bar = document.querySelector<HTMLElement>("#background-adjustments")!;
+          const focused = document.activeElement!, bar = document.querySelector<HTMLElement>("#background-adjustments")!, section = bar.closest<HTMLElement>("aside > details")!;
           if (!section.contains(focused) || focused.parentElement === section) return undefined;
           const { top, bottom } = focused.getBoundingClientRect(), around = section.getBoundingClientRect(), isBar = bar.contains(focused) || getComputedStyle(bar).position === "static";
           return { name: focused.outerHTML.slice(0, 120), above: top - around.top - section.querySelector("summary")!.offsetHeight, below: (isBar ? around.bottom : bar.getBoundingClientRect().top) - bottom };

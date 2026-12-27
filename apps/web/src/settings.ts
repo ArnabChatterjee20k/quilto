@@ -351,6 +351,9 @@ export function showBelow(choice: Element, below: Element): void {
   panel.scrollTop += Math.max(0, Math.min(missing, most));
 }
 
+/** Once the section has its new height. */
+export const afterLayout = (act: () => void): void => void requestAnimationFrame(() => setTimeout(act));
+
 /** The choices of a section, each with the setting that stays at its lower edge on a computer while its own place is further down. */
 const choicesWithLine = [["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]] as const;
 
@@ -370,11 +373,11 @@ function keepChosenInSight(): void {
   for (const type of ["pointerdown", "wheel", "keydown"]) addEventListener(type, () => (awaited = undefined), { capture: true, passive: true });
   for (const pair of choicesWithLine) {
     const [choicesId, id] = pair, line = document.getElementById(id)!;
-    const uncover = () => requestAnimationFrame(() => setTimeout(() => { // After the section has its new height.
+    const uncover = () => afterLayout(() => {
       if (awaited !== id || !isShown(line) || getComputedStyle(line).position !== "sticky") return;
       awaited = undefined;
       uncoverChosen(pair);
-    }));
+    });
     document.getElementById(choicesId)!.addEventListener("valuechange", () => {
       awaited = id;
       uncover();

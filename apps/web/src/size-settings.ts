@@ -8,7 +8,7 @@ import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { setText } from "./set-text.ts";
-import { showBelow } from "./settings.ts";
+import { afterLayout, showBelow } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -77,7 +77,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
     showFields(name === "own");
-    if (name !== "own") requestAnimationFrame(() => turn.parentElement === sides || showBelow(turn.previousElementSibling!, turn));
+    if (name !== "own") afterLayout(() => turn.parentElement === sides || showBelow(turn.previousElementSibling!, turn));
     if (name === "own") putTurn(undefined); // It makes the fields taller, so before they are scrolled to.
     if (name === "own") for (const part of [sides, unit]) part.scrollIntoView({ block: "nearest" }); // The unit is the more important one.
   });
