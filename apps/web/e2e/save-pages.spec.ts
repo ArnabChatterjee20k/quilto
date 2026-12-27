@@ -401,6 +401,30 @@ test("on a phone, all pages are drawn while Export is open, so that one press is
   await page.context().close();
 });
 
+test("on a phone, a page that is missing is named before the others are shared", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await (await browser.newContext({ hasTouch: true, isMobile: true })).newPage();
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async ({ files = [] } = {}) => void (document.title = `shared ${files.length}`);
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: true, hasBeenActive: true } }); // However long the drawing takes here.
+  });
+  await start(page, [2, 2, 2], { width: 390, height: 780 });
+  await spread(page, 3);
+  await beforeWorker(page, "picture-worker", `addEventListener("message", (event) => {
+    if (!event.data.picture?.photos.some(({ file }) => file.name === "day-1-0.jpg")) return;
+    event.stopImmediatePropagation();
+    postMessage({ problem: { kind: "unreadable photos", names: ["day-1-0.jpg"] } });
+  });`);
+  await exportButton(page).tap();
+  await page.locator("#save-picture").tap();
+  await expect(result(page)).toContainText("Page 2 is missing.", { timeout: 90_000 });
+  await expect(page).not.toHaveTitle(/shared/);
+  await page.locator("#share-saved").tap();
+  await expect(page).toHaveTitle("shared 2");
+  await page.context().close();
+});
+
 test("a phone that closed the page while pages were drawn ahead doesn't do it again, and says nothing", async ({ browser }) => {
   test.slow();
   const page = await (await browser.newContext({ hasTouch: true, isMobile: true })).newPage();
