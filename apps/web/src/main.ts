@@ -86,7 +86,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
 import { noteShape, withOwnLetters } from "./shape-panel.ts";
 import { isLookFile } from "./saved-looks.ts";
-import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
+import { createSettings, layoutNames, layoutWithLarge, noteLarge, showFromTop } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { phone } from "./size-settings.ts";
@@ -1333,7 +1333,34 @@ const noteOpened = listenForBack([
   dialogClosedBy("share-dialog", "ui-dialog-close button"),
   dialogClosedBy("design-dialog", "#leave-design"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
-phone.addEventListener("change", noteOpened);
+const isTyped = (part: Element | null) => part?.matches("textarea, input:not([type=range], [type=checkbox], [type=color])") ?? false;
+/** The panel that has this in a narrow window. */
+const panelIn = (part: Element | null) => part?.closest("#presets") ? "presets" : part?.closest("aside") ? panelOf[document.querySelector("aside > details[open]")?.id ?? ""] ?? "settings" : undefined;
+/** What it was before somebody began to type. */
+let panelBefore: { readonly name: string | undefined } | undefined;
+// Known before the window changes: a browser can hide a field a moment before it tells the page, and then the field loses the focus.
+document.addEventListener("focusin", ({ target }) => {
+  const panel = !phone.matches && isTyped(target as Element) ? panelIn(target as Element) : undefined;
+  if (!panel) return;
+  panelBefore ??= { name: document.body.dataset.panel };
+  document.body.dataset.panel = panel;
+});
+document.addEventListener("focusout", () => {
+  if (!panelBefore || !document.hasFocus()) return; // The whole window lost it, and the field gets it back.
+  if (!phone.matches) {
+    if (panelBefore.name) document.body.dataset.panel = panelBefore.name;
+    else delete document.body.dataset.panel;
+  }
+  panelBefore = undefined;
+});
+phone.addEventListener("change", () => {
+  // What somebody has open beside the collage stays in sight below it. The layouts are open from the start.
+  const section = document.querySelector<HTMLElement>("aside > details[open]"), open = section?.id ?? "", isPanelShown = (document.body.dataset.panel ?? "presets") !== "presets";
+  const panel = isTyped(document.activeElement) ? panelIn(document.activeElement) : undefined;
+  if (phone.matches && (panel || isPanelShown || (open && open !== "layout-section"))) showPanel(panel ?? panelOf[open] ?? "settings");
+  if (section && isShown(section)) showFromTop(section);
+  noteOpened();
+});
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
@@ -2360,6 +2387,8 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+/** These sections have a panel of their own on narrow screens. */
+const panelOf: Readonly<Record<string, string>> = { "photo-colors-section": "filters", "text-section": "text", "sticker-section": "stickers" };
 /** The open one of the settings before another panel. */
 let sectionBefore: HTMLDetailsElement | undefined;
 
@@ -2369,7 +2398,7 @@ function showPanel(name: string): void {
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
   const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
-  const isAlone = ["text-section", "sticker-section", "photo-colors-section"].includes(open?.id ?? ""); // These have a panel of their own.
+  const isAlone = open && open.id in panelOf;
   if (!isAlone) sectionBefore = open;
   if (name === "filters") element<HTMLDetailsElement>("photo-colors-section").open = true;
   else if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
@@ -2383,6 +2412,7 @@ function showSection(panel: string, id: string, rowId?: string): void {
   showPanel(panel);
   const section = element<HTMLDetailsElement>(id);
   section.open = true;
+  section.scrollTop = 0; // Where it scrolls in itself.
   section.parentElement!.scrollTop += section.getBoundingClientRect().top - section.parentElement!.getBoundingClientRect().top;
   if (rowId) {
     const control = element(rowId).querySelector<HTMLElement>("input")!;
@@ -2393,7 +2423,7 @@ function showSection(panel: string, id: string, rowId?: string): void {
   }
   const summary = section.querySelector("summary")!;
   // In a panel of its own, a section has no title to go to.
-  (summary.checkVisibility() ? summary : section.querySelector<HTMLElement>(":is(input, [role=radio]):is(:checked, [aria-checked=true])"))?.focus({ preventScroll: true });
+  (isShown(summary) ? summary : section.querySelector<HTMLElement>(":is(input, [role=radio]):is(:checked, [aria-checked=true])"))?.focus({ preventScroll: true });
 }
 
 /** Opens the Size section. */

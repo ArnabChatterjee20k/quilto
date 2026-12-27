@@ -5569,6 +5569,8 @@ test("Move and resize keeps the photo picked, and its sliders are one undo step"
   await page.getByRole("button", { name: "Move and resize" }).click();
   await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
+  await expect(page.locator("#tile-width ui-slider-control")).toBeInViewport({ ratio: 0.99 }); // The button leads there.
+  await page.locator("#tile-angle ui-slider-control").scrollIntoViewIfNeeded();
   const { x, y, width, height } = (await page.locator("#tile-angle ui-slider-control").boundingBox())!;
   await drag(page, { x: x + width / 2, y: y + height / 2 }, { x: x + width * 0.75, y: y + height / 2 });
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue(/^(8|9)\d(\.\d)?°$/);

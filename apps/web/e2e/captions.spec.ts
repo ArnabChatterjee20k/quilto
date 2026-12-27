@@ -650,6 +650,7 @@ test("a caption stays where it is on its photo while a slider is dragged, and fi
   await expectOnPhoto(page, colors[2]!);
   const before = await placeOnPhoto();
   const slider = page.getByRole("slider", { name: "Columns" });
+  await slider.scrollIntoViewIfNeeded(); // The mouse needs it in sight.
   const thumb = (await slider.boundingBox())!;
   const [x, y] = [thumb.x + thumb.width / 2, thumb.y + thumb.height / 2];
   await page.mouse.move(x, y);

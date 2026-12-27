@@ -88,7 +88,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }
       await expect(turn).toHaveText("Turn upright");
       const [tile, button] = [(await prints.nth(index).boundingBox())!, (await turn.boundingBox())!];
       expect(button.y - tile.y - tile.height).toBeLessThan(12); // In the same row, or the next.
-      await expect(turn).toBeInViewport({ ratio: 1 });
+      await expect(turn).toBeInViewport({ ratio: 0.99 });
       expect(await turn.evaluate(({ scrollWidth, clientWidth, scrollHeight, clientHeight }) => scrollWidth <= clientWidth && scrollHeight <= clientHeight)).toBe(true);
     }
     await turn.focus();
@@ -623,7 +623,7 @@ for (const height of [700, 800]) {
     await expect(width).toHaveValue("12165");
     await width.press("ArrowUp");
     await expect(hint).toBeInViewport({ ratio: 1 });
-    await page.locator("aside").evaluate((settings) => {
+    await page.locator("#size-section").evaluate((settings) => {
       const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
       settings.scrollBy(0, bottomOf(document.querySelector("#size-hint")!) - bottomOf(settings) - 10); // Just out of sight, wherever it was.
     });

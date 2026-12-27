@@ -689,6 +689,7 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
     await resizeWindow(page, size);
     if (size.width < 500) {
       await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+      await page.locator("#photo-effects-part > summary").click(); // It was open for the larger window. On a phone people open it.
       await part(page, "Effects");
     }
     for (const { name } of photoEffects) {

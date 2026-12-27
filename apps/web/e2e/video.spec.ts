@@ -572,7 +572,7 @@ test("where the browser can't make videos, there is no choice", async ({ page })
 });
 
 test("a video that nothing goes on with ends with words after a while, and Cancel works until then", async ({ page }) => {
-  test.slow();
+  test.setTimeout(150_000); // A clock of 95 seconds is moved step by step, which took 54 of 60 seconds on GitHub.
   await page.route(/video-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "addEventListener('message', () => { postMessage({ progress: 0.1 }); setTimeout(() => { while (true); }, 200); });" }));
   await page.clock.install();
   const save = async () => {

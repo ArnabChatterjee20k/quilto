@@ -331,8 +331,10 @@ for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["
 });
 
 test("the button beside the presets takes the field in the settings when that is in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await start(page, 12);
   await section(page, "Layout");
+  await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).click();
   await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).click();
   await page.locator("#change-letters").click();
   await expect(page.locator("aside #shape-words")).toBeFocused();
