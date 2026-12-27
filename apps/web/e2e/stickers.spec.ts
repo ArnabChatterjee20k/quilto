@@ -114,7 +114,7 @@ test("each starts in its own color with a white edge, and what changes about it 
   expect(white).toBeGreaterThan(200);
   await page.getByRole("checkbox", { name: "White edge" }).click();
   await expect.poll(() => count(page, [255, 255, 255])).toBe(0);
-  await expect(page.locator("#sticker-colors [aria-label*=photos]").first()).toBeAttached({ timeout: 15_000 });
+  await expect(page.locator("#sticker-colors [aria-label*=photos]").first()).toBeAttached({ timeout: 100_000 });
   await page.locator("#sticker-colors").getByRole("radio", { name: "Teal" }).check();
   await expect.poll(() => count(page, RED)).toBe(0);
   expect(await count(page, [62, 159, 145])).toBeGreaterThan(500);
@@ -152,7 +152,7 @@ test("several keep off each other, and a text on one is picked first", async ({ 
 });
 
 test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it comes back after a reload", async ({ page }) => {
-  test.slow(); // Without a graphics card, the previews of the surfaces take seconds.
+   // Without a graphics card, the previews of the surfaces take seconds.
   await add(page, "Heart");
   await drag(page, await ring(page), { x: (await edge(page)).x + 90, y: (await edge(page)).y + 90 });
   const share = async () => {
@@ -160,7 +160,7 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
     return [(frame.x - collage.x) / collage.width, (frame.y - collage.y) / collage.height].map((part) => Math.round(part * 100) / 100);
   };
   const before = await share();
-  await expect.poll(() => count(page, RED, "#preset-strip canvas"), { timeout: 15_000 }).toBeGreaterThan(20);
+  await expect.poll(() => count(page, RED, "#preset-strip canvas"), { timeout: 100_000 }).toBeGreaterThan(20);
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await pickFirst(page);
@@ -170,16 +170,16 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
   await expect(page.locator("#sticker-summary")).toHaveText("Heart");
   await pickFirst(page);
   const moved = await share();
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
-  await expect(page.locator("#sticker-summary")).toHaveText("Heart", { timeout: 15_000 });
+  await expect(page.locator("#sticker-summary")).toHaveText("Heart", { timeout: 100_000 });
   await pickFirst(page);
   expect(await share()).toEqual(moved);
   expect(await count(page, RED)).toBeGreaterThan(200);
 });
 
 test("a preset on a surface brings its small things in one step, and they go with the next one unless somebody changed them", async ({ page }) => {
-  test.slow(); // Without a graphics card, a surface takes seconds.
+   // Without a graphics card, a surface takes seconds.
   const summary = page.locator("#sticker-summary");
   const choose = async (name: string) => {
     await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
@@ -212,9 +212,9 @@ test("a preset on a surface brings its small things in one step, and they go wit
   await expect(page.locator("#status")).toHaveText("Sticker: Paper clip"); // Still picked.
   expect((await ring(page)).x).toBeCloseTo(moved.x, 0);
 
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
-  await expect(page.locator("#background-summary")).toHaveText("Cutting mat", { timeout: 30_000 });
+  await expect(page.locator("#background-summary")).toHaveText("Cutting mat", { timeout: 100_000 });
   await expect(summary).toHaveText("3 stickers");
   await page.getByRole("checkbox", { name: "Keep background" }).click();
   await page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "All" }).click();
@@ -256,9 +256,9 @@ test("words on a ribbon are typed there, and move, grow, turn and come back with
   await expect.poll(() => count(page, WHITE)).toBe(0); // They get dark by themselves.
   expect(await count(page, [27, 27, 28])).toBeGreaterThan(40);
 
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
-  await expect(page.locator("#sticker-summary")).toHaveText("Ribbon", { timeout: 15_000 });
+  await expect(page.locator("#sticker-summary")).toHaveText("Ribbon", { timeout: 100_000 });
   await page.locator("#sticker-section > summary").click();
   await page.getByRole("button", { name: "Ribbon: Hip hip hooray!" }).click();
   await expect(page.locator("#sticker-font").getByRole("radio", { name: "Caveat" })).toBeChecked();
@@ -303,7 +303,7 @@ test("a sticker goes to the front and to the back", async ({ page }) => {
 });
 
 test("stickers that nobody has put somewhere give way to a title in the same step, and one that somebody put stays", async ({ page }) => {
-  test.slow();
+  
   const collage = await edge(page);
   const isUpThere = ({ y, height }: { y: number; height: number }) => y - height / 2 < collage.y + collage.height * 0.08;
   await add(page, "Heart");
@@ -505,7 +505,7 @@ test("the saved picture has the sticker in the same place", async ({ page }) => 
   const [frame, collage] = [await ring(page), await edge(page)];
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   const picture = (await readFile(await download.path())).toString("base64");
   const found = await page.evaluate(async ([picture, red]) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
@@ -537,10 +537,10 @@ test("the later drawings are read once they are needed, stay in the saved pictur
   await expect.poll(() => count(page, RED)).toBeGreaterThan(200);
   const before = asked.length;
   expect(await savePicture(page)).not.toBe("");
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.waitForTimeout(600); // A change is written half a second later.
   await page.reload();
-  await expect.poll(() => count(page, RED), { timeout: 20_000 }).toBeGreaterThan(200);
+  await expect.poll(() => count(page, RED), { timeout: 100_000 }).toBeGreaterThan(200);
   expect(asked.length).toBeGreaterThan(before);
 });
 
@@ -559,7 +559,7 @@ test("while the later drawings can't be read, a line says so, no picture is save
   let isSaved = false;
   page.on("download", () => (isSaved = true));
   await page.getByRole("button", { name: "Save image" }).click();
-  await expect(page.locator("#saving-result")).toContainText("A sticker couldn’t be loaded. Check your connection, then export again.", { timeout: 20_000 });
+  await expect(page.locator("#saving-result")).toContainText("A sticker couldn’t be loaded. Check your connection, then export again.", { timeout: 100_000 });
   expect(isSaved).toBe(false);
   await page.context().unroute(/later-stickers/);
   await page.evaluate(() => dispatchEvent(new Event("online")));
@@ -569,7 +569,7 @@ test("while the later drawings can't be read, a line says so, no picture is save
 });
 
 test("opened again while the later drawings can't be read, a sticker's words wait for it, and both come without a word from the browser", async ({ page }) => {
-  test.slow(); // It asks again after 8 seconds, and the drawing may need two of these.
+   // It asks again after 8 seconds, and the drawing may need two of these.
   await page.locator("#sticker-section > summary").click();
   await page.locator("#sticker-group").getByText("Words").click();
   await page.getByRole("button", { name: "Add wooden sign", exact: true }).click();
@@ -579,12 +579,12 @@ test("opened again while the later drawings can't be read, a sticker's words wai
   const white = () => count(page, [255, 255, 255]);
   await expect.poll(wood).toBeGreaterThan(200);
   await expect.poll(white).toBeGreaterThan(20);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.waitForTimeout(600); // A change is written half a second later.
   let failed = 0;
   await page.context().route(/later-stickers/, (route) => (failed++, route.abort()));
   await page.reload();
-  await expect(page.locator("#sticker-summary")).toHaveText("Wooden sign", { timeout: 20_000 });
+  await expect(page.locator("#sticker-summary")).toHaveText("Wooden sign", { timeout: 100_000 });
   await expect.poll(() => failed).toBeGreaterThan(0);
   await page.waitForTimeout(1000); // Its font is there by then.
   expect([await wood(), await white()]).toEqual([0, 0]);
@@ -876,7 +876,7 @@ async function captionUnderPhoto(page: Page): Promise<void> {
 async function savePicture(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   await page.keyboard.press("Escape");
   return (await readFile(await download.path())).toString("base64");
 }

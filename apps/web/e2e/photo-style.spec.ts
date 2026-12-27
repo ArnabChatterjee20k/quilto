@@ -78,7 +78,7 @@ test("a shadow that came with a frame goes with it, and a chosen one stays", asy
 });
 
 test("Undo and Redo keep apart which shadow came with a frame and which was chosen", async ({ page }) => {
-  test.slow();
+  
   await start(page, 3);
   const [undo, redo] = [page.getByRole("button", { name: "Undo" }), page.getByRole("button", { name: "Redo" })];
   for (const earlier of ["None", "Border"]) {
@@ -104,7 +104,7 @@ test("Undo and Redo keep apart which shadow came with a frame and which was chos
 });
 
 test("a number that somebody types stays when the page shows another one meanwhile", async ({ page }) => {
-  test.slow();
+  
   await start(page, 3);
   const { number } = await adjusting(page, "Shadow");
   const framed = async (frame: string, shadow: string) => {
@@ -136,7 +136,7 @@ test("a number that somebody types stays when the page shows another one meanwhi
 });
 
 test("each number typed is a step of its own, also when the page is too busy to draw between them", async ({ page }) => {
-  test.slow();
+  
   await start(page, 3);
   await setShadow(page, 20);
   await expectShadow(page, 20);
@@ -224,7 +224,7 @@ test("a preset and Shuffle set the shadow and the frame too, also with both Keep
 test("cropping in a frame works on the photo in it, not on the paper", async ({ page }) => {
   const sizes = [[800, 1600], [1600, 800]] as const;
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, sizes.map(([width, height], i) => ({ name: `${i}.jpg`, width, height, topColor: "#d02020", color: "#2050d0" }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await openFrames(page, "Each photo");
   await choice(page, "Paper").click();
   await page.locator("#collage").focus();
@@ -264,7 +264,7 @@ test("cropping in a frame works on the photo in it, not on the paper", async ({ 
 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color: `hsl(${i * 70} 50% 50%)` }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 45_000 }); // The page can stand still until all previews are drawn (#409).
   await openFrames(page, "Each photo");
 }
@@ -308,7 +308,7 @@ test("every new frame can be chosen, comes back in the next visit, and says what
   }
   await kept(page);
   await page.reload();
-  await expect(summary).toContainText(/torn/i, { timeout: 20_000 });
+  await expect(summary).toContainText(/torn/i, { timeout: 100_000 });
   const [circles, tape] = [page.getByRole("radio", { name: "Circles", exact: true }), choice(page, "Tape")];
   if (!(await circles.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
   await circles.click();

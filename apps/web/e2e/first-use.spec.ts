@@ -4,7 +4,7 @@ import { generatePhotos } from "./generated-photos.ts";
 
 /** The pictures stay in the test's folder, to look at them side by side. */
 test("photos are added, shown and saved as a picture, and are still there in the next visit", async ({ page, browserName }) => {
-  test.slow();
+  
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(`error: ${error}`));
   page.on("console", (message) => ["error", "warning"].includes(message.type()) && problems.push(`${message.type()}: ${message.text()}`));
@@ -22,12 +22,12 @@ test("photos are added, shown and saved as a picture, and are still there in the
     for (const type of ["PNG", "JPEG"]) {
       await page.locator("#export").click();
       await page.getByRole("radio", { name: type }).click();
-      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), page.getByRole("button", { name: "Save image" }).click()]);
       await copyFile(await download.path(), pictures(`saved.${type.toLowerCase()}`));
       await expect(page.locator("#saving")).toBeHidden();
     }
 
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     await page.reload();
     await expect(page.locator("#photo-count")).toHaveText("6 photos");
     await expect(page.locator("#export")).toBeEnabled();

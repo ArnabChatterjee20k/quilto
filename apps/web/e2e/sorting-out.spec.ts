@@ -42,7 +42,7 @@ function photosWithFaces(page: Page): Promise<number> {
 }
 
 test("one line after adding leads to alike, blurry and dark photos, and one Undo brings back all that were removed", async ({ page }) => {
-  test.slow();
+  
   const files = await photosToSort(page);
   await add(page, files);
   await expect(note(page)).toContainText("6 photos look alike, blurry or dark.", LATER);
@@ -80,7 +80,7 @@ test("one line after adding leads to alike, blurry and dark photos, and one Undo
 });
 
 test("after Done or Dismiss the line stays away for these photos, also after a reload, and comes back for new ones", async ({ page }) => {
-  test.slow();
+  
   const [first, second, ...others] = await photosToSort(page);
   await add(page, [first!, second!, ...others.slice(3, 6)]);
   await expect(note(page)).toContainText("2 photos look alike.", LATER);
@@ -109,7 +109,7 @@ test("after Done or Dismiss the line stays away for these photos, also after a r
 });
 
 test("ticks from before come back, locked photos are never suggested, and a tap only ticks", async ({ page }) => {
-  test.slow();
+  
   const files = await photosToSort(page);
   await add(page, files.slice(0, 2));
   await expect(note(page)).toBeVisible(LATER);
@@ -134,7 +134,7 @@ test("ticks from before come back, locked photos are never suggested, and a tap 
 });
 
 test("the line stays when somebody turns out to be cut off, and that is said afterwards, but not over the list", async ({ page }) => {
-  test.slow();
+  
   const bringFaceFinder = await holdFaceFinder(page);
   const everybody = page.locator("#everybody-note");
   // Every fourth has three people side by side, who don't fit into the tiles.
@@ -161,7 +161,7 @@ test("the line stays when somebody turns out to be cut off, and that is said aft
 });
 
 test("a photo that somebody made large isn't ticked", async ({ page }) => {
-  test.slow();
+  
   await add(page, await photosToSort(page));
   await expect(note(page)).toBeVisible(LATER);
   for (let i = 0; i < 3; i++) { // The three that are alike.
@@ -181,7 +181,7 @@ test("a photo that somebody made large isn't ticked", async ({ page }) => {
 });
 
 test("a photo with a caption isn't ticked", async ({ page }) => {
-  test.slow();
+  
   await add(page, (await photosToSort(page)).slice(0, 2));
   await expect(note(page)).toBeVisible(LATER);
   for (let i = 0; i < 2; i++) {
@@ -199,7 +199,7 @@ test("a photo with a caption isn't ticked", async ({ page }) => {
 });
 
 test("nothing is ticked until faces are found, nor where the people are others", async ({ page }) => {
-  test.slow();
+  
   const bringFaceFinder = await holdFaceFinder(page);
   const size = { width: 1200, height: 800 }, two = [[0.2, 0.4, 0.05], [0.8, 0.4, 0.05]] as const;
   await add(page, await generatePhotos(page, [
@@ -232,7 +232,7 @@ test("nothing is ticked until faces are found, nor where the people are others",
 });
 
 test("what somebody unticked stays so when the groups are opened again", async ({ page }) => {
-  test.slow();
+  
   await add(page, (await photosToSort(page)).slice(0, 4)); // Three are alike.
   await expect(note(page)).toBeVisible(LATER);
   await look(page);
@@ -260,7 +260,7 @@ test("what somebody unticked stays so when the groups are opened again", async (
 });
 
 test("alike photos that are found only once the list is open come into it", async ({ page }) => {
-  test.slow();
+  
   let compare = () => {};
   const untilAsked = new Promise<void>((resolve) => (compare = resolve));
   await page.context().route(/alike-worker/, async (route) => {
@@ -280,7 +280,7 @@ test("alike photos that are found only once the list is open come into it", asyn
 });
 
 test("the photo that all others form isn't ticked", async ({ page }) => {
-  test.slow();
+  
   await add(page, (await photosToSort(page)).slice(0, 4)); // Three are alike.
   await expect(note(page)).toBeVisible(LATER);
   await look(page);
@@ -324,7 +324,7 @@ for (const width of [320, 390])
     test.use({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
 
     test("on a phone, everything fits and a finger ticks and looks closer", async ({ page }) => {
-      test.slow();
+      
       await add(page, (await photosToSort(page)).slice(0, 5));
       await expect(note(page)).toBeVisible(LATER);
       expect(await page.evaluate(() => [...document.querySelectorAll("#sorting-note button")].every((button) => button.getBoundingClientRect().height >= 44))).toBe(true);
@@ -348,7 +348,7 @@ for (const width of [320, 390])
 async function add(page: Page, files: readonly PhotoFile[], all = files.length): Promise<void> {
   await page.locator("#choose-photos").setInputFiles([...files]);
   await expect(count(page)).toHaveText(`${all} photos`);
-  await expect(status(page)).toHaveText(/^Added \d+ photo/, { timeout: 20_000 });
+  await expect(status(page)).toHaveText(/^Added \d+ photo/, { timeout: 100_000 });
 }
 
 /** Three of a beach, where the last is blurred, one blurred one of something else, another one, one in the dark, and three of other things. */

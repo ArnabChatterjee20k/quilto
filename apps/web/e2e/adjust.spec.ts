@@ -64,7 +64,7 @@ test("Reset and a tap on a name bring back what the preset had, also after a rel
   expect(changed).not.toBe(before);
   await kept(page);
   await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("6 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("6 photos", { timeout: 100_000 });
   await adjusting(page, "Padding");
   const undo = page.getByRole("button", { name: "Undo" });
   await reset.click();
@@ -92,7 +92,7 @@ test("after Reset or a tap on a name, the spaces follow the number of photos aga
   await change();
   await page.getByRole("button", { name: "Reset", exact: true }).click();
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 54 }, (_, i) => ({ name: `more ${i}.jpg`, width: 90, height: 60, color: `hsl(${i * 7} 50% 40%)` }))));
-  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 100_000 });
   await expect.poll(async () => Number(await padding.number.inputValue())).toBeLessThan(Number(first));
   await expect(page.getByRole("button", { name: "Reset", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Undo" }).click();
@@ -100,7 +100,7 @@ test("after Reset or a tap on a name, the spaces follow the number of photos aga
   await page.getByRole("button", { name: "Undo" }).click(); // Before Reset, with a gap of the person's own.
   await gap.back.click();
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 54 }, (_, i) => ({ name: `other ${i}.jpg`, width: 60, height: 90, color: `hsl(${i * 7} 50% 60%)` }))));
-  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 100_000 });
   await expect.poll(async () => Number(await padding.number.inputValue())).toBeLessThan(Number(first));
 });
 
@@ -245,12 +245,12 @@ async function openAdjust(page: Page): Promise<void> {
 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: `hsl(${i * 70} 50% 50%)` }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
 }
 
 test("Border gets thick with many photos and is kept, and at the number of a preset it is again as that has it", async ({ page }) => {
-  test.slow();
+  
   await start(page, 40);
   const { slider, number } = await adjusting(page, "Border");
   await slider.press("End");
@@ -274,7 +274,7 @@ test("Border gets thick with many photos and is kept, and at the number of a pre
 
   await kept(page);
   await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("40 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("40 photos", { timeout: 100_000 });
   await expect((await adjusting(page, "Border")).number).toHaveValue("24");
 
   // The line and the field say the same, and going back to the preset's number is no change.

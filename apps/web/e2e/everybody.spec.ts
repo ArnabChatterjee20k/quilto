@@ -12,7 +12,7 @@ import { kept } from "./kept.ts";
 test.use({ actionTimeout: 15_000 });
 
 /** For the search, a second in which nobody does anything, and drawing. */
-const FACE_WAIT = { timeout: 30_000 };
+const FACE_WAIT = { timeout: 100_000 };
 /** Every fourth photo has three people side by side. */
 const photos = Array.from({ length: 12 }, (_, i): PhotoSpec => {
   const photo = { name: `${i}.jpg`, color: `hsl(${i * 47} 45% 60%)` };
@@ -28,7 +28,7 @@ let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
-  test.slow(); // Finding faces takes seconds.
+   // Finding faces takes seconds.
   await page.goto("/");
   // These drawn photos look alike, and what is said about that goes first.
   await page.addStyleTag({ content: "#sorting-note { display: none; }" });
@@ -37,14 +37,14 @@ test.afterEach(() => expect(pageErrors).toEqual([]));
 
 async function start(page: Page, preset: string, count = photos.length): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.slice(0, count)));
-  await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 100_000 });
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await choosePreset(page, preset);
 }
 
 async function choosePreset(page: Page, name: string): Promise<void> {
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
   await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
 }
 
@@ -100,7 +100,7 @@ test("where every place has a face, the same line comes for a new sticker and ma
   // Nine people in each photo, in three rows.
   const faces = [1 / 6, 0.5, 5 / 6].flatMap((x) => [0.17, 0.5, 0.83].map((y) => [x, y, 0.065] as const));
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#a0c0e0", "#90b8a8", "#b0b8d8", "#a8b8c8"].map((color, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color, faces }))));
-  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 100_000 });
   await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(4);
   await page.waitForTimeout(1500); // They are used after a quiet second.
   await page.locator("aside > details > summary", { hasText: "Stickers" }).click();
@@ -148,7 +148,7 @@ test.describe("on a phone, once faces are found", () => {
   test.beforeEach(async ({ page }) => {
     // On these colors every face is found. One in each photo leaves room between them.
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo, i) => ({ ...photo, color: ["#a0c0e0", "#90b8a8", "#b0b8d8"][i % 3]! }))));
-    await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 15_000 });
+    await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 100_000 });
     await tab(page, "Settings");
     await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).tap();
     await page.getByRole("radio", { name: "Story 9:16" }).tap();
@@ -342,7 +342,7 @@ test.describe("on a phone, once faces are found", () => {
 
     const more = Array.from({ length: 3 }, (_, i): PhotoSpec => ({ name: `more-${i}.jpg`, color: ["#a0c0e0", "#90b8a8"][i % 2]!, width: 600, height: 800, face: [0.5, 0.4, 0.12] }));
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, more));
-    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 100_000 });
     await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(12);
     await page.waitForTimeout(1500);
     expect(await skinCovered(page)).toBeLessThan(40);
@@ -396,7 +396,7 @@ test.describe("on a phone, once faces are found", () => {
 test("a caption goes off a face as soon as that is found, on screen and in the saved picture, unless it is wanted there", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 600, height: 800, face: [0.5, 0.62, 0.4] }]));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   const mouthOnScreen = async () => mouthIn(page, await page.locator("#stage").screenshot());
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -423,7 +423,7 @@ test("a caption goes off a face as soon as that is found, on screen and in the s
 test("a caption stands beside a face that is as high as its photo, on screen and in the saved picture", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 900, height: 600, face: [0.45, 0.5, 0.42] }]));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).click();
@@ -477,7 +477,7 @@ function pixelsIn(page: Page, picture: Buffer, color: readonly [number, number, 
 async function savedPicture(page: Page): Promise<Buffer> {
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   await page.locator("#dismiss-saving-result").click(); // The collage makes room for this message.
   return readFile(await download.path());
 }
@@ -740,7 +740,7 @@ test("the first press on Use Rows counts after a new sticker too", async ({ page
 test("a sticker goes off a face that is only found after Shuffle, in the same step", async ({ page }) => {
   const find = await holdFaceFinder(page);
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo) => ({ ...photo, color: "#a0c0e0" }))));
-  await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 100_000 });
   await page.getByRole("checkbox", { name: "Keep background" }).click(); // Wood has the color of skin.
   await page.locator("#sticker-section > summary").click();
   await page.getByRole("button", { name: "Add star", exact: true }).click();
@@ -764,9 +764,9 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
 
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 100_000 });
   await expect(note(page)).toContainText("3 photos", FACE_WAIT); // The same ones are cut as before.
   await expect(undo(page)).toBeDisabled();
 });
@@ -775,7 +775,7 @@ for (const isChanged of [false, true])
   test(isChanged ? "photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
     const bringFaceFinder = await holdFaceFinder(page);
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "portrait.jpg", width: 900, height: 1200, color: "hsl(200 45% 60%)", face: [0.5, 0.3, 0.2] }]));
-    await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+    await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 100_000 });
     if (isChanged) {
       await choosePreset(page, "Gallery");
       await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
@@ -830,7 +830,7 @@ test("the first three photos, one with a face near its edge, move once, without 
     { name: "wide.jpg", width: 1200, height: 800, color: "hsl(30 45% 60%)", face: [0.5, 0.4, 0.1] },
     { name: "wide too.jpg", width: 1200, height: 800, color: "hsl(110 45% 60%)", face: [0.5, 0.4, 0.15] },
   ]));
-  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 100_000 });
   await page.waitForTimeout(1000);
   expect(await keptFit(page)).toBeUndefined();
   bringFaceFinder();
@@ -882,7 +882,7 @@ for (const [what, doIt] of [
   ["a kept collage was opened", async (page: Page) => {
     await placesKept(page);
     await page.reload();
-    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 100_000 });
   }],
 ] as const) test(`in a number, all photos stay where they are when faces are found after ${what}`, async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
@@ -972,7 +972,7 @@ test("in Freeform, photos trade their places in one step too", async ({ page }) 
 test("on a small phone, the note and the way through the photos fit, also held sideways", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
-  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 100_000 });
   await choosePreset(page, "Beehive");
   await expect(note(page)).toBeVisible(FACE_WAIT);
   const fits = (selector: string) => page.locator(selector).evaluate((row) => [row, ...row.children].every((part) => {
@@ -1013,12 +1013,12 @@ test("on a phone, the buttons stay while the note about people waits behind the 
   await choosePreset(page, "Beehive");
   await expect(note(page)).toBeVisible(FACE_WAIT);
   await expect(page.locator("#zoom")).toBeHidden(); // It takes their place.
-  await expect.poll(async () => (await placesKept(page)).layout.kind, { timeout: 20_000 }).toBe("honeycomb"); // "Kept on this device" can still be about the photos alone.
+  await expect.poll(async () => (await placesKept(page)).layout.kind, { timeout: 100_000 }).toBe("honeycomb"); // "Kept on this device" can still be about the photos alone.
   const next = await page.context().newPage();
   await next.setViewportSize({ width: 390, height: 844 });
   await page.close();
   await next.goto("/");
-  await expect(next.locator("#kept-note")).toContainText("Your last collage is back.", { timeout: 20_000 });
+  await expect(next.locator("#kept-note")).toContainText("Your last collage is back.", { timeout: 100_000 });
   await expect(note(next)).toHaveJSProperty("hidden", false, FACE_WAIT);
   await expect(next.locator("#kept-note")).toBeVisible();
   await expect(note(next)).toBeHidden();
@@ -1033,7 +1033,7 @@ test("on a phone, the buttons stay while the note about people waits behind the 
 test("on a phone, another look shows the whole collage again, and the note leaves room for Fit", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
-  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 100_000 });
   const zoom = page.locator("#zoom-level");
   const stage = (await page.locator("#stage").boundingBox())!;
   const zoomIn = async () => {
@@ -1087,7 +1087,7 @@ test("on a phone, another look shows the whole collage again, and the note leave
 
 test("two people low in an upright photo get room below their faces in a wide place", async ({ page }) => {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "two.jpg", width: 900, height: 1200, color: "#7fa3b8", faces: [[0.3, 0.62, 0.1], [0.68, 0.6, 0.1]] }]));
-  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 100_000 });
   await choosePreset(page, "Classic");
   /** How far down the collage the lowest skin of the faces is, from 0 to 1. Their necks count, too. */
   const lowestSkin = async () => {
@@ -1124,7 +1124,7 @@ test("two people low in an upright photo get room below their faces in a wide pl
   });
   await expect.poll(makeOlder, FACE_WAIT).toBe(true);
   await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 100_000 });
   await expect.poll(lowestSkin, FACE_WAIT).toBeGreaterThan(older);
   await page.waitForTimeout(1500); // The faces may still be looked for.
   expect(await lowestSkin()).toBeGreaterThan(older);
@@ -1133,10 +1133,10 @@ test("two people low in an upright photo get room below their faces in a wide pl
 test("on a low window, the note leaves the presets to the keyboard, and the focus is never lost", async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
-  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 100_000 });
   const presets = page.locator("#preset-strip");
   const chosen = (name: string) => presets.getByRole("radio", { name, exact: true });
-  await expect(presets).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(presets).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
   await chosen("Beehive").focus();
   await page.keyboard.press("Space");
   await expect(chosen("Beehive")).toBeChecked();

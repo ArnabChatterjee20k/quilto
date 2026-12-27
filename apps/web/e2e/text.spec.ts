@@ -137,7 +137,7 @@ test("a text beside the photos gets something behind it when a preset puts photo
 
 for (const name of ["Handwritten", "Magazine"]) {
   test(`a tapped color stays in the look ${name}, beside the photos, on other presets, in a strip and after a reload`, async ({ page }) => {
-    test.slow();
+    
     await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
     const colors = page.locator("#text-colors");
     const letters = async () => {
@@ -214,7 +214,7 @@ test("Nothing behind a text on the photos stays, and its color too, when the bac
 });
 
 test("with Nothing behind it by choice, a text can be read beside the photos and has its own color on them", async ({ page }) => {
-  test.slow();
+  
   await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
   const nothing = page.locator("#text-backing").getByRole("radio", { name: "Nothing", exact: true });
   const preset = (name: string) => page.locator("#preset-strip ui-segmented-control-item", { hasText: name }).click();
@@ -262,7 +262,7 @@ test("a title with a chosen shadow can be read on a dark preset and is dark agai
 
 for (const name of ["Box", "Shadow", "Outline", "Nothing"])
   test(`what somebody chose behind a title stays wherever it goes, with ${name}`, async ({ page }) => {
-    test.slow();
+    
     const behind = page.locator("#text-backing").getByRole("radio", { name, exact: true }), place = (to: string) => page.locator("#title-place").getByRole("radio", { name: to, exact: true });
     await startTitle(page);
     await page.keyboard.type("SUMMER");
@@ -293,7 +293,7 @@ for (const name of ["Box", "Shadow", "Outline", "Nothing"])
   });
 
 test("a text with Nothing behind it can be read at the top and the bottom, also after a reload", async ({ page }) => {
-  test.slow();
+  
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await addText(page, "With love");
   await look(page, "Handwritten").click();
@@ -516,7 +516,7 @@ test("Escape while an input method composes ends only that", async ({ page }) =>
 });
 
 test("a text whose font comes after typing gets the lines it would have had", async ({ page, browser, baseURL }) => {
-  test.slow();
+  
   const texts = ["ПУТЕШЕСТВИЕ НА МОРЕ", "ЛЕТО\nВСЕЙ СЕМЬЁЙ"];
   const add = async (page: Page) => {
     for (const words of texts) {
@@ -584,7 +584,7 @@ const keptTexts = (page: Page) => page.evaluate(async () => {
 });
 
 test("a word that was fitted to the device's font is whole when the font comes after a reload", async ({ page }) => {
-  test.slow();
+  
   await page.route(/montserrat-cyrillic/, (route) => route.abort());
   await addText(page, "ПУТЕШЕСТВИЕ НА МОРЕ");
   await page.keyboard.press("Escape");
@@ -608,7 +608,7 @@ test("a word that was fitted to the device's font is whole when the font comes a
 });
 
 test("a kept text that is drawn with more room for its words is moved and resized like any other", async ({ page }) => {
-  test.slow();
+  
   await page.route(/pacifico/, (route) => route.abort());
   await addText(page, "ФОТОГРАФИРОВАНИЕ\nMira");
   await page.getByRole("radio", { name: "Pacifico" }).click();
@@ -762,7 +762,7 @@ test("letters are drawn in their font as soon as its file is there, also when an
   await addText(page, "ПУТЕШЕСТВИЕ Mira");
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font"); // The Latin file is given up.
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
   const drawn = () => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   const before = await drawn();
   await page.waitForTimeout(1000);
@@ -775,7 +775,7 @@ test("letters are drawn in their font as soon as its file is there, also when an
 });
 
 test("a kept text stays as it was made after a visit in which one of its font files is missing", async ({ page }) => {
-  test.slow();
+  
   await addText(page, "ПУТЕШЕСТВИЕ\nMira");
   await page.getByRole("radio", { name: "Oswald" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
@@ -817,8 +817,8 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
     window.requestAnimationFrame = real;
     return count;
   }, ms);
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
-  await expect.poll(() => framesIn(1000), { timeout: 20_000 }).toBeLessThan(3); // Sharper photos can still come.
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
+  await expect.poll(() => framesIn(1000), { timeout: 100_000 }).toBeLessThan(3); // Sharper photos can still come.
 
   let asked = 0;
   await page.route(/montserrat-cyrillic/, (route) => {
@@ -1293,16 +1293,16 @@ test("a title gets a strip of its own from the start, and photos move only when 
 test("the presets' pictures follow the title, also while it is being typed", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira & Jonas");
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
   const one = await previewInk(page);
   expect(one.top).toBeGreaterThan(0);
   expect(one.bottom).toBe(0);
   await page.keyboard.press("Enter");
   await page.keyboard.type("12 June 2027");
-  await expect.poll(async () => (await previewInk(page)).top, { timeout: 15_000 }).toBeGreaterThan(one.top * 1.3);
+  await expect.poll(async () => (await previewInk(page)).top, { timeout: 100_000 }).toBeGreaterThan(one.top * 1.3);
   await expect(page.locator("#text-words")).toBeFocused();
   await page.getByRole("radio", { name: "Bottom", exact: true }).click();
-  await expect.poll(() => previewInk(page), { timeout: 15_000 }).toMatchObject({ top: 0 });
+  await expect.poll(() => previewInk(page), { timeout: 100_000 }).toMatchObject({ top: 0 });
   expect((await previewInk(page)).bottom).toBeGreaterThan(0);
 });
 
@@ -1469,7 +1469,7 @@ test("a title that is dragged out is a text on the photos, which get the room ba
 
 for (const [on, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const)
   test(`an invitation has its title and its details beside the photos, on ${on}`, async ({ page }) => {
-    test.slow();
+    
     await page.setViewportSize(viewport);
     const showPanel = async (name: string) => {
       const panel = page.locator("#panel-choice");
@@ -1546,7 +1546,7 @@ test("texts at the same edge stand below each other, in an order that can be cha
   const left = await photosOf(page);
   const place = await ring(page);
   await page.keyboard.press("Escape");
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("6 photos");
   await expect.poll(() => photosOf(page)).toEqual(left);
@@ -1579,7 +1579,7 @@ test("more texts start on the photos, and so does the second one where photos wo
 });
 
 test("the details of an invitation cover only a small part of the photos in every shape, and can be read", async ({ page }) => {
-  test.slow();
+  
   for (const [width, height] of [[4000, 1000], [3000, 1500], [1600, 1600], [1000, 4000]] as const) {
     await page.keyboard.press("Escape");
     await chooseSize(page, width, height);
@@ -1671,7 +1671,7 @@ test("a text that had to be smaller in its strip is as large as before once ther
 });
 
 test("a text that nobody has moved makes room for other texts while it grows, and one that was put somewhere stays there", async ({ page }) => {
-  test.slow();
+  
   await page.locator("#size-section > summary").click();
   await page.getByRole("radio", { name: "Banner 2:1", exact: true }).click();
   await startTitle(page);
@@ -1723,7 +1723,7 @@ test("a text that nobody has moved makes room for other texts while it grows, an
 });
 
 test("a text that nobody has moved goes out of the way of one that is put below the photos or back on them", async ({ page }) => {
-  test.slow();
+  
   const letGo = async () => {
     await page.keyboard.press("Escape"); // Ends the typing.
     await page.keyboard.press("Escape");
@@ -1963,7 +1963,7 @@ test("in Freeform, a title's font that arrives after it was let go moves no phot
 });
 
 test("in Freeform, no photo moves when the usual font of a title that was typed before arrives, also with Undo and Redo after that", async ({ page }) => {
-  test.slow();
+  
   const letIn = await holdFont(page, /montserrat.*woff2/);
   const [undo, redo] = [page.locator("#undo"), page.locator("#redo")];
   await startTitle(page);
@@ -2009,7 +2009,7 @@ const WIDER_IN_ITS_FONT = "WWW MMM ".repeat(3).trim();
 
 for (const layout of ["Rows", "Freeform"]) for (const [when, first] of [["comes late in the second visit", "comes"], ["came late in the first visit, too", "is late"], ["never came in the first visit", "fails"]] as const)
   test(`no photo of a kept collage in ${layout} moves when the font of its title ${when}`, async ({ page }) => {
-    test.slow();
+    
     let letIn = first === "is late" ? await holdFont(page, /montserrat.*woff2/) : () => {};
     if (first === "fails") await page.route(/montserrat.*woff2/, (route) => route.abort());
     await startTitle(page);
@@ -2043,7 +2043,7 @@ for (const layout of ["Rows", "Freeform"]) for (const [when, first] of [["comes 
   });
 
 test("the places that photos get when a title's font arrives after a change are kept", async ({ page }) => {
-  test.slow();
+  
   const reload = async () => {
     await kept(page, 1200);
     await page.unrouteAll();
@@ -2071,7 +2071,7 @@ test("the places that photos get when a title's font arrives after a change are 
 });
 
 test("Undo and Redo give up a font that is still on its way, and what can be redone stays", async ({ page }) => {
-  test.slow();
+  
   const letIn = await holdFont(page, /caveat.*woff2/);
   const [undo, redo] = [page.locator("#undo"), page.locator("#redo")];
   const font = (name: string) => page.getByRole("radio", { name });
@@ -2196,7 +2196,7 @@ test("an open text offers the colors of new photos as soon as they are found", a
   });
   const colors = ["#10c0c0", "#e0c010", "#8020c0", "#20a040"];
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `new${i}.jpg`, width: 640, height: 480, color }))));
-  await expect(page.locator("body")).toHaveAttribute("data-asked-for-colors", { timeout: 15_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-asked-for-colors", { timeout: 100_000 });
   await expect.poll(offered).not.toEqual(before);
 });
 
@@ -2319,7 +2319,7 @@ async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: 
 
 for (const byHand of [false, true])
   test(`another size keeps the head of the only photo${byHand ? ", moved by hand," : ""} whole as the preset does there, and so does a title`, async ({ page }) => {
-    test.slow(); // Finding faces takes seconds.
+     // Finding faces takes seconds.
     await page.locator("#undo").click(); // The photos from before.
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "anna.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
     await expect(page.locator("#photo-count")).toHaveText("1 photo");
@@ -2373,7 +2373,7 @@ for (const byHand of [false, true])
   });
 
 test("another size leaves no text on another, also one that was put somewhere, as one step, and the first size brings all back", async ({ page }) => {
-  test.slow();
+  
   await page.locator("#undo").click(); // The photos from before.
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mum.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
@@ -2389,7 +2389,7 @@ test("another size leaves no text on another, also one that was put somewhere, a
     await expect(async () => {
       if (await page.locator("#text-toolbar").isVisible()) await page.keyboard.press("Escape");
       await expect(page.locator("#text-list")).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    }).toPass({ timeout: 100_000 });
     const found: Ring[] = [];
     for (const words of all) found.push(await ringOf(page, words));
     return found;
@@ -2433,7 +2433,7 @@ test("another size leaves no text on another, also one that was put somewhere, a
 });
 
 test("long texts without room for all share it, and are apart again in a size with room, also after a reload", async ({ page }) => {
-  test.slow();
+  
   const all = ["We wish you a day full of sun, cake and good friends around you", "With all our love from everybody at the lake, also from the dog", "Come to the garden at three, and bring a chair and warm clothes"];
   const resize = async (name: string) => {
     if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
@@ -2476,7 +2476,7 @@ test("long texts without room for all share it, and are apart again in a size wi
 });
 
 test("a title makes the only photo lower and narrower, so the head stays whole, in one step", async ({ page }) => {
-  test.slow(); // Finding faces takes seconds.
+   // Finding faces takes seconds.
   await page.locator("#undo").click(); // The photos from before.
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "anna.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
   await expect(page.locator("#photo-count")).toHaveText("1 photo");

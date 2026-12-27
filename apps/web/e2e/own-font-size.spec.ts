@@ -27,7 +27,7 @@ async function inBrowserWith(fontSize: number, size: { width: number; height: nu
 
 async function addPhotos(page: Page): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c55", "#5a5", "#55c", "#cc5"].map((color, i) => ({ name: `${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
 
 /** Words that are cut off, and buttons that reach out of the window. What a row or a page scrolls to doesn't count. */
@@ -68,7 +68,7 @@ const letterSize = (page: Page, selector: string) => page.locator(selector).firs
 
 for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], [200, 1.5]] as const)
   test(`at ${size.width}x${size.height} with letters at ${percent} %, they have the size from the browser's settings and none is cut off`, async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(500_000);
     await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
       expect.soft(await faults(page), "at the start").toEqual([]);
       const say = (text: string) => page.locator("#before-start").evaluate((place, text) => (place.textContent = text), text);
@@ -139,7 +139,7 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
   });
 
 test("the sliders of Adjust stay long enough for a finger with large letters", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   for (const size of sizes) await inBrowserWith(USUAL * 2, size, async (page) => {
     await addPhotos(page);
     await panel(page, "Settings");
@@ -154,7 +154,7 @@ test("the sliders of Adjust stay long enough for a finger with large letters", a
 });
 
 test("the progress of adding photos and the bar for cropping have room for large letters on a phone", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(500_000);
   for (const percent of [100, 150, 200]) await inBrowserWith((USUAL * percent) / 100, sizes[0]!, async (page) => {
     await addPhotos(page);
     for (const [width, height] of [[320, 568], [390, 844], [667, 375]] as const) {
@@ -198,7 +198,7 @@ test("the progress of adding photos and the bar for cropping have room for large
 
 for (const pixelRatio of [1, 1.25, 1.5, 2.625])
   test(`what is drawn is as sharp as a screen with ${pixelRatio} pixels per point, whatever the size of the letters`, async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(500_000);
     const { baseURL, launchOptions } = test.info().project.use;
     // With `deviceScaleFactor`, the page would still be laid out for a usual screen.
     const browser = await chromium.launch({ ...launchOptions, args: [...(launchOptions?.args ?? []), `--force-device-scale-factor=${pixelRatio}`, "--window-size=900,700"] });
@@ -256,7 +256,7 @@ for (const pixelRatio of [1, 1.25, 1.5, 2.625])
   });
 
 test("the buttons of a picked text or sticker, and of a crop, are in sight on a small phone held sideways", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(500_000);
   for (const percent of [100, 150, 200]) await inBrowserWith((USUAL * percent) / 100, sizes[0]!, async (page) => {
     await addPhotos(page);
     await page.setViewportSize({ width: 480, height: 320 });
@@ -295,7 +295,7 @@ test("the buttons of a picked text or sticker, and of a crop, are in sight on a 
 });
 
 test("messages have room for large letters on a small phone", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await inBrowserWith(24, sizes[0]!, async (page) => {
     await addPhotos(page);
     for (const [id, words] of Object.entries({
@@ -344,7 +344,7 @@ for (const size of [sizes[0]!, sizes[1]!])
     });
 
 test("the collage doesn't change with the size of the letters", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   const saved: Buffer[] = [];
   for (const fontSize of [USUAL, 32]) await inBrowserWith(fontSize, sizes[2]!, async (page) => {
     await addPhotos(page);

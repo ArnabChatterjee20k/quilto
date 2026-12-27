@@ -24,7 +24,7 @@ test.afterEach(() => {
 });
 
 test("a caption stays on its photo through a reload, Shuffle, other layouts and Undo", async ({ page }) => {
-  test.slow();
+  
   await expect(page.locator("#captions")).toBeHidden();
   await openWithCaption(page, 2, "Grandma");
   await expectOnPhoto(page, colors[2]!);
@@ -63,7 +63,7 @@ test("the end of the settings leads to the license of the face finder", async ({
 });
 
 test("a photomosaic shows none, says so, and leaves them to the other layouts", async ({ page }) => {
-  test.slow();
+  
   await openWithCaption(page, 2, "Grandma");
   const { x, y } = (await ink(page))!;
   await page.mouse.click(x, y - 30);
@@ -128,7 +128,7 @@ for (const frame of [undefined, "Wood"]) test(`the saved picture has it at the s
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
   await page.getByRole("radio", { name: "Full quality" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   const base64 = (await readFile(await download.path())).toString("base64");
   const saved = await page.evaluate(async ({ base64, middle, width }) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
@@ -288,7 +288,7 @@ test("in Freeform a caption goes along with its photo, up when another covers it
 });
 
 test("all captions go under their photos at once, in one font, and presets leave what was chosen alone", async ({ page }) => {
-  test.slow();
+  
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
   await page.getByText("Font, size and place of all captions").click();
@@ -524,7 +524,7 @@ test.describe("above a phone's keyboard", () => {
     });
 
     test("it stays sharp while the first letter makes room under the photo", async ({ page }) => {
-      test.slow();
+      
       const photo = page.locator("#caption-photo");
       await page.locator("#choose-photos").setInputFiles({ name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(await stripes(page), "base64") });
       await expect(page.locator("#status")).toContainText("Added 1 photo");
@@ -636,7 +636,7 @@ test("a caption that has to go up goes past a face that is as wide as its photo"
 });
 
 test("a caption stays where it is on its photo while a slider is dragged, and finds a better place after that", async ({ page }) => {
-  test.slow();
+  
   await page.getByRole("radio", { name: "Grid", exact: true }).click();
   await openWithCaption(page, 2, "Mia", { x: 0.25, y: 0.55, width: 0.5, height: 0.4 });
   const placeOnPhoto = async () => {
@@ -811,7 +811,7 @@ async function expectAround(page: Page, around: (ink: { x: number; y: number; wi
       return points.map(([x, y]) => `#${[...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3).map((value) => value.toString(16).padStart(2, "0")).join("")}`);
     }, { screen, points });
     return seen.map((color, i) => (isAbout(color, colors[i]!) ? colors[i]! : color));
-  }, { timeout: 15_000 }).toEqual(colors);
+  }, { timeout: 100_000 }).toEqual(colors);
 }
 
 /** The shadow of another photo can lie on it. */

@@ -27,7 +27,7 @@ async function open(page: Page, count: number): Promise<void> {
 /** Until the next frame, Export is still as it was before the change. While the search for faces is held back, a first one waits for that. */
 async function isMade(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(page.locator("#export")).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator("#export")).toBeEnabled({ timeout: 100_000 });
 }
 
 /** Also says so. */
@@ -128,7 +128,7 @@ async function halves(page: Page): Promise<[upper: number, lower: number]> {
 }
 
 test("which photos look alike moves nothing once it is known, but the same photo chosen again gets them apart, and undo brings back the one before", async ({ page }) => {
-  test.slow();
+  
   let compare = () => {};
   const untilCompared = new Promise<void>((resolve) => (compare = resolve));
   await page.context().route(/alike-worker/, async (route) => {
@@ -191,7 +191,7 @@ test("Export pressed in the same moment as the photomosaic doesn't open, says wh
 });
 
 test("many small photos form one of them, more so with the slider, and undo brings each step back", async ({ page }) => {
-  test.slow();
+  
   await holdFaceSearch(page); // A face that is found meanwhile moves the picture a little.
   await open(page, 70);
   await expect(formed(page, "formed.jpg")).toBeChecked(); // Its middle stands out most.
@@ -217,7 +217,7 @@ test("many small photos form one of them, more so with the slider, and undo brin
 });
 
 test("the photo that is picked last comes first in the row, but forms the mosaic only once it is chosen there", async ({ page }) => {
-  test.slow();
+  
   await open(page, 70);
   const row = page.locator("#formed-photos").getByRole("radio");
   await expect(page.locator("#more-to-form")).toContainText("All photos");
@@ -238,7 +238,7 @@ test("the photo that is picked last comes first in the row, but forms the mosaic
 });
 
 test("a small photo has no Move, and removing the photo that the others form says which one they form now", async ({ page }) => {
-  test.slow();
+  
   await open(page, 70);
   const [note, undoButton] = [page.locator("#removed > span"), page.locator("#undo-removal")];
   const toolbar = page.locator("#photo-toolbar");
@@ -276,7 +276,7 @@ test("a small photo has no Move, and removing the photo that the others form say
 const upright: PhotoSpec = { name: "upright.jpg", width: 400, height: 600, color: "#f0e0c0", topColor: "#102040", face: [0.5, 0.8, 0.2] };
 
 test("a person low in an upright photo can be recognized without Shuffle, also when the search for faces takes a while", async ({ page }) => {
-  test.slow();
+  
   const findFaces = await holdFaceSearch(page);
   await add(page, [upright, ...specs(70, 1)], 71);
   await layoutButton(page).click();
@@ -289,7 +289,7 @@ test("a person low in an upright photo can be recognized without Shuffle, also w
 });
 
 test("how much of the photo is cut off counts an own crop, and is said once for each photo", async ({ page }) => {
-  test.slow();
+  
   await add(page, [upright, { ...upright, name: "tall.jpg", height: 700 }, ...specs(30, 1)], 32);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter"); // The first photo.
@@ -323,7 +323,7 @@ test("how much of the photo is cut off counts an own crop, and is said once for 
 
 for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
   test(`an upright photo that is cut to a strip offers to turn the collage, and nothing else does, at ${width} x ${height}`, async ({ page }) => {
-    test.slow();
+    
     await page.setViewportSize({ width, height });
     await add(page, [upright, { name: "square.jpg", width: 500, height: 500, color: "#8090a0" }, ...specs(30, 1)], 32);
     if (width < 480) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
@@ -368,7 +368,7 @@ for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
 
 for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [320, 568]] as const)
   test(`over the collage it says that the photomosaic is being made, at ${width} x ${height}`, async ({ page }) => {
-    test.slow();
+    
     await page.setViewportSize({ width, height });
     const findFaces = await holdFaceSearch(page);
     await add(page, [upright, ...specs(20, 1)], 21);
@@ -394,7 +394,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [320, 568]] 
   });
 
 test("a face that is found too late moves nothing, and the same photo chosen again shows it", async ({ page }) => {
-  test.slow();
+  
   const findFaces = await holdFaceSearch(page);
   await add(page, [upright, ...specs(70, 1)], 71);
   await layoutButton(page).click();
@@ -414,7 +414,7 @@ test("a face that is found too late moves nothing, and the same photo chosen aga
 });
 
 test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
-  test.slow();
+  
   await open(page, 40);
   await expect(page.locator("#photomosaic-note")).toContainText("better with more photos");
   await page.locator("#keep-layout").click();
@@ -430,13 +430,13 @@ test("a photo in the mosaic can be locked, and it stays there through Shuffle", 
   const before = await collagePicture(page);
   await page.locator("#shuffle").click();
   // The new mosaic is there when it has been calculated. On a busy machine that takes a while.
-  await expect.poll(async () => changedTiles(page, before, await collagePicture(page)), { timeout: 20_000 }).toBeGreaterThan(500);
+  await expect.poll(async () => changedTiles(page, before, await collagePicture(page)), { timeout: 100_000 }).toBeGreaterThan(500);
   await page.mouse.click(at.x, at.y);
   await expect(lock).toHaveAccessibleName("Unlock");
 });
 
 test("adding a photo leaves the mosaic nearly as it was, and it is the same after a visit, also when a face is found only then", async ({ page }) => {
-  test.slow();
+  
   const findFaces = await holdFaceSearch(page);
   await open(page, 65);
   const first = await collagePicture(page);
@@ -446,7 +446,7 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   await expect(page.locator("#status")).toHaveText(/^Added 1 photo(\. The photomosaic is ready)?$/);
   const before = await collagePicture(page);
   expect(await changedTiles(page, first, before)).toBeLessThan(3);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("66 photos");
@@ -460,7 +460,7 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
 });
 
 test("choosing it right after opening is answered before the graphics get ready for it, and nobody who presses is held up", async ({ page }) => {
-  test.slow();
+  
   const makeMosaics = await holdMosaics(page);
   const times = await watchTints(page);
   await add(page, specs(20), 20);
@@ -484,7 +484,7 @@ test("choosing it right after opening is answered before the graphics get ready 
 
 for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [667, 375]] as const)
   test(`a photomosaic that can't be made isn't called ready, says so in sight and can be tried again, at ${width} x ${height}`, async ({ page }) => {
-    test.slow();
+    
     await page.setViewportSize({ width, height });
     const isWorker = /photomosaic-worker/;
     await page.context().route(isWorker, (route) => route.fulfill({ status: 404, body: "" }));

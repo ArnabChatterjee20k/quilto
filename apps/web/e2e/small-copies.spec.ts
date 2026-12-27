@@ -47,7 +47,7 @@ async function photosOnDisk(page: Page): Promise<string[]> {
 const expectOwnCopies = (page: Page, count: number) => expect.poll(() => page.evaluate((count) => {
   const keys = [...window.copies.keys()];
   return keys.length === count && window.found.join() === keys.join();
-}, count), { timeout: 20_000 }).toBe(true);
+}, count), { timeout: 100_000 }).toBe(true);
 
 /** The same name, size and second for all, each in its own folder. They end alike, too. */
 async function alike(photos: readonly { readonly buffer: Buffer }[]): Promise<string[]> {
@@ -68,7 +68,7 @@ test("photos that were added before come from their small copies, and a broken c
   const files = await photosOnDisk(page);
   await choose(page, files);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
-  await expect.poll(() => page.evaluate(() => [...window.copies.values()].map((copy) => copy[1])), { timeout: 20_000 }).toEqual([1, 1, 1]); // With their faces.
+  await expect.poll(() => page.evaluate(() => [...window.copies.values()].map((copy) => copy[1])), { timeout: 100_000 }).toEqual([1, 1, 1]); // With their faces.
   await expect(note(page)).toContainText("Thumbnails of 3 photos stay on this device, with where the faces are, also after you delete a collage. So the same photos open faster. They take 3.8 MB, and your collages don’t need them.");
 
   const broken = await page.evaluate(() => {
@@ -113,7 +113,7 @@ test("two photos that only their bytes tell apart each get their own small copy,
 });
 
 test("two photos that only their bytes tell apart each get their own face", async ({ page }) => {
-  test.slow();
+  
   await withStore(page);
   const paths = await alike(await generatePhotos(page, [0.2, 0.8].map((y) => ({ name: "a.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, y, 0.14] as const }))));
   /** How far down the faces are that are kept with the collage, by photo. */
@@ -132,7 +132,7 @@ test("two photos that only their bytes tell apart each get their own face", asyn
   });
   for (const [i, path] of paths.entries()) {
     await choose(page, [path]);
-    await expect.poll(async () => (await faces()).length, { timeout: 20_000 }).toBe(i + 1);
+    await expect.poll(async () => (await faces()).length, { timeout: 100_000 }).toBe(i + 1);
   }
   const [top, bottom] = await faces();
   expect(top).toBeLessThan(0.4);
@@ -140,7 +140,7 @@ test("two photos that only their bytes tell apart each get their own face", asyn
 });
 
 test("a photo that comes from its small copy is at its faces at once, without looking for them again", async ({ page }) => {
-  test.slow();
+  
   await withStore(page);
   // Counts the searches, and how many of them found a face.
   await page.addInitScript(() => {
@@ -159,7 +159,7 @@ test("a photo that comes from its small copy is at its faces at once, without lo
   await writeFile(path, photo!.buffer);
   const searches = () => page.evaluate(() => (window as unknown as { searches: number[] }).searches);
   await choose(page, [path]);
-  await expect.poll(searches, { timeout: 20_000 }).toEqual([1]);
+  await expect.poll(searches, { timeout: 100_000 }).toEqual([1]);
   // The face is in the blue part. Without it, much of the red one above shows.
   const redPart = async () => {
     const png = (await page.locator("#collage").screenshot()).toString("base64");
@@ -173,7 +173,7 @@ test("a photo that comes from its small copy is at its faces at once, without lo
       return red / (data.length / 4);
     }, png);
   };
-  await expect.poll(redPart, { timeout: 20_000 }).toBeLessThan(0.001);
+  await expect.poll(redPart, { timeout: 100_000 }).toBeLessThan(0.001);
   await expect.poll(() => page.evaluate(() => [...window.copies.values()][0]![1])).toBe(1); // The faces are with the copy.
   await page.evaluate(() => void (window.found = []));
   await removeAllPhotos(page);

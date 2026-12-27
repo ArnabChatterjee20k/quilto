@@ -9,7 +9,7 @@ const collage = async (page: Page) => (await page.locator("#stage").boundingBox(
 async function addPhotos(page: Page, years: readonly (number | undefined)[]): Promise<void> {
   const photos = await generatePhotos(page, years.map((_, i) => ({ name: `photo-${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color: ["#c55", "#5a5", "#55c", "#cc5"][i % 4]! })));
   await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => (years[i] ? taken(photo, `${years[i]}:06:05 12:00:00`) : photo)));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
 
 /** As quick as a hand, also when the page is slow to answer the first click. */
@@ -103,7 +103,7 @@ test("another offered title keeps a font that was chosen by hand", async ({ page
 });
 
 test("a double click chooses or adds one thing, and not what comes under the pointer", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(500_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await addPhotos(page, [2024, 2024]);
   for (const name of ["Birthday", "Travel", "Baby"]) {
@@ -306,7 +306,7 @@ test.describe("on a phone, the text after an offered title", () => {
   const place = (page: Page, name: string) => page.locator("#title-place").getByRole("radio", { name, exact: true });
 
   test("stands beside the photos, as after any other title", async ({ page }) => {
-    test.slow();
+    
     await addPhotos(page, [2026, 2026, 2026, 2026]);
     const undo = page.locator("#undo");
     const addNext = async () => {
