@@ -578,7 +578,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     layout = { ...layout, order: withoutGaps(before, goneIds, locked).map((id) => withSpaces.photoIds.indexOf(id)) };
   }
   return {
-    ...withSpaces, layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpaces, layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds, layout.kind === "shape"),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
@@ -695,14 +695,15 @@ export function withCaptionSide(captions: CollageChoices["captions"], photoId: s
   return { ...captions, [photoId]: { words: caption.words, ...(side && { side }) } };
 }
 
-/** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
-function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: ReadonlySet<string>): CollageChoices["placesTaken"] {
+/** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own, which only `isShape` notes: there, whoever was placed by hand stays. */
+function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: ReadonlySet<string>, isShape: boolean): CollageChoices["placesTaken"] {
   const left: [string, string][] = [];
   for (const id of Object.keys(placesTaken)) {
     if (goneIds.has(id)) continue;
     let place = placesTaken[id]!;
     for (let i = 0; i < goneIds.size && goneIds.has(place); i++) place = placesTaken[place] ?? id;
-    if (place !== id && !goneIds.has(place)) left.push([id, place]);
+    if (goneIds.has(place)) place = id;
+    if (place !== id || isShape) left.push([id, place]);
   }
   return Object.fromEntries(left);
 }
@@ -727,19 +728,25 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 
 /**
  * What a change means for which photo is where in a shape: once, when the shape or the canvas changes, photos come, or the same shape is chosen again without an
- * order, people go where nothing cuts them. After that everybody stays, and when photos go, the others only close the gap, except for people that this would cut. Locked photos stay anyway. `photosOf` gives the photos with their faces.
+ * order, people go where nothing cuts them. After that everybody stays, and when photos go, the others only close the gap, except for people that this would cut, unless it `placesEverybody`. Locked photos stay anyway. `photosOf` gives the photos with their faces.
  */
-export const withShapeOrder = (after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices => inOneGo(shapeOrderInSteps(after, before, photosOf));
+export const withShapeOrder = (after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], placesEverybody = false): CollageChoices => inOneGo(shapeOrderInSteps(after, before, photosOf, placesEverybody));
+
+/** Photos went from the open page, and nothing else came. Spreading them over pages makes new pages. */
+export function arePhotosRemoved(after: CollageChoices, before: CollageChoices): boolean {
+  if (after.pageId !== before.pageId || after.photoIds.length >= before.photoIds.length) return false;
+  const known = new Set(before.photoIds);
+  return after.photoIds.every((id) => known.has(id));
+}
 
 /** The same with a stop after every small part of the work, or without any when nobody has to move. */
-export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): Generator<void, CollageChoices> {
+export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], placesEverybody = false): Generator<void, CollageChoices> {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
   if (!shape || after === before) return after;
   if (isByDate(after) && shape.byDate === "done" && isSameSetInOtherOrder(after.photoIds, before.photoIds)) return yield* shapeOrderInSteps({ ...after, layout: withoutDates(shape) }, before, photosOf);
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
-  const known = new Set(before.photoIds);
-  if (isSameShape && !before.isFreeform && isSame(after.size, before.size) && after.photoIds.length < before.photoIds.length && after.photoIds.every((id) => known.has(id))) return yield* withPeopleStillWhole(after, before, photosOf);
+  if (!placesEverybody && isSameShape && !before.isFreeform && isSame(after.size, before.size) && arePhotosRemoved(after, before)) return yield* withPeopleStillWhole(after, before, photosOf);
   const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
   if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return withRowsKept(after, before);
   const { order, rowsFor: _, ...unordered } = shape, shaped = isSameShape && order ? { ...unordered, order } : unordered;

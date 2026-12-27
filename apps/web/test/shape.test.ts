@@ -3,8 +3,9 @@ import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos, sha
 import type { Photo } from "@quilto/engine";
 import { collageFrom, hasSameLook, isByDate, isOrderDue, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withEverybodyInShape, withoutPhotos, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { photosCuttingFaces } from "../src/cut-faces.ts";
+import { inOneGo, photosCuttingFaces, placesShowingAgain } from "../src/cut-faces.ts";
 import { ARROW_FORMAT, KEPT_FORMAT, readCollage, SHAPE_FORMAT } from "../src/kept-collage.ts";
+import { spreadByDate } from "../src/pages.ts";
 import { looksDifferent } from "../src/visible-change.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
@@ -84,12 +85,66 @@ it("only closes the gap when a photo is removed, except for people it would cut,
       // Whoever was placed by hand stays, also when the other photo of that swap is the one removed.
       const byHand = { ...shape, placesTaken: Object.fromEntries(inGap.map((id) => [id, gone[0]!])) };
       expect(placesOf(remove(byHand, gone))).toEqual(left);
+      // And so does a photo with a crop by hand, whether it is cut or would have to make room.
+      for (const hasCrop of [(id: string) => inGap.includes(id), (id: string) => !inGap.includes(id)]) {
+        const cropped = { ...shape, crops: Object.fromEntries(shape.photoIds.filter(hasCrop).map((id) => [id, { zoom: 1, y: 0.4 }])) };
+        const placed = placesOf(remove(cropped, gone));
+        for (const [i, id] of left.entries()) if (cropped.crops[id!]) expect(placed[i]).toBe(id);
+      }
     }
     const locked = { ...shape, lockedPhotoIds: [before[7]!, before[29]!] };
     const after = placesOf(remove(locked, [before[2]!]));
     expect([after[7], after[28]]).toEqual([before[7], before[29]]); // The last place is gone.
   }
   expect(trades).toBeGreaterThan(2);
+});
+
+/** In every other photo, people stand on both sides. */
+const groupsIn = ({ photoIds }: Pick<CollageChoices, "photoIds">): Photo[] => photoIds.map((id) => {
+  const i = Number(id.slice(6));
+  return { id, width: [900, 600, 700][i % 3]!, height: 700, ...(i % 2 === 0 && { crop: { zoom: 1, faces: [0.06, 0.74].map((x) => ({ x, y: 0.12, width: 0.2, height: 0.25 })) } }) };
+});
+
+it("leaves a photo that was swapped by hand where it is, also when others go after its partner", () => {
+  const many = { ...grid, photoIds: idsOf(40) };
+  const laid = withShapeOrder({ ...many, layout: { kind: "shape", form: "heart" } }, many, groupsIn);
+  const remove = (choices: CollageChoices, id: string) => withShapeOrder(withoutPhotos(choices, new Set([id])), choices, groupsIn);
+  for (const [first, partner] of [["photo-2", "photo-9"], ["photo-8", "photo-21"], ["photo-14", "photo-30"], ["photo-26", "photo-3"]] as const) {
+    const alone = remove(withShapeOrder({ ...laid, ...photosSwapped(laid, first, partner) }, laid, groupsIn), partner);
+    for (const third of alone.photoIds.filter((id) => id !== first)) {
+      const before = placesOf(alone).filter((id) => id !== third);
+      expect(placesOf(remove(alone, third)).indexOf(first), `${first}, then ${third}`).toBe(before.indexOf(first));
+    }
+  }
+});
+
+it("trades with the nearest photo that shows everybody", () => {
+  const ids = ["far", "near", "group", "next"];
+  const at = (widths: readonly number[]) => ({
+    collage: collageFrom({ ...grid, photoIds: ids }, 4), ids, angles: undefined, placements: Float32Array.from([0, 1200, 1800, 2400].flatMap((x, i) => [x, 0, widths[i]!, 400])),
+    photos: ids.map((id) => ({ id, width: 900, height: 600 })), crops: ids.map((id) => (id === "group" ? { zoom: 1, faces: [0.02, 0.78].map((x) => ({ x, y: 0.3, width: 0.2, height: 0.3 })) } : undefined)),
+  });
+  expect(inOneGo(placesShowingAgain(at([600, 600, 600, 600]), at([600, 600, 300, 300]), new Set()))).toEqual([0, 2, 1, 3]);
+});
+
+it("places everybody after a removal when their faces weren't known before it", () => {
+  const nobody = (choices: Pick<CollageChoices, "photoIds">) => groupsIn(choices).map(({ crop: _, ...photo }) => photo);
+  const many = { ...grid, photoIds: idsOf(60) };
+  const early = withShapeOrder({ ...many, layout: { kind: "shape", form: "heart" } }, many, nobody);
+  const without = withoutPhotos(early, new Set(["photo-0"]));
+  expect(placesOf(withShapeOrder(without, early, nobody))).toEqual(placesOf(early).filter((id) => id !== "photo-0"));
+  expect(placesOf(withShapeOrder(without, early, groupsIn, true))).not.toEqual(placesOf(withShapeOrder(without, early, groupsIn)));
+});
+
+it("lays the first of several pages as if nobody had been removed", () => {
+  const at = (id: string) => 1000 - Number(id.slice(6));
+  for (const [count, pages] of [[30, 2], [40, 2], [60, 3]] as const) {
+    const all = { ...grid, photoIds: idsOf(count) };
+    const arrow = withArrowByDate(withShapeOrder({ ...all, layout: { kind: "shape", form: "arrow", byDate: "due" } }, all, groupsIn), at, groupsIn);
+    const spread = spreadByDate(arrow, pages, at);
+    expect(spread.photoIds.length).toBeLessThan(count);
+    expect(withShapeOrder(spread, arrow, groupsIn)).toEqual(withShapeOrder(spread, arrow, groupsIn, true));
+  }
 });
 
 it("sorts an arrow again when photos come or its size changes, until somebody moves photos by hand", () => {
