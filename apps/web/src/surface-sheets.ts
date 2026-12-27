@@ -19,7 +19,10 @@ let worker: Promise<Worker> | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Draws a surface in a worker: working it out can take seconds, and the page would stand still for as long. */
-export const drawSheet: DrawSheet = (request) => sheetOf(request);
+export const drawSheet: DrawSheet = (request) => {
+  const began = performance.now(), before = waiting.size;
+  return sheetOf(request).finally(() => console.log("PICTURE surface", request.background.surface, request.side, request.isForScreen ? "screen" : "preview", request.isQuick, "behind", before, Math.round(performance.now() - began), "ms"));
+};
 
 const sheetOf = (request: SheetRequest, onGoingOn?: () => void) => new Promise<SurfaceAnswer["sheet"]>((done, failed) => {
   const id = ++lastId;

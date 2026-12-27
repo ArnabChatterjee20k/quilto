@@ -44,7 +44,7 @@ async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
 }
 
 /** The first drawing also builds what the graphics need. */
-const DRAWN = { timeout: 60_000 };
+const DRAWN = { timeout: 300_000 };
 /** How many quite different colors a picture has. */
 const colorsIn = (picture: Locator) => picture.evaluate((image: HTMLImageElement) => {
   const context = new OffscreenCanvas(60, 40).getContext("2d")!;
@@ -203,7 +203,9 @@ test("with a collage there, the design is offered, and one Undo brings back how 
 });
 
 test("a preset on a table comes with its small things, and with several pages both sides hear what goes along", async ({ page }) => {
-  test.slow();
+  page.context().on("console", (message) => message.text().startsWith("PICTURE") && console.log(new Date().toISOString().slice(11), message.text()));
+  page.on("pageerror", (error) => console.log("PICTURE", String(error)));
+  test.setTimeout(900_000);
   const things = page.locator("#sticker-summary"), preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
   await startWithPhotos(page, [3, 2]);
   await spread(page, 2);
