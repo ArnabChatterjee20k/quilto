@@ -5045,6 +5045,42 @@ test.describe("puts nothing in the page anew that stays the same, because the br
     await page.mouse.up();
   });
 
+  for (const layout of ["Freeform", "Grid"] as const) test(`${layout === "Grid" ? "swapping" : "moving"} a photo doesn’t ask in each step how large the window is or what is shown`, async ({ page }) => {
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    await nextFrame(page);
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    const to = (by: number) => page.mouse.move(x + width / 3 + by, y + height / 3 + by);
+    await to(0);
+    await page.mouse.down();
+    for (let i = 0; i < 4; i++) {
+      await to(8 + i * 6);
+      await nextFrame(page);
+    }
+    await page.waitForTimeout(700); // What only comes once after a pause is no part of a step.
+    await page.evaluate(() => {
+      const asked: string[] = [];
+      Object.assign(window, { asked });
+      const { checkVisibility } = Element.prototype;
+      Element.prototype.checkVisibility = function (...options) {
+        asked.push(`shown: ${this.id || this.localName}`);
+        return checkVisibility.apply(this, options);
+      };
+      for (const name of ["clientWidth", "clientHeight"] as const) {
+        const { get } = Object.getOwnPropertyDescriptor(Element.prototype, name)!;
+        Object.defineProperty(Element.prototype, name, { configurable: true, get(this: Element) {
+          asked.push(`${name}: ${this.id || this.localName}`);
+          return get!.call(this);
+        } });
+      }
+    });
+    for (let i = 4; i < 12; i++) {
+      await to(8 + i * 6);
+      await nextFrame(page);
+    }
+    expect(await page.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual([]);
+    await page.mouse.up();
+  });
+
   test("zooming and panning", async ({ page }) => {
     const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
     await page.mouse.move(x + width / 2, y + height / 2);
