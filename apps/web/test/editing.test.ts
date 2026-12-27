@@ -8,6 +8,7 @@ import { startingFrame } from "../src/collage-frame.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SWAP_PHOTOS } from "../src/editing.ts";
+import { withPageAdded, withPageOpen } from "../src/pages.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -429,4 +430,10 @@ test("knows which photos the person swapped, and not those that Shuffle did", ()
   editing.undo();
   editing.undo();
   expect(swapped()).toEqual([]);
+});
+
+test("photos swapped by hand are still known once another page is open", () => {
+  const first = withPageOpen({ ...withPageAdded({ ...startingChoices, photoIds: ["a", "b", "c"] }), photoIds: ["d", "e"] }, 0);
+  const swapped = { ...first, ...photosSwapped(first, "a", "c") };
+  expect([...photosSwappedByHand({ current: withPageOpen(swapped, 1), undoSteps: [{ label: SWAP_PHOTOS, state: first }] })].sort()).toEqual(["a", "c"]);
 });

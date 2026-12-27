@@ -6,9 +6,11 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 
 export interface PhotosToSort {
   sortOut(): readonly SortGroup[];
-  /** Another object after photos came or went. */
-  readonly photoIds: readonly string[];
+  /** Another one after photos of any page came, went or were moved, or the person did something with one. */
+  readonly state: string;
   look(groups: readonly SortGroup[]): void;
+  /** Whether the person did something with it, so that it stays. */
+  isChosen(photoId: string): boolean;
   /** Whether faces are still to be looked for in one of them. They say which photo is the best. */
   areFacesToCome(photoIds: readonly string[]): boolean;
   findFacesSooner(photoIds: readonly string[]): void;
@@ -42,12 +44,14 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   /** Added in this visit, and not answered. Kept photos that were opened again aren't among them. */
   const added = new Set<string>();
   let shown: readonly SortGroup[] = [];
-  let shownFor: object | undefined;
+  let shownFor: string | undefined;
   let faceWait: ReturnType<typeof setTimeout> | undefined;
   /** It has something to say once nothing else is said. */
   let turnWait: ReturnType<typeof setTimeout> | undefined;
   /** The photos that it waits for. */
   let awaitedIds: readonly string[] = [];
+  /** The line came before their faces were known, and can count others then. */
+  let isEarly = false;
 
   const groupsToShow = () => (added.size === 0 ? [] : photos.sortOut().filter(({ photoIds }) => photoIds.some((id) => added.has(id))));
 
@@ -68,17 +72,26 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   }
 
   function show(found: readonly SortGroup[] = groupsToShow()): void {
-    shownFor = photos.photoIds;
+    shownFor = photos.state;
     shown = found;
-    if (shown.length > 0) text.textContent = sortText(shown);
+    if (shown.length > 0) text.textContent = sortText(shown, photos.isChosen);
     if (note.hidden === (shown.length === 0)) return;
     keepFocus(() => (note.hidden = shown.length === 0));
     onShown();
   }
 
   function answer(): void {
-    for (const id of photos.photoIds) added.delete(id); // Other pages have photos of their own.
+    added.clear();
     show();
+  }
+
+  function ask(): void {
+    const found = groupsToShow();
+    awaitedIds = found.flatMap(({ kind, photoIds }) => (kind === "alike" ? photoIds : []));
+    isEarly = photos.areFacesToCome(awaitedIds);
+    if (!isEarly) return tell(found);
+    photos.findFacesSooner(awaitedIds);
+    faceWait ??= setTimeout(() => tell(), LONGEST_WAIT_MS);
   }
 
   element("look-through").addEventListener("click", () => {
@@ -93,18 +106,15 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
     add(photoIds) {
       for (const id of photoIds) added.add(id);
     },
-    ask() {
-      const found = groupsToShow();
-      awaitedIds = found.flatMap(({ kind, photoIds }) => (kind === "alike" ? photoIds : []));
-      if (!photos.areFacesToCome(awaitedIds)) return tell(found);
-      photos.findFacesSooner(awaitedIds);
-      faceWait ??= setTimeout(() => tell(), LONGEST_WAIT_MS);
-    },
+    ask,
     noteFaces() {
-      if (faceWait !== undefined && !photos.areFacesToCome(awaitedIds)) tell();
+      if (!isEarly || photos.areFacesToCome(awaitedIds)) return;
+      isEarly = false;
+      if (faceWait !== undefined) ask(); // With other people, the groups can be others.
+      else if (!note.hidden) show();
     },
     follow() {
-      if (!note.hidden && shownFor !== photos.photoIds) show();
+      if (!note.hidden && shownFor !== photos.state) show();
     },
     answer,
     get goesFirst() {

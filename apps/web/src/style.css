@@ -1477,6 +1477,15 @@ button.kept-collage:hover {
   }
 }
 
+/* Over the photos of its group, at the right. */
+.tick-group {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+
 /* One photo, large, over the list. */
 #photo-look {
   position: absolute;
