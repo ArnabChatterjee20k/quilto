@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -584,6 +584,7 @@ ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty)
 
 .folded > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* Long words must not make it wider. */
   gap: 18px;
 }
 
@@ -4873,6 +4874,14 @@ body[data-keyboard] {
 }
 
 @media (width < 480px) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+
   #export-scale ui-segmented-control-item {
     flex-direction: column;
     align-items: flex-start;

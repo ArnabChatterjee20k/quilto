@@ -2483,7 +2483,7 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await expect(checked).toHaveText("For a larger print, 84 × 59.4 cm");
 });
 
-for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1], [568, 320, 1]] as const) {
+for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1], [320, 568, 2], [568, 320, 1]] as const) {
   test(`at ${width} × ${height}, Export with ${pages === 1 ? "one page" : "two pages"} has what most don't change in two rows, and Save in sight`, async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width, height });
@@ -2496,7 +2496,13 @@ for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1
     const dialog = page.locator("#export-dialog ui-dialog-content"), save = page.locator("#save-picture");
     const [file, collageFile] = ["#export-file", "#collage-file"].map((id) => dialog.locator(id)) as [Locator, Locator];
     await page.locator("#export").click();
-    await expect(file.locator("> summary")).toContainText(/^File: PNG, full quality.*\d+ × \d+, about \d+ MB/);
+    await expect(file.locator("> summary")).toContainText(/^File: PNG, full quality.*\d+\s×\s\d+/);
+    if (pages > 1) {
+      await expect(file.locator("> summary")).toContainText(/2 pictures, page 1 has \d+\s×\s\d+$/);
+      await page.locator("#export-pages").getByRole("radio", { name: "This page" }).click();
+      await expect(file.locator("> summary")).toContainText(/full quality \d+\s×\s\d+, about \d+\sMB$/);
+      await page.locator("#export-pages").getByRole("radio", { name: "All 2 pages" }).click();
+    }
     await expect(collageFile.locator("> summary")).toContainText("To go on later or on another device");
     for (const inside of ["#export-format", "#export-scale", "#save-collage-file"]) await expect(dialog.locator(inside)).toBeHidden();
     await expect(save).toBeInViewport({ ratio: 1 });
@@ -2508,7 +2514,10 @@ for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1
     await dialog.getByRole("radio", { name: "JPEG" }).click();
     await dialog.getByRole("radio", { name: "Quick share" }).click();
     await expect(file.locator("> summary")).toContainText("JPEG, quick share");
+    if (pages > 1) await expect(file.locator("> summary")).toContainText(/2 pictures, each \d+\s×\s\d+, about \d+\sMB$/);
     await expect(save).toBeInViewport({ ratio: 1 });
+    const right = (part: string) => dialog.locator(part).evaluate((element) => element.getBoundingClientRect().right);
+    for (const part of ["#export-format", "#export-scale", "#export-scale [value=full-quality]"]) expect(await right(part)).toBeCloseTo(await right("#export-file"), 0);
     await page.screenshot({ path: test.info().outputPath("open.png") });
     const kind = page.locator("#export-kind");
     await kind.getByRole("radio", { name: "Video" }).click();
@@ -2524,6 +2533,62 @@ for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1
     await page.setViewportSize({ width: 1200, height: 800 });
     for (const inside of ["#export-format", "#export-scale", "#save-collage-file"]) await expect(dialog.locator(inside)).toBeVisible();
     for (const row of [file, collageFile]) await expect(row.locator("> summary")).toBeHidden();
+  });
+}
+
+for (const [width, height] of [[320, 568], [568, 320]] as const) {
+  test(`at ${width} × ${height}, all that has to be known before Save is in sight, or "Note below" leads to it`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await choose(page, await generatePhotos(page, [0, 1].map((i) => ({ name: `${i}.jpg`, width: 4000, height: 3000, color: "#2050d0" }))));
+    await page.locator("aside > details > summary", { hasText: /^\s*Background/ }).click();
+    await page.locator("#background-tab").getByRole("radio", { name: "None" }).click();
+    await page.setViewportSize({ width, height });
+    const dialog = page.locator("#export-dialog ui-dialog-content"), goToNote = page.locator("#go-to-note"), exportButton = page.locator("#export");
+    /** Above the buttons, which stay at the bottom. */
+    const expectSeen = async (note: string) => expect.poll(() => dialog.evaluate((content, note) => {
+      const { top, bottom, height } = content.querySelector(note)!.getBoundingClientRect();
+      return height > 0 && top >= content.getBoundingClientRect().top && bottom <= content.querySelector(".dialog-buttons")!.getBoundingClientRect().top;
+    }, note), { message: note }).toBe(true);
+    const expectWayTo = async (note: string) => {
+      await expect(goToNote).toBeInViewport({ ratio: 1 });
+      const { x, y, width, height } = (await goToNote.boundingBox())!;
+      await page.mouse.click(x + width / 2, y + height / 2); // A click by its name scrolls first.
+      await expectSeen(note);
+      await expect(page.locator(note)).toBeFocused();
+    };
+
+    await exportButton.click();
+    await openRow(page, "export-file");
+    await page.locator("#export-format").getByRole("radio", { name: "JPEG" }).click();
+    await page.keyboard.press("Escape");
+    await exportButton.click();
+    await expectSeen("#jpeg-note"); // At once, without the focus.
+    await expect(page.locator("#jpeg-note")).not.toBeFocused();
+    await dialog.evaluate((content) => content.scrollTo(0, 0)); // It isn't scrolled again.
+    await nextFrames(page);
+    expect(await dialog.evaluate((content) => content.scrollTop)).toBe(0);
+
+    // What somebody opens is in sight too, and it's there with Video.
+    for (const kind of ["Video", "Picture"]) {
+      await page.locator("#export-kind").getByRole("radio", { name: kind }).click();
+      const row = page.locator("#collage-file");
+      if (await row.evaluate((element: HTMLDetailsElement) => element.open)) await row.locator("> summary").click();
+      await openRow(page, "collage-file");
+      await expectSeen("#save-collage-file");
+    }
+
+    await page.evaluate(() => (StorageManager.prototype.estimate = async () => ({ usage: 0, quota: 1000 })));
+    await page.evaluate(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+    await page.keyboard.press("Escape");
+    await exportButton.click();
+    await expectSeen("#jpeg-note");
+    await expect(page.locator("#collage-file-note")).toHaveText("This device hasn’t enough room for it now.");
+    await expectWayTo("#collage-file-note"); // The next one, as the first is in sight.
+
+    await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+    await dialog.evaluate((content) => content.scrollTo(0, 0));
+    await expectWayTo("#video-white-note");
+    await expect(page.locator("#video-note")).toHaveText(/without sound\. A video can’t be see-through, so the background turns white\.$/);
   });
 }
 
