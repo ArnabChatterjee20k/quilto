@@ -25,6 +25,20 @@ describe("pages", () => {
     expect(withoutPage(withPageAdded(one), 1)).toEqual({ ...one, layout: one.layout });
   });
 
+  it("have an id that stays when they are moved, get other photos or change, and goes with them", () => {
+    const pagesIn = (choices: CollageChoices) => Array.from({ length: pageCount(choices) }, (_, i) => choicesOfPage(choices, i).pageId);
+    const [first, second, third] = pagesIn(three()) as [string, string, string], pages = withPageOpen(three(), 0);
+    expect(new Set([first, second, third]).size).toBe(3);
+    const [one, two, last] = pagesIn(pages);
+    expect(pagesIn(withPageMoved(pages, 0, 2))).toEqual([two, last, one]);
+    expect(pagesIn(withoutPage(pages, 0))).toEqual([two, last]); // Although this one has its photos now.
+    expect(pagesIn(withoutPage(pages, 1))).toEqual([one, last]);
+    expect(pagesIn(withPhotoOnPage(withPageOpen(pages, 1), "photo-0", 2))).toEqual([one, two, last]);
+    const added = pagesIn(withPageAdded(pages));
+    expect(added.toSpliced(1, 1)).toEqual([one, two, last]);
+    expect([one, two, last]).not.toContain(added[1]);
+  });
+
   it("spreads photos by date and opens the first page", () => {
     const pages = three();
     expect(photosOn(pages)).toEqual([["photo-0", "photo-1"], ["photo-2", "photo-3"], ["photo-4", "photo-5"]]);

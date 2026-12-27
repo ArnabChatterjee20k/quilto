@@ -5,7 +5,7 @@ import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
-import { placesInShape, roughShapePlaces, stepsInShape, usableOrder } from "./photo-shape.ts";
+import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
 import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
@@ -40,12 +40,6 @@ export function* placeLayoutInSteps(photos: readonly Photo[], collage: Collage):
   return { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) };
 }
 
-/** Like `placeLayout`, for a slider that would have to search the places in a shape anew at each step. Undefined where that is quick, or known already. */
-export function placeRoughly(photos: readonly Photo[], collage: Collage): TilePlacements | undefined {
-  const places = roughShapePlaces(photos, collage);
-  return places && collage.layout.kind === "shape" ? { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) } : undefined;
-}
-
 function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: number): Float32Array {
   const placements = new Float32Array(count * 4);
   usableOrder(order, count).forEach((photo, i) => {
@@ -58,7 +52,7 @@ function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: n
 const MOST_AT_SIDE = 0.45;
 
 /** The canvas without its margin, the strips for texts and the room of photos that go over to another page. */
-export function areaForPhotos({ canvas, margin: asked, titleRoom, sideRoom, gap }: Collage): Area {
+export function areaForPhotos({ canvas, margin: asked, titleRoom, sideRoom, gap = 0 }: Pick<Collage, "canvas" | "margin" | "titleRoom" | "sideRoom"> & Partial<Pick<Collage, "gap">>): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
   const { top, bottom } = stripsOf(titleRoom);

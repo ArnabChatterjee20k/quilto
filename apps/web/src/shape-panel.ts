@@ -51,7 +51,7 @@ let lastWords: Pick<ShapeLayout, "words" | "drawn"> = {};
 /** Call it with every change. */
 export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
   if (layout.kind !== "shape") return;
-  const { order, ...shape } = layout;
+  const { order, rowsFor, ...shape } = layout;
   last = shape;
   if (layout.words !== undefined) lastWords = { words: layout.words, drawn: layout.drawn };
 }

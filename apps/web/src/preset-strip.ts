@@ -1,18 +1,25 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
-import type { Collage, CollageLook, CollagePreset, CollageSticker, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
+import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import type { Collage, CollageLook, CollagePreset, CollageSticker, Idea, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, SuggestedPreset, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
+import { hasHadNone } from "./first-collage.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
 import { edgesOf, photoIdsOnPage, withoutEdges } from "./over-cut.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
+import { finishedWith, finishesFor } from "./finished-looks.ts";
+import type { Finish } from "./finished-looks.ts";
 import type { Freeform } from "./freeform.ts";
+import { createKeepChoices } from "./keep-choices.ts";
+import { createIdeaTiles } from "./idea-tiles.ts";
+import { loadSmallShade, shadeSheet } from "./later-shades.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
+import { drawnLight, shadeCanvas } from "./light-and-shadow.ts";
 import { createMyLooks } from "./my-looks.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
@@ -25,13 +32,11 @@ import { isTyping } from "./text-panel.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { createSuggestions } from "./suggestions.ts";
-import { reasonWhile, wordsFor } from "./suggestion-words.ts";
+import { linesFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
 import { colorOf } from "./background-choices.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
-import { loadSmallShade } from "./later-shades.ts";
-import { drawnLight, shadeCanvas } from "./light-and-shadow.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { createTitleOffer } from "./title-offer.ts";
@@ -51,6 +56,10 @@ const IN_MEMORY: CanvasRenderingContext2DSettings = { willReadFrequently: true }
 export interface PresetStrip {
   /** Adds the look in this file to the person's own. */
   openLook(file: File): Promise<void>;
+  /** What fits the photos, unless the person has opened a group. */
+  openForYou(): void;
+  /** It is open, or opens once the photos are there. It suggests several pages itself. */
+  readonly isForYouComing: boolean;
   /** For the first photos after a look was opened on the start page. */
   useWaitingLook(): void;
   /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
@@ -98,6 +107,9 @@ const JUST_CHOSEN_MS = 1000;
 const MOST_BETTERING_MS = 40;
 /** A preset swaps photos for about so long, when everybody is wanted and the layout isn't kept. With 1,000 photos, one more look comes on top of it. */
 const MOST_SWAPPING_MS = 20;
+/** Looking which pictures are still right goes on in the next frame after this long. */
+const MOST_CHECKING_MS = 10;
+const DISABLED_AT_ONCE = 6;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
@@ -105,6 +117,18 @@ const ALL = "All";
 const FOR_YOU = "For you";
 /** The looks that the person saved. */
 const MINE = "Mine";
+
+/** What else can be made of the photos, by a tap in For you. */
+export interface IdeaCommands {
+  startPhotomosaic(): void;
+  /** All photos, on as many pages as usual. */
+  spreadOverPages(): void;
+  /** Whether this browser can make one. */
+  canMakeVideo(choices: CollageChoices): Promise<boolean>;
+  /** The line below the collage offers that already, or will again. */
+  isSpreadingOffered(): boolean;
+  openVideo(): void;
+}
 
 const isForLetters = (layout: Layout | undefined) => layout?.kind === "shape" && layout.form === "letters";
 
@@ -144,6 +168,7 @@ export function createPresetStrip(
   onColors: () => void,
   titles: TitleCommands,
   writeLetters: () => void,
+  ideaCommands: IdeaCommands,
   isInUse: () => boolean,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -159,7 +184,10 @@ export function createPresetStrip(
     return { id, name, group, item, picture, drawnFor: "", wideFor: "", wideLayout: undefined, changes };
   }
   const presetPreviews = presetsInOrder.map((preset) => {
-    const preview = createPreview(preset.id, preset.name, preset.group, (photos) => chosenPart(lookOf(preset, photosToSuit(photos))));
+    const preview = createPreview(preset.id, preset.name, preset.group, (photos) => {
+      const changes = chosenPart(lookOf(preset, photosToSuit(photos)));
+      return { ...changes, ...finishOf(preset.id, changes) };
+    });
     /** Why it fits these photos, below its name in For you. */
     const reason = document.createElement("small");
     preview.item.append(reason);
@@ -176,14 +204,20 @@ export function createPresetStrip(
     return item;
   }));
   /** The same choice where a phone held sideways has no room for all groups. */
+  /** Nobody has pressed one yet. */
+  let isGroupOpen = false;
+  let disablingFrame = 0;
+  const keepChoices = createKeepChoices();
   const groupList = element<HTMLSelectElement>("preset-group");
   groupList.append(...[FOR_YOU, ALL, MINE, ...presetGroups].map((group) => new Option(group)));
   groupList.value = ALL;
   groupList.addEventListener("change", () => {
+    isGroupOpen = true;
     groups.value = groupList.value;
     showGroup(groupList.value);
   });
   groups.addEventListener("valuechange", (event) => {
+    isGroupOpen = true;
     groupList.value = String(event.detail.value);
     showGroup(groupList.value);
   });
@@ -195,23 +229,81 @@ export function createPresetStrip(
     if (samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id))) return isFindingColors ? undefined : colors;
     findColorsForTexts();
     return undefined;
-  }, isInUse, () => {
+  }, () => shown.presetId, isInUse, () => {
     if (groups.value !== FOR_YOU) return;
+    if (rowShown) {
+      // Behind those that are there, which stay where they are.
+      showOnlyGroup(FOR_YOU);
+      mark();
+      noteOutdated();
+      requestFrame();
+      return announce("More presets for your photos");
+    }
     ignoreSecondTap(); // They come where nothing was.
     showGroup(FOR_YOU);
-    announce("Six presets for your photos");
+    announce("Presets for your photos");
   });
-  /** For each set of photos once, so they never change under a finger. Until then it says that it looks at the photos. */
+  /** Which six come after the first ones. Others begin with the first of them. */
+  let round = 0;
+  let finishedLooks: ReadonlyMap<string, Finish> = new Map();
+  let finishedFor: unknown;
+  /** What For you showed the last time: the first six, all, or nothing yet. */
+  let rowShown: readonly SuggestedPreset[] | undefined;
+  let canMakeVideo = false;
+  /** Only full rounds, so that the row stays as long as it is. */
+  const roundCount = () => Math.max(1, Math.floor((suggestions.suggested?.length ?? 0) / SUGGESTED_AT_ONCE) - 1);
+  function inRound(all: readonly SuggestedPreset[]): readonly SuggestedPreset[] {
+    const from = SUGGESTED_AT_ONCE * (round + 1);
+    return [...all.slice(0, SUGGESTED_AT_ONCE), ...all.slice(from, from + SUGGESTED_AT_ONCE)];
+  }
+  /** What a preset brings besides its own look, while For you shows it so. */
+  function finishOf(presetId: string, changes: Partial<CollageChoices>): Partial<CollageChoices> | undefined {
+    const finish = groups.value === FOR_YOU ? finishedLooks.get(presetId) : undefined;
+    return finish && finishedWith(finish, editing.choices, changes);
+  }
+  const ideaTiles = createIdeaTiles((idea: Idea) => {
+    if (idea.kind === "photomosaic") ideaCommands.startPhotomosaic();
+    else if (idea.kind === "video") ideaCommands.openVideo();
+    else if (idea.kind === "pages") ideaCommands.spreadOverPages();
+    else if (idea.kind === "year") chooseYear(idea.year);
+  }, () => {
+    round = (round + 1) % roundCount();
+    showOnlyGroup(FOR_YOU);
+    mark();
+    isMarkNew = false; // The new ones are what somebody wants to see.
+    const first = presetPreviews.find(({ id }) => id === inRound(suggestions.suggested!)[SUGGESTED_AT_ONCE]!.presetId)!.item;
+    first.scrollIntoView({ inline: "start", block: "nearest" });
+    if (round === 0) sayBeside("Those were all ideas. These are the first ones again.");
+    else announce("Six more ideas");
+    noteOutdated();
+    requestFrame();
+  });
+  /** For each set of photos once, so they never change under a finger. The first six are there at once, and until the others follow it says that it looks at the photos. */
   function showSuggested(group: string): readonly string[] {
     const isChosen = group === FOR_YOU;
-    const suggested = isChosen ? suggestions.suggested : undefined;
-    suggestions.noteWaiting(isChosen && !suggested);
+    const all = isChosen ? suggestions.suggested ?? suggestions.first : undefined;
+    if (isChosen) rowShown = all;
+    const isLooking = isChosen && !suggestions.suggested;
+    if (all && all !== finishedFor) [finishedFor, finishedLooks, round] = [all, finishesFor(all), 0];
+    const suggested = all && inRound(all);
+    if (suggestions.ideas.some(({ kind }) => kind === "video")) void ideaCommands.canMakeVideo(shown).then((can) => {
+      if (can === canMakeVideo) return;
+      canMakeVideo = can;
+      showIdeas();
+    });
+    showIdeas(isChosen);
+    suggestions.noteWaiting(isLooking);
     strip.toggleAttribute("data-for-you", isChosen);
-    strip.toggleAttribute("data-looking", isChosen && !suggested);
+    strip.toggleAttribute("data-looking", isLooking);
+    const lines = new Map<string, string>();
+    for (const { presetId } of suggested ?? []) {
+      const finish = finishedLooks.get(presetId);
+      if (finish && finishedWith(finish, shown, {})) lines.set(presetId, finish.words);
+    }
+    const others = suggested?.filter(({ presetId }) => !lines.has(presetId)) ?? [];
+    linesFor(others, shown).forEach((line, i) => lines.set(others[i]!.presetId, line));
     for (const { id, name, item, reason } of presetPreviews) {
-      const found = suggested?.find(({ presetId }) => presetId === id);
-      const why = found && reasonWhile(shown, found);
-      const words = why ? wordsFor(why, shown.photoIds.length) : "";
+      const words = lines.get(id) ?? "";
       if (reason.textContent !== words) reason.textContent = words;
       item.ariaLabel = words ? `${name}, ${words}` : name;
     }
@@ -221,15 +313,32 @@ export function createPresetStrip(
     const first = isChosen ? ids : group === ALL || group === MINE ? [] : presetsIn(group as PresetGroup).map(({ id }) => id);
     const inFront = [...first, ...presetsInOrder.map(({ id }) => id).filter((id) => !first.includes(id))].map((id) => itemOf.get(id)!);
     const items = new Set<Element>(inFront);
-    if ([...strip.children].filter((item) => items.has(item)).some((item, i) => item !== inFront[i])) myLooks.open.before(...inFront);
+    const moved = [...strip.children].filter((item) => items.has(item)).findIndex((item, i) => item !== inFront[i]);
+    if (moved >= 0) myLooks.open.before(...inFront.slice(moved)); // The others keep the focus.
     return ids;
+  }
+  function showIdeas(isChosen = groups.value === FOR_YOU): void {
+    const isReady = isChosen && suggestions.suggested !== undefined;
+    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && !ideaCommands.isSpreadingOffered(), year: true })[kind]) : [], isReady && roundCount() > 1);
   }
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
-    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = item.disabled = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group; // Keys go past a disabled one.
+    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) {
+      item.hidden = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group;
+      if (!item.hidden && item.disabled) item.disabled = false; // It can be pressed at once.
+    }
+    letKeysGoPastHidden();
     myLooks.save.hidden = myLooks.open.hidden = group !== MINE;
     myLooks.hint.hidden = group !== MINE || ownPreviews.length > 0;
   }
+  /** Keys go past a disabled one. Each takes the row a moment, and there are more than a hundred, so it is a few in each frame, or all as soon as somebody presses a key. */
+  function letKeysGoPastHidden(most = DISABLED_AT_ONCE): void {
+    cancelAnimationFrame(disablingFrame);
+    const hidden = [...presetPreviews, ...ownPreviews].filter(({ item }) => item.hidden && !item.disabled);
+    for (const { item } of hidden.slice(0, most)) item.disabled = true;
+    if (hidden.length > most) disablingFrame = requestAnimationFrame(() => letKeysGoPastHidden());
+  }
+  addEventListener("keydown", () => letKeysGoPastHidden(Infinity), { capture: true });
   function showGroup(group: string): void {
     showOnlyGroup(group);
     mark();
@@ -237,7 +346,8 @@ export function createPresetStrip(
     // On a phone held sideways, all around the strip scrolls with it.
     [...strip.children].find((item) => !(item as HTMLElement).hidden)?.scrollIntoView({ inline: "nearest", block: "nearest" });
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
-    bringIntoSight(strip.value);
+    if (group === FOR_YOU) isMarkNew = false; // It begins with what fits best, also when the preset in use is further along.
+    else bringIntoSight(strip.value);
     noteOutdated();
     requestFrame();
   }
@@ -279,7 +389,7 @@ export function createPresetStrip(
   /** The collage as it is, beside the name that it gets. In Freeform, the look is that of the layout it started from. */
   const unsaved: Preview = { id: "", name: "", group: MINE, item: myLooks.picture, picture: myLooks.picture, drawnFor: "", wideFor: "", wideLayout: undefined, changes: () => ({ isFreeform: false }) };
   strip.prepend(myLooks.save, myLooks.hint);
-  strip.append(myLooks.open);
+  strip.append(myLooks.open, ...ideaTiles.all);
 
   /** Those that stay keep their picture. */
   function showOwn(): void {
@@ -335,7 +445,7 @@ export function createPresetStrip(
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background, patternOnTop }: CollageLook): Partial<CollageChoices> {
-    return { ...withoutFormerLook(editing.choices), corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, collageFrame: null, patternOnTop: patternOnTop ?? null }) };
+    return { ...withoutFormerLook(editing.choices), corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, patternOnTop: patternOnTop ?? null }) };
   }
 
   /** The stickers with this preset: its own small things instead of those of the one before. They lie on what it lies on, so they only come with its layout and background. */
@@ -413,6 +523,20 @@ export function createPresetStrip(
     isHintReady = false;
     return true;
   }
+  /** Big number with these digits, as if somebody had written them. */
+  function chooseYear(year: number): void {
+    const { choices } = editing;
+    const preset = collagePresets.find(({ id }) => id === "big-number")!;
+    const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
+    const { example: _, ...layout } = preset.layout as Extract<Layout, { kind: "shape" }>;
+    const look = { ...chosen, gap: preset.gap, margin: preset.margin, isFreeform: false, layout: { ...layout, words: `${year}` } };
+    editing.change("Preset", { ...(isEverybodyWanted() ? { ...look, ...changesFor({ ...choices, ...look }) } : fittedPart(look)), presetId: preset.id, stickers: withoutThings(choices.stickers) }); // Those of the preset before. Big number has none.
+    onLook("preset");
+    if (!editing.choices.keepBackground) onBackground();
+    show(editing.choices);
+    isMarkNew = false;
+    announce(`Your photos form ${year}`);
+  }
   joinDrags(strip, "Preset");
   strip.addEventListener("valuechange", (event) => {
     if (!choose(String(event.detail.value), event.detail.event)) event.preventDefault(); // So the mark stays where it is.
@@ -422,8 +546,10 @@ export function createPresetStrip(
     const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
     if (!item || item.value !== markedBefore) return;
     const preview = previews.find((preview) => preview.item === item)!;
-    const { background } = { ...editing.choices, ...preview.changes(library.photosOf(editing.choices.photoIds)) }; // The background can have been kept until now.
-    if (!preview.isForLetters || !isForLetters(shapeIn(editing.choices)) || !isSame(background, editing.choices.background)) choose(item.value, event);
+    const now = editing.choices, next = { ...now, ...preview.changes(library.photosOf(now.photoIds)) }; // The background can have been kept until now.
+    // Letters from an older Quilto stand as they did then, but the preview shows them as they would be today.
+    const isAsShown = isSame(next.background, now.background) && isSame(waysOf(next), waysOf(now));
+    if (!preview.isForLetters || !isForLetters(shapeIn(now)) || !isAsShown) choose(item.value, event);
     else if (!isJustChosen(item.value)) {
       event.preventDefault(); // Or a space would be written.
       writeLetters();
@@ -559,10 +685,13 @@ export function createPresetStrip(
 
   function show(choices: CollageChoices): void {
     if (choices !== shown && !isOnlyLaid(choices, shown) && !(hint === "shown" && hintForFew() === note.textContent)) hideNote(); // Found faces can move photos while it is there.
+    const hasOtherFinish = shown.adjustments !== choices.adjustments || shown.lightAndShadow !== choices.lightAndShadow || shown.collageFrame !== choices.collageFrame;
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
-    if (keepsOthers && groups.value === FOR_YOU) showSuggested(FOR_YOU); // The six stay, but not all reasons.
+    if (groups.value === FOR_YOU && suggestions.suggested && (keepsOthers || hasOtherFinish)) showSuggested(FOR_YOU); // They stay, but not all reasons.
+    else showIdeas();
     goOnSuggesting();
+    keepChoices.show(choices);
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     mark();
@@ -609,9 +738,10 @@ export function createPresetStrip(
   }
 
   function goOnSuggesting(): void {
-    const before = suggestions.suggested;
     suggestions.goOn(shown.photoIds);
-    if (before && !suggestions.suggested && groups.value === FOR_YOU) showGroup(FOR_YOU); // Other photos.
+    if (groups.value !== FOR_YOU || suggestions.suggested || suggestions.first === rowShown) return;
+    if (!rowShown) ignoreSecondTap();
+    showGroup(FOR_YOU); // Other photos.
   }
 
   function drawAllAgain(): void {
@@ -671,9 +801,11 @@ export function createPresetStrip(
     const allNow = JSON.stringify([sampleNow, devicePixelRatio, loadedFileCount(), hasLaterStickers()]);
     if (upToDateFor !== allNow) upToDate.clear();
     upToDateFor = allNow;
+    const startedAt = performance.now();
     for (const { preview, isNear } of previewsInTurn()) {
       const has = upToDate.get(preview);
       if (has === "whole" || (has && !isNear)) continue;
+      if (performance.now() - startedAt > MOST_CHECKING_MS) return requestFrame();
       if (isNearOutdated !== isNear) {
         isNearOutdated = isNear;
         showBusy();
@@ -686,11 +818,16 @@ export function createPresetStrip(
       const inColor = hasColorOnly ? drawnCollage({ ...choices, background: { kind: "solid", color: background.color, grain: 0 } }, sample.length, isArranged) : undefined;
       const finished = drawnCollage(choices, sample.length, isArranged), collage = inColor ?? finished;
       const texts = textsOf(choices);
+      const { lightAndShadow: light } = choices;
+      const shade = light && shadeSheet(light.kind);
+      if (light && !shade) void loadSmallShade(light.kind).then(() => {
+        noteOutdated();
+        requestFrame();
+      }, () => undefined); // Without it, the picture is there without the light.
       let stickers = stickersWith(preview.things, (i) => `${i}`);
       void loadStickers(stickers).catch(() => {}); // They are asked for again with the next change.
       const frame = frameIn(choices), whole = wholeCanvas(collage);
-      const light = preview.group === MINE ? choices.lightAndShadow : null; // A preset doesn't bring any.
-      const finishedFor = JSON.stringify([finished, frame, light, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
+      const finishedFor = JSON.stringify([finished, frame, texts, stickers, light, light && !shade, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
       const drawnFor = hasColorOnly ? `color ${finishedFor}` : finishedFor;
       if (preview.drawnFor === drawnFor || preview.drawnFor === finishedFor) {
         upToDate.set(preview, preview.drawnFor === finishedFor ? "whole" : "color");
@@ -720,26 +857,30 @@ export function createPresetStrip(
           return;
         }
         // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
+        const { scale } = viewIn(collage, image);
         const behind = choices.background.kind === "photo" && !choices.keepBackground
-          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }, collage.patternOnTop, collage.pageAmong) : null;
+          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: Math.ceil(collage.canvas.width * scale), height: Math.ceil(collage.canvas.height * scale) }, collage.patternOnTop, collage.pageAmong) : null;
         if (preview.drawnFor !== drawnFor) return behind?.close();
         preview.picture.width = image.width;
         preview.picture.height = image.height;
         preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
-        if (!frame && !light && stickers.length === 0 && texts.length === 0) return;
-        const view = viewIn(collage, image), context = preview.picture.getContext("2d")!;
+        drawOver(preview.picture.getContext("2d", IN_MEMORY)!, image);
+        if (light && shade) shadeCanvas(preview.picture.getContext("2d", IN_MEMORY)!, drawnLight(light, shade));
+      });
+      return;
+
+      function drawOver(context: CanvasRenderingContext2D, image: ImageData): void {
+        if (!frame && stickers.length === 0 && texts.length === 0) return;
+        const view = viewIn(collage, image);
         context.save();
         clipToCollage(context, collage, view);
         drawStickers(context, stickers, collage.canvas, view);
         drawTexts(context, texts, collage.canvas, view);
         context.restore();
         if (frame) drawFrameAround(context, frame, collage, view);
-        const sheet = light && (await loadSmallShade(light.kind).catch(() => undefined)); // It is shown without it then.
-        if (light && sheet && preview.drawnFor === drawnFor) shadeCanvas(context, drawnLight(light, sheet));
-      });
-      return;
+      }
     }
     isOutdated = isNearOutdated = false;
     showBusy();
@@ -812,6 +953,14 @@ export function createPresetStrip(
   return {
     show,
     openLook: myLooks.openFile,
+    openForYou() {
+      if (isGroupOpen || groups.value !== ALL) return;
+      groups.value = groupList.value = FOR_YOU;
+      showGroup(FOR_YOU);
+    },
+    get isForYouComing() {
+      return groups.value === FOR_YOU || (!isGroupOpen && groups.value === ALL && hasHadNone());
+    },
     useWaitingLook() {
       const id = myLooks.takeWaiting();
       if (!id) return;
@@ -843,6 +992,9 @@ export function createPresetStrip(
   };
 }
 
+/** How a shape is drawn and filled, which differs between versions of Quilto. */
+const waysOf = ({ layout }: Pick<CollageChoices, "layout">) => (layout.kind === "shape" ? [layout.isTall ?? false, layout.isNeat ?? false] : []);
+
 /** The photos have found their places in the shape that was chosen before, which is no change by the person. */
 const isOnlyLaid = (after: CollageChoices, before: CollageChoices) => after.layout.kind === "shape" && before.layout.kind === "shape" && isSame({ ...after.layout, order: undefined }, { ...before.layout, order: undefined })
   && Object.keys(after).every((part) => part === "layout" || after[part as keyof CollageChoices] === before[part as keyof CollageChoices]);
@@ -856,18 +1008,19 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
   front.getContext("2d", IN_MEMORY)!.drawImage(picture, 0, 0);
+  const view = viewIn(collage, picture), { scale, offsetX, offsetY } = view;
   context.save();
-  context.drawImage(background, 0, 0);
+  clipToCollage(context, collage, view); // A frame around it stays as it is.
+  context.drawImage(background, offsetX, offsetY);
   const photos = new Path2D();
-  const scale = width / collage.canvas.width;
   const figures = figuresOf(collage);
-  if (figures) cutToShape(front.getContext("2d", IN_MEMORY)!, 0, 0, { figures, scale, inset: 0 });
+  if (figures) cutToShape(front.getContext("2d", IN_MEMORY)!, offsetX, offsetY, { figures, scale, inset: 0 });
   const [outline, cornerRadius] = [outlineOf(collage), tileCornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
     const photo = outlinePath(outline, photoWidth, photoHeight, cornerRadius);
     const turned = new Path2D();
-    turned.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
+    turned.addPath(photo, new DOMMatrix().translate(offsetX, offsetY).scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
     photos.addPath(turned);
     if (photoStyle?.shadow) {
       const { deviation, distance } = photoShadow(photoWidth, photoHeight, photoStyle.shadow);

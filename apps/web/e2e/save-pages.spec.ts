@@ -432,6 +432,35 @@ test("after sharing failed, saving them instead shows how far it is and can be c
   await expect(exportButton(page)).toBeEnabled();
 });
 
+test("a face that is found after a save counts in the next one, also when its photo stays as it is", async ({ page }) => {
+  test.setTimeout(180_000);
+  await countDrawn(page);
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.goto("/");
+  await page.setInputFiles("#choose-photos", await generatePhotos(page, [{ name: "face.jpg", width: 600, height: 750, color: "#7fa8c9", face: [0.5, 0.75, 0.2] }]));
+  await expect(exportButton(page)).toBeEnabled();
+  await chooseSmallSize(page);
+  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>("aside > details").forEach((details) => (details.removeAttribute("name"), (details.open = true))));
+  await pickPhoto(page);
+  await page.locator("#caption-words").fill("Grandma at the lake"); // It goes beside the face.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const save = async () => {
+    await exportButton(page).click();
+    await saved(page);
+    await page.locator("#dismiss-saving-result").click();
+  };
+  await save();
+  await save();
+  expect(await drawnCount(page)).toBe(1);
+  bringFaceFinder();
+  await expect(async () => {
+    await page.waitForTimeout(1500); // Found faces are used once nothing was pressed for a second.
+    await save();
+    expect(await drawnCount(page)).toBe(2);
+  }).toPass({ timeout: 60_000 });
+});
+
 test("faces that are found on another page after a save count in the next one", async ({ page }) => {
   test.setTimeout(180_000);
   await countDrawn(page);
