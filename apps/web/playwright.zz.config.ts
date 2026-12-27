@@ -1,5 +1,6 @@
 import { defineConfig, firefox, webkit } from "@playwright/test";
 import { fitTestsTo } from "./e2e/other-browsers.ts";
+import { HAD_COLLAGE } from "./src/first-collage.ts";
 
 const port = 4299;
 /** "firefox" or "webkit" instead of Chromium. GitHub's workflow "Other browsers" sets it. */
@@ -20,6 +21,8 @@ export default defineConfig({
   use: {
     actionTimeout: 60_000,
     baseURL: `http://localhost:${port}`,
+    // As for somebody who has made a collage before, so that all presets are there at once.
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: HAD_COLLAGE, value: "yes" }] }] },
     viewport: { width: 1200, height: 800 },
     ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
   },
