@@ -135,14 +135,15 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   await page.keyboard.press("Tab");
   const onTop = page.locator("#pattern-on-top");
   await expect(onTop.locator("> summary")).toBeFocused();
-  // Its sixteen patterns are one stop, too.
+  // Its groups are one stop, and the patterns of a group, too.
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#pattern-group").getByRole("radio", { checked: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(onTop.getByRole("radio", { name: "None" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator("#background-adjustments > summary")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter"); // Closes it again.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter"); // Opens Fine-tune.
@@ -172,7 +173,7 @@ test("the arrow keys pass the None tab without choosing it, and Enter, Space, a 
   const undo = page.getByRole("button", { name: "Undo" });
   await tab("Color").click();
   // Both ways around, and nothing changes on the way.
-  for (const [key, next] of [["ArrowLeft", "None"], ["ArrowLeft", "Photo"], ["ArrowRight", "None"], ["ArrowRight", "Color"], ["ArrowLeft", "None"]] as const) {
+  for (const [key, next] of [["ArrowLeft", "None"], ["ArrowLeft", "Other image"], ["ArrowRight", "None"], ["ArrowRight", "Color"], ["ArrowLeft", "None"]] as const) {
     await page.keyboard.press(key);
     await expect(tab(next)).toBeFocused();
     await expect(tab(next)).toBeChecked();
@@ -392,11 +393,11 @@ test("your own color shows the color of the part that was just chosen", async ({
 
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
-  await openTab(page, "From your photos");
+  await openTab(page, "Photo colors");
   await expect(page.locator("#background-choices input")).toHaveCount(3);
   const red = page.getByRole("radio", { name: "Gradient from your photos" });
   await red.check();
-  await expect(summary(page)).toHaveText("From your photos");
+  await expect(summary(page)).toHaveText("Photo colors");
   const before = await marginPixels(page, MARGIN_POINTS);
   for (const [r, g, b] of before) expect(r!).toBeGreaterThan(Math.max(g!, b!));
 
@@ -410,7 +411,7 @@ test("a background from the photos stays the same when photos come, and new ones
 
   // A plain color from the photos keeps this tab open.
   await page.getByRole("radio", { name: "Color 1 from your photos" }).first().check();
-  await expect(page.getByRole("radio", { name: "From your photos", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Photo colors", exact: true })).toBeChecked();
 });
 
 test("the heading names a color with a word, also after a reload", async ({ page }) => {
@@ -430,8 +431,8 @@ test("photos without visible pixels offer no colors", async ({ page }) => {
   await page.locator("#choose-photos").setInputFiles([clear]);
   await expect(page.locator("#status")).toContainText("Added");
   await openBackground(page);
-  await expect(page.getByRole("radio", { name: "Photo", exact: true })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "From your photos", exact: true })).toBeHidden();
+  await expect(page.getByRole("radio", { name: "Your photo", exact: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Photo colors", exact: true })).toBeHidden();
 });
 
 test("a photo fills the background, stays when it is removed, and the picked photo comes first", async ({ page }) => {
@@ -440,11 +441,11 @@ test("a photo fills the background, stays when it is removed, and the picked pho
   await start(page, ["#d02020", "#20a040", "#2050d0"]);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   const first = page.locator("#background-choices input").first();
   await expect(first).toHaveAccessibleName("photo 0.jpg, the picked photo");
   await first.check();
-  await expect(summary(page)).toHaveText("Blurred photo");
+  await expect(summary(page)).toHaveText("Your photo, blurred");
   const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
   await expectMargin(page, red, 6);
   const framesSeen = await watchMargin(page);
@@ -463,10 +464,10 @@ test("a photo fills the background, stays when it is removed, and the picked pho
 
 test("an image of the person's own fills, fits and repeats, with a color behind it", async ({ page }) => {
   await start(page, ["#d02020"]);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   const [wide] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 500, color: "#20a040" }]);
   await page.locator("#background-file").setInputFiles(wide!);
-  await expect(summary(page)).toHaveText("Your image");
+  await expect(summary(page)).toHaveText("Other image");
   const [green, white] = [[0x20, 0xa0, 0x40], [255, 255, 255]];
   await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
   await expect(page.locator("#background-color")).toBeHidden();
@@ -490,7 +491,7 @@ test("an image of the person's own fills, fits and repeats, with a color behind 
 
 test("an image that can't be opened says so and changes nothing", async ({ page }) => {
   await start(page, ["#d02020"]);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   const name = "<img src=x onerror=alert(1)>.png";
   for (const mimeType of ["image/png", "video/mp4"]) {
     await page.locator("#background-file").setInputFiles({ name, mimeType, buffer: Buffer.from("not a picture") });
@@ -506,12 +507,12 @@ test("an image that is gone when undo brings it back keeps a small copy", async 
   await page.addInitScript(() => (window.roomToKeep = async () => 0)); // So that the app has no whole copy of its own.
   await page.reload();
   await start(page, ["#d02020"]);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   const [image] = await generatePhotos(page, [{ name: "gone.jpg", width: 300, height: 200, color: "#20a040" }]);
   const path = testInfo.outputPath("gone.jpg");
   await writeFile(path, image!.buffer);
   await page.locator("#background-file").setInputFiles(path);
-  await expect(summary(page)).toHaveText("Your image");
+  await expect(summary(page)).toHaveText("Other image");
   await choose(page, "Linen");
   await rm(path);
   await page.keyboard.press("Control+z");
@@ -523,7 +524,7 @@ for (const frames of ["", ", also when the next frame is late"]) test(`a photo t
   await watchPictures(page);
   await start(page, ["#d02020", "#20a040"]);
   await recordPictureSteps(page);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await page.locator("#background-choices input").first().check();
   await expect.poll(async () => (await pictureCounts(page)).reading).toBe(1);
   await page.getByRole("button", { name: "All photos" }).click();
@@ -552,13 +553,13 @@ for (const frames of ["", ", also when the next frame is late"]) test(`a photo t
 test("an image that opens late doesn't replace a newer choice, and every picture is closed", async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020", "#2050d0"]);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   const images = await generatePhotos(page, ["first.jpg", "second.jpg"].map((name) => ({ name, width: 3000, height: 2000, color: "#20a040" })));
   await page.locator("#background-file").setInputFiles(images[0]!);
   await expect(page.locator("#background-problem")).toHaveText("Opening “first.jpg”…");
   await choose(page, "Linen");
   await allowDecoding(page);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   await expect(page.getByRole("radio", { name: "first.jpg" })).not.toBeChecked();
   await expect(summary(page)).toHaveText("Linen");
 
@@ -568,7 +569,7 @@ test("an image that opens late doesn't replace a newer choice, and every picture
   await page.evaluate(() => {
     for (let i = 0; i < 6; i++) document.querySelectorAll<HTMLInputElement>("#background-choices input")[i % 2]!.click();
   });
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await page.locator("#background-choices input").first().check();
   await expectMargin(page, MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]), 6);
   await choose(page, "Linen");
@@ -582,7 +583,7 @@ test("an image that opens late doesn't replace a newer choice, and every picture
 test("going through photos with a held key reads one file at a time, skips those passed by, and is one undo step", async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020", "#20a040", "#2050d0", "#d0a020", "#a020d0", "#20a0d0", "#d06020"]);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   const choices = page.locator("#background-choices input");
   await choices.first().check();
   await expect.poll(async () => (await pictureCounts(page)).reading).toBe(1);
@@ -611,7 +612,7 @@ test("going through photos with a held key reads one file at a time, skips those
 test("an image that opens late doesn't replace the background of a preset or Shuffle, unless they keep it", async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020"]);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   const names = ["one.jpg", "two.jpg", "three.jpg"];
   const images = await generatePhotos(page, names.map((name) => ({ name, width: 300, height: 200, color: "#20a040" })));
   const open = async (i: number) => {
@@ -621,14 +622,14 @@ test("an image that opens late doesn't replace the background of a preset or Shu
   await open(0);
   await page.locator("#preset-strip").getByRole("radio", { name: "Aurora" }).click();
   await expect(page.locator("#background-problem")).toBeHidden();
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   await open(1);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#background-problem")).toBeHidden();
   await expect(summary(page)).not.toHaveText("Aurora"); // Shuffle never keeps the background.
   const shuffled = await summary(page).textContent();
   await allowDecoding(page);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   await expect(page.locator("#background-choices input")).toHaveCount(2);
   await expect(summary(page)).toHaveText(shuffled!);
 
@@ -638,20 +639,20 @@ test("an image that opens late doesn't replace the background of a preset or Shu
     chooseFile.addEventListener("change", () => document.querySelector<HTMLElement>("#shuffle")!.click(), { once: true });
   });
   await page.locator("#background-file").setInputFiles(images[2]!);
-  await expect(summary(page)).toHaveText("Your image");
+  await expect(summary(page)).toHaveText("Other image");
 });
 
 test("New waits for an image that is still opening", async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020"]);
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   await page.locator("#background-file").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
   await expect(page.locator("#background-problem")).toHaveText("Opening “late.jpg”…");
   await page.locator("#new-collage").click();
   await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
   await allowDecoding(page);
   await page.locator(".kept-collage").click();
-  await expect(summary(page)).toHaveText("Your image");
+  await expect(summary(page)).toHaveText("Other image");
 });
 
 for (const step of ["Undo", "Redo", "Removing the last photo"]) {
@@ -660,7 +661,7 @@ for (const step of ["Undo", "Redo", "Removing the last photo"]) {
     await start(page, ["#d02020"]);
     await choose(page, "Linen");
     if (step === "Redo") await page.locator("#undo").click();
-    await openTab(page, "Image");
+    await openTab(page, "Other image");
     await page.locator("#background-file").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
     await expect(page.locator("#background-problem")).toHaveText("Opening “late.jpg”…");
     if (step === "Removing the last photo") {
@@ -672,14 +673,14 @@ for (const step of ["Undo", "Redo", "Removing the last photo"]) {
     await expect(page.locator("#background-problem")).toBeHidden();
     await allowDecoding(page);
     if (step === "Undo") {
-      await openTab(page, "Image");
+      await openTab(page, "Other image");
       await expect(page.getByRole("radio", { name: "late.jpg" })).not.toBeChecked();
       await expect(summary(page)).toHaveText("White");
       await page.getByRole("button", { name: "Redo" }).click();
     } else {
       await expect.poll(async () => (await pictureCounts(page)).reading).toBe(0);
       if (step === "Removing the last photo") await addPhotos(page, ["#2050d0"], "1 photo");
-      await openTab(page, "Image");
+      await openTab(page, "Other image");
       await expect(page.getByRole("radio", { name: "late.jpg" })).not.toBeChecked();
     }
     await expect(summary(page)).toHaveText("Linen");
@@ -689,13 +690,13 @@ for (const step of ["Undo", "Redo", "Removing the last photo"]) {
 test("undo shows a background from earlier photos in its list again", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
   const gradient = page.getByRole("radio", { name: "Gradient from your photos" });
-  await openTab(page, "From your photos");
+  await openTab(page, "Photo colors");
   await gradient.check();
   await addPhotos(page, Array(6).fill("#2050d0"), "8 photos");
   await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
   await gradient.check();
   await openTab(page, "Color");
-  await openTab(page, "From your photos");
+  await openTab(page, "Photo colors");
   await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
@@ -762,7 +763,7 @@ test("swatches are the same when the worker has no WebGL2 and the page draws the
   /** The middle row of every swatch in three tabs. */
   const swatchesIn = async (page: Page) => {
     const all: number[][] = [];
-    for (const tab of ["Gradient", "Pattern", "Photo"]) {
+    for (const tab of ["Gradient", "Pattern", "Your photo"]) {
       await openTab(page, tab);
       const rows = () => page.locator("#background-choices canvas").evaluateAll((canvases) =>
         canvases.map((canvas) => [...(canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 48, 96, 1).data]));
@@ -835,7 +836,7 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
 
 test("a photo picked while the Photo tab is open comes first, and focus stays in a list that is built again", async ({ page }) => {
   await start(page, ["#d02020", "#2050d0", "#20a040"]);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   const choices = page.locator("#background-choices input");
   await choices.nth(1).check();
   await choices.nth(1).focus();
@@ -857,14 +858,14 @@ test("the photo behind the collage still gets sharp when it is removed while it 
   await page.locator("#choose-photos").setInputFiles(photos);
   await expect(page.locator("#status")).toContainText("Added");
   await openBackground(page);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await recordPictureSteps(page);
   await page.locator("#background-choices input").first().check();
   // In any other order, a photo removed in between could come back.
   await expect.poll(() => page.evaluate(() => (window as unknown as { steps: string[] }).steps)).toEqual(["set photo", "request", "small picture", "read file"]);
   await page.locator("#background-adjustments > summary").click();
   await page.getByRole("slider", { name: "Blur" }).press("Home");
-  await expect(summary(page)).toHaveText("Photo");
+  await expect(summary(page)).toHaveText("Your photo");
   const edge = async () => (await marginPixels(page, [[0.02, 0.495], [0.02, 0.505]])).map(([, green]) => green!);
   await expect.poll(async () => { const [above, below] = await edge(); return above! < 250 && below! > 40; }).toBe(true);
 
@@ -874,7 +875,7 @@ test("the photo behind the collage still gets sharp when it is removed while it 
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   await allowDecoding(page);
   await expect.poll(async () => { const [above, below] = await edge(); return above! >= 250 && below! <= 40; }).toBe(true);
-  await expect(summary(page)).toHaveText("Photo");
+  await expect(summary(page)).toHaveText("Your photo");
   await expect(page.getByRole("alert")).toBeHidden();
 });
 
@@ -888,7 +889,7 @@ test("a transparent background shows a checkerboard, and a lost context brings p
   await expect(summary(page)).toHaveText("White");
   await expect(page.getByRole("radio", { name: "Color", exact: true })).toBeChecked();
 
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await page.locator("#background-choices input").first().check();
   const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
   await expectMargin(page, red, 6);
@@ -903,7 +904,7 @@ test("a transparent background shows a checkerboard, and a lost context brings p
 
 test("removing all photos takes a picture behind the collage away, and undo brings it back", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await page.locator("#background-choices input").first().check();
   const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
   await expectMargin(page, red, 6);
@@ -916,9 +917,9 @@ test("removing all photos takes a picture behind the collage away, and undo brin
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
   await expectMargin(page, red, 6);
 
-  await openTab(page, "Image");
+  await openTab(page, "Other image");
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "green.jpg", width: 300, height: 200, color: "#20a040" }]))[0]!);
-  await expect(summary(page)).toHaveText("Your image");
+  await expect(summary(page)).toHaveText("Other image");
   const bringBackAgain = await removeAllPhotos(page);
   await expect(summary(page)).toHaveText("White");
   await bringBackAgain();
@@ -934,7 +935,7 @@ test("removing all photos takes a picture behind the collage away, and undo brin
 
 test("in Freeform a photo stays behind the collage while others move, and removing all photos and undo take it away and back", async ({ page }) => {
   await start(page, ["#d02020", "#2050d0", "#20a040"]);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   const choices = page.locator("#background-choices input");
   await choices.first().check();
   const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
@@ -973,7 +974,7 @@ test("in Freeform a photo stays behind the collage while others move, and removi
 test("removing a photo leaves the other small pictures as they are", async ({ page }) => {
   await drawPicturesPlainly(page);
   await start(page, Array.from({ length: 15 }, (_, i) => `hsl(${i * 24} 80% 45%)`));
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   // Found and read in one step, because labels that are replaced hand their canvases on.
   const drawnPictures = () => page.evaluate(() => [...document.querySelectorAll("#background-choices label")].map((label) => {
     const { data } = label.querySelector("canvas")!.getContext("2d")!.getImageData(48, 48, 1, 1);
@@ -1000,7 +1001,7 @@ test("removing a photo leaves the other small pictures as they are", async ({ pa
 
 test("removing the last photo by hand takes the photo behind the collage away in the same step", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await page.locator("#background-choices input").first().check();
   const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
   const remove = async () => {
@@ -1025,7 +1026,7 @@ test("small photo pictures follow the size of the collage", async ({ page }) => 
   await page.locator("#choose-photos").setInputFiles([await darkTopImage(page)]);
   await expect(page.locator("#status")).toContainText("Added");
   await openBackground(page);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   const pixels = () => page.locator("#background-choices canvas").evaluate((canvas: HTMLCanvasElement) => [12, 84].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
   await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeGreaterThan(80);
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
@@ -1035,7 +1036,7 @@ test("small photo pictures follow the size of the collage", async ({ page }) => 
   await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeLessThan(40);
   const kept = await pixels();
   await openTab(page, "Color");
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await expect.poll(async () => (await pixels())[1]).toBeGreaterThan(0);
   expect(await pixels()).toEqual(kept);
 });
@@ -1070,7 +1071,7 @@ test("a line shows where a dark collage ends", async ({ page }) => {
 
   // The photo behind the collage goes in the same step as the last one in it.
   await addPhotos(page, ["#101010"], "1 photo");
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   await page.locator("#background-choices input").first().check();
   await expect(edge).toBeVisible();
   await removeAllPhotos(page);
@@ -1083,7 +1084,7 @@ test("the small picture of a background shows its blur after its photo is remove
   await page.locator("#choose-photos").setInputFiles([await darkTopImage(page), ...await generatePhotos(page, [{ name: "other.jpg", width: 300, height: 200, color: "#2050d0" }])]);
   await expect(page.locator("#status")).toContainText("Added");
   await openBackground(page);
-  await openTab(page, "Photo");
+  await openTab(page, "Your photo");
   const first = page.locator("#background-choices label").first();
   /** Just above and below the line in the photo. A blurred picture mixes them. */
   const atLine = () => first.locator("canvas").evaluate((canvas: HTMLCanvasElement) => [21, 27].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
@@ -1107,7 +1108,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
       await start(page, ["#d02020", "#2050d0"]);
       const heading = page.locator("aside > details > summary", { hasText: "Background" });
-      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"], ["Photo colors", "Color mix from your photos"], ["Your photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
         await openTab(page, kind);
         const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
         await choice.click();
@@ -1167,14 +1168,14 @@ test.describe("on a phone", () => {
 
   test("every kind of background can be reached and tapped", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
-    for (const [tab, name] of [["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Slate tiles"], ["Photo colors", "Color mix from your photos"], ["Your photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
       await page.getByRole("radio", { name: tab, exact: true }).tap();
       const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
       await choice.scrollIntoViewIfNeeded();
       await choice.tap();
       await expect(choice.getByRole("radio")).toBeChecked();
     }
-    await openTab(page, "Image");
+    await openTab(page, "Other image");
     await page.locator("#background-file").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
     await expect(page.getByRole("alert")).toContainText("couldn’t be opened");
     const [message, sliders] = [(await page.getByRole("alert").boundingBox())!, page.locator("#background-adjustments")];
@@ -1187,7 +1188,11 @@ test.describe("on a phone", () => {
 test.describe("a pattern on top", () => {
   const chosen = (page: Page) => page.locator("#pattern-on-top > summary > span");
   const row = (page: Page) => page.locator("#patterns-on-top");
-  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+  const kinds: Readonly<Record<string, string>> = { Graffiti: "Drawn", Doodles: "Drawn", Stars: "Shapes", Hearts: "Shapes", Leaves: "Nature", Daisies: "Nature", Zebra: "Animals" };
+  const pick = async (page: Page, name: string) => {
+    if (kinds[name]) await page.locator("#pattern-group").getByRole("radio", { name: kinds[name] }).click();
+    await row(page).locator("label", { hasText: new RegExp(`^${name}`) }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+  };
   const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
   /** How many of many points in the margin, as people see it, aren't the background's color. */
   const colored = async (page: Page, background = [255, 255, 255]) => {
@@ -1237,6 +1242,27 @@ test.describe("a pattern on top", () => {
     await expect(summary(page)).toHaveText("Ink, hearts");
   });
 
+  test("the later ones come in groups with their own colors, and are there after a reload", async ({ page }) => {
+    test.slow();
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await expect(row(page).getByText("Zebra")).toBeHidden();
+    await pick(page, "Zebra");
+    await expect(row(page).getByText("Graffiti")).toBeHidden();
+    await expect(summary(page)).toHaveText("White, zebra");
+    await expect.poll(async () => { const count = await colored(page); return count > 40 && count < 160; }, { timeout: 30_000 }).toBe(true);
+    await pick(page, "Daisies");
+    await expect.poll(async () => (await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).some(([red, green]) => red! > 220 && green! < 180), { timeout: 30_000 }).toBe(true);
+    // Undo shows the group of the one that is back.
+    await undo(page).click();
+    await expect(row(page).getByRole("radio", { name: "Zebra" })).toBeChecked();
+    await expect(row(page).getByText("Zebra")).toBeVisible();
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 30_000 });
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(40);
+  });
+
   test("its sliders never make the browser work out every style, and it shows what was chosen while it was closed", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
     await page.locator("#pattern-on-top > summary").click();
@@ -1284,7 +1310,7 @@ test.describe("a pattern on top", () => {
     await page.locator("#pattern-on-top > summary").click();
     await pick(page, "Leaves");
     await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(5);
-    const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top label:nth-child(3) canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
+    const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top :checked + canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
     let before = await pictures();
     await expect.poll(async () => { const now = await pictures(), isSame = now.join() === before.join(); before = now; return isSame; }, { intervals: [600], timeout: 30_000 }).toBe(true);
     await page.evaluate(() => {

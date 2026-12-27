@@ -15,7 +15,8 @@ import {
   type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
 } from "./sharper-copies.ts";
 import type { DrawSheet } from "./surface-drawing.ts";
-import type { SurfaceSheet } from "./surface-painting.ts";
+import { surfaceCanvas } from "./surface-painting.ts";
+import type { SurfaceCanvas, SurfaceSheet } from "./surface-painting.ts";
 import { turnOf } from "./turn.ts";
 import {
   coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk, SMALLEST_CHUNK_LAYERS,
@@ -141,7 +142,7 @@ export interface Renderer {
   /** The same for one surface. Rejects when that part of the program can't be loaded. */
   prepareSurface(surface: SurfaceName): Promise<void>;
   /** A finished drawing of this surface, which is used from then on, however close it comes. So a file only gets one with enough pixels. Throws when the graphics have no room for it. */
-  giveSurface(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void;
+  giveSurface(sheet: SurfaceSheet, background: SurfaceBackground, canvas: SurfaceCanvas): void;
   /** The same for a background with two colors that glow out of a calm area. */
   prepareGlow(): Promise<void>;
   /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
@@ -763,8 +764,9 @@ export function createRenderer(
     const place = { scale: view.scale * pixelRatio, offsetX: view.offsetX * pixelRatio, offsetY: view.offsetY * pixelRatio };
     // The background is also around a frame.
     const outer = collage && wholeCanvas(collage);
+    const area = collage && backgroundArea(collage);
     const behind = { ...place, offsetX: place.offsetX - (collage?.within?.x ?? 0) * place.scale, offsetY: place.offsetY - (collage?.within?.y ?? 0) * place.scale };
-    if (outer && !levelToDraw) backgroundDrawing.prepare(background, outer, behind, neededSize ?? { width: widthPx, height: heightPx }, apart !== undefined);
+    if (outer && !levelToDraw) backgroundDrawing.prepare(background, area!.canvas, { ...behind, offsetX: behind.offsetX - area!.x * behind.scale }, neededSize ?? { width: widthPx, height: heightPx }, apart !== undefined);
     if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
     gl!.viewport(0, 0, widthPx, heightPx);
     gl!.disable(gl!.SCISSOR_TEST);
@@ -774,6 +776,8 @@ export function createRenderer(
       const { scale, offsetX, offsetY } = behind;
       const right = offsetX + outer!.width * scale;
       const bottom = offsetY + outer!.height * scale;
+      // It can go on across several pages. Then this one shows its part of it.
+      const all = backgroundArea(collage, true);
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
@@ -788,7 +792,7 @@ export function createRenderer(
         const plain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0 ? background.color : undefined;
         // Everything it depends on.
         const look = apart || (plain && !patternOnTop) ? undefined
-          : JSON.stringify([background, backgroundPictureCount, backgroundDrawing.surfaceCount, patternOnTop, outer, widthPx, heightPx, checkerPx]);
+          : JSON.stringify([background, backgroundPictureCount, backgroundDrawing.surfaceCount, patternOnTop, outer, collage.pageAmong, widthPx, heightPx, checkerPx]);
         const key = look && JSON.stringify([look, behind]);
         const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
         const paint = (at: CanvasPlace) => {
@@ -797,12 +801,12 @@ export function createRenderer(
             gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
             gl!.clear(gl!.COLOR_BUFFER_BIT);
           } else {
-            backgroundDrawing.draw(background, outer!, at, heightPx, checkerPx);
+            backgroundDrawing.draw(background, area!.canvas, { scale: at.scale, offsetX: at.offsetX - area!.x * at.scale, offsetY: at.offsetY }, heightPx, checkerPx);
             drawCalls++;
           }
           // It goes with the background, so it is also around a frame.
           if (patternOnTop && !isMissing) {
-            patternDrawing.draw(patternOnTop, outer!, at, heightPx);
+            patternDrawing.draw(patternOnTop, all.canvas, { scale: at.scale, offsetX: at.offsetX - all.x * at.scale, offsetY: at.offsetY }, heightPx);
             drawCalls++;
           }
         };
@@ -1187,7 +1191,7 @@ export function createRenderer(
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
     const program = programNeeded();
-    const surface = background.kind === "surface" ? background : undefined, [outer, target] = [wholeCanvas(nextCollage), { width: width * (closer?.zoom ?? 1), height: height * (closer?.zoom ?? 1) }];
+    const surface = background.kind === "surface" ? background : undefined, [outer, target] = [surfaceCanvas(nextCollage), { width: width * (closer?.zoom ?? 1), height: height * (closer?.zoom ?? 1) }];
     const isGlow = background.kind === "glow";
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt)
       && (!surface || backgroundDrawing.isSurfaceReadyApart(surface, outer, target)) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
@@ -1483,6 +1487,14 @@ export function createRenderer(
       whole = undefined;
     },
   };
+}
+
+/** What the background is laid out on, and where this page starts in it, in canvas pixels. A surface is worked out for each page alone, which is as sharp then. */
+function backgroundArea(collage: Collage, isForPattern = false): { readonly canvas: SurfaceCanvas; readonly x: number } {
+  if (!isForPattern && "kind" in collage.background && collage.background.kind === "surface") return { canvas: surfaceCanvas(collage), x: 0 };
+  const { width, height } = wholeCanvas(collage);
+  const { index, count } = collage.pageAmong ?? { index: 0, count: 1 };
+  return { canvas: { width: width * count, height }, x: width * index };
 }
 
 function asBackground(background: Collage["background"]): Background {

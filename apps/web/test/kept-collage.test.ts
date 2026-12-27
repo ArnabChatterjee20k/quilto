@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, glowPresets, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout, drawingFrom, stickerDrawings, surfaceColors, surfaceNames } from "@quilto/engine";
+import { arrangementOf, collagePresets, frameKinds, glowPresets, laterPatternNames, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout, drawingFrom, stickerDrawings, surfaceColors, surfaceNames } from "@quilto/engine";
 import type { Background, ChosenPattern, CollageSticker, CollageText, Layout, StickerDrawingId, SurfaceName } from "@quilto/engine";
 import { canvasSizes, cornersChoice, drawnLayout, mostSpacing, sheetOf, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -29,7 +29,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pageId: "", pages: null, fromLook: ["lightAndShadow", "matching"],
+  isBackgroundAcross: false, keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pageId: "", pages: null, aside: null, goesOver: null, fromLook: ["lightAndShadow", "matching"],
   patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
@@ -262,6 +262,11 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, patternOnTop })).toBe(11);
     for (const kept of [patternOnTop, { ...patternOnTop, pattern: "hearts", colors: "auto" } as const])
       expect(readCollage({ ...stored, format: PATTERN_ON_TOP_FORMAT as never, choices: { ...choices, patternOnTop: kept } }, pictures)).toMatchObject({ choices: { patternOnTop: kept } });
+    for (const pattern of laterPatternNames) {
+      const later = { ...patternOnTop, pattern, colors: "auto" } as const;
+      expect(formatFor({ ...choices, patternOnTop: later })).toBe(37);
+      expect(readCollage({ ...stored, format: 37 as never, choices: { ...choices, patternOnTop: later } }, pictures)).toMatchObject({ choices: { patternOnTop: later } });
+    }
     const { patternOnTop: _none, ...older } = choices;
     expect(readCollage({ ...stored, choices: older as CollageChoices }, pictures)).toEqual(readCollage(stored, pictures));
   });
@@ -475,7 +480,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![25, 28, 33].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![25, 28, 35, 36].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
@@ -557,7 +562,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [25, 28, 33]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [25, 28]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -734,7 +739,7 @@ describe("readCollage", () => {
   });
 
   it("replaces only what is broken", () => {
-    const broken: { [Name in Exclude<keyof CollageChoices, "pageId">]: unknown[] } = { // That one is new after each start.
+    const broken: { [Name in Exclude<keyof CollageChoices, "edges" | "pageAmong" | "pageId">]: unknown[] } = { // The id is new after each start.
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
@@ -747,6 +752,7 @@ describe("readCollage", () => {
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],
       keepLayout: [null],
+      isBackgroundAcross: ["yes", null, 1],
       keepsLayoutForFreeform: ["yes", null],
       keepBackground: ["on"],
       size: ["constructor", "__proto__", 3, { width: 40, height: 30 }, { width: 40, height: 30, unit: "m" }, { width: "40", height: 30, unit: "cm" }, { width: 1e6, height: 1e6, unit: "cm" }, { width: 100, height: 20, unit: "cm" }],
@@ -774,7 +780,9 @@ describe("readCollage", () => {
       spacesFrom: [3, {}],
       cornersFrom: [3, {}],
       usuals: [null, 3, [], {}, { spaces: "circles" }, { spaces: "circles", style: {} }],
+      aside: [], // It is left out without a repair, see page-switch.test.ts.
       pages: [4, "all", [], {}, { before: 3, after: [] }],
+      goesOver: [4, "photo-3", {}, { photoId: "photo-3" }, { photoId: 3, share: 0.3 }, { photoId: "photo-3", share: 0.9 }, { photoId: "photo-3", share: NaN }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {

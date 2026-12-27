@@ -29,7 +29,7 @@ for (const [width, height] of [[683, 680], [800, 600], [960, 540], [640, 720], [
       if (name) await tabs.getByRole("radio", { name }).click();
       expect((await page.locator("#stage").boundingBox())!.height, name).toBeGreaterThanOrEqual(height / 2);
     }
-    await expect(headings(page)).toHaveText([/^Size|^Layout/, /./, /./, /^Frames/, /^Light/, /^Background/, /^Filters/, /^Text/, /^Stickers/]);
+    await expect(headings(page)).toHaveText([/^Pages|^Layout/, /./, /./, /./, /^Frames/, /^Light/, /^Background/, /^Filters/, /^Text/, /^Stickers/]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 
@@ -72,9 +72,9 @@ test("on a laptop, one choice after the other can be tried without the tiles mov
     const tiles = page.locator(`${choices} [role=radio]:visible`), line = page.locator(setting);
     // As far down as somebody is who looks through them.
     await section.evaluate((section, tiles) => (section.scrollTop += tiles!.getBoundingClientRect().top - section.getBoundingClientRect().top - 60), await page.locator(choices).elementHandle());
-    // Those that can be pressed as the section is now, with room for the line.
+    // Those that can be pressed as the section is now, with room for the lines at the edge.
     const bottom = await section.evaluate((section) => section.getBoundingClientRect().bottom);
-    const count = await tiles.evaluateAll((all, bottom) => all.filter((tile) => tile.getBoundingClientRect().bottom < bottom - 60).length, bottom);
+    const count = await tiles.evaluateAll((all, bottom) => all.filter((tile) => tile.getBoundingClientRect().bottom < bottom - 98).length, bottom);
     expect(count, choices).toBeGreaterThanOrEqual(3);
     const places = () => tiles.evaluateAll((all) => all.map((tile) => Math.round(tile.getBoundingClientRect().top)));
     const before = await places();

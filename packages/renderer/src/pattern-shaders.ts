@@ -1,4 +1,4 @@
-import { drawnPatterns, topPatterns, type TopPattern } from "@quilto/engine";
+import { drawnPatterns, isLaterPattern, topPatterns, type TopPattern } from "@quilto/engine";
 
 const KINDS = Object.fromEntries(topPatterns.map((pattern, i) => [pattern, i])) as Readonly<Record<TopPattern, number>>;
 
@@ -62,9 +62,10 @@ void main() {
  * picture fit together.
  * Each pattern has a shader of its own, with its layers in one loop: a shader with all of them took many seconds to build without a graphics card.
  */
-export const patternFragmentShader = (pattern: TopPattern) => `#version 300 es
+export const patternFragmentShader = (pattern: TopPattern, later = "") => `#version 300 es
 #define KIND ${KINDS[pattern]}
 #define IS_SIMPLE ${(drawnPatterns as readonly string[]).includes(pattern) ? 0 : 1}
+#define IS_LATER ${isLaterPattern(pattern) ? 1 : 0}
 precision highp float;
 precision highp int;
 precision highp sampler2DArray;
@@ -132,7 +133,7 @@ float specks(vec2 at, float perUnit, float thick, uint salt, float pixel) {
   return mix(share, thick * 0.17, smoothstep(0.25, 0.6, pixel));
 }
 
-#if IS_SIMPLE == 0
+#if IS_SIMPLE == 0 || IS_LATER == 1
 /** What was measured at this place in a drawing, which is 1 wide around its middle. */
 vec4 drawingAt(vec2 at, float index) {
   vec2 inPicture = at / 1.6 + 0.5;
@@ -145,6 +146,8 @@ vec4 drawingAt(vec2 at, float index) {
   return vec4((kept.x - howKept.y) / howKept.x, kept.y * 10.0, third, kept.w);
 }
 
+#endif
+#if IS_SIMPLE == 0
 #if KIND == ${KINDS.graffiti}
 /** Spray paint: thick in the middle, a grainy edge, and a mist of small drops around it. */
 float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
@@ -284,9 +287,13 @@ vec4 inOneColor(float share) {
   return vec4(colors[0] * share, share);
 }
 
+${later}
 vec4 patternAt(vec2 point) {
   vec2 at = (point - canvasSize * 0.5) * mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) / spacing;
   float pixel = 1.0 / (spacing * viewPx.x);
+#if IS_LATER == 1
+  return laterPatternAt(at, pixel);
+#endif
 #if IS_SIMPLE == 0
   vec4 paint = vec4(0);
 #if KIND == ${KINDS.graffiti}

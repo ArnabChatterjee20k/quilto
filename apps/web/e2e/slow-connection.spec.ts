@@ -422,3 +422,21 @@ test("photos are added also when what opens them couldn't be loaded ahead", asyn
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   await expect(page.locator("#status")).toHaveText("Added 1 photo");
 });
+
+test("two photos with one name aren't taken for the same one when what compares them arrives after them", async ({ page }) => {
+  let letGo = () => {};
+  const isLetGo = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(/\/assets\/sections-[^/]*\.js$/, async (route) => {
+    await isLetGo;
+    await route.continue();
+  });
+  const [red, green] = await photos(page);
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles([{ ...red!, name: "image.jpg" }, { ...green!, name: "image.jpg" }]);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expect(page.locator("#status")).toContainText("Added 2 photos");
+  letGo();
+  await expect(page.locator("#show-all-photos")).toBeEnabled();
+  await page.waitForTimeout(1500); // Comparing them takes a moment, and nothing tells when it's over.
+  await expect(page.locator("#added-twice")).toBeHidden();
+});

@@ -89,13 +89,13 @@ describe("tabOf and nameOf", () => {
     [solid("#ffffff"), "color", "White"],
     [solid("#123456", 0.5), "color", "Dark blue"],
     [gradients[0]!.background, "gradient", gradients[0]!.name],
-    [fromPhotos[0]!.background, "photo-colors", "From your photos"],
-    [fromPhotos[1]!.background, "photo-colors", "From your photos"],
+    [fromPhotos[0]!.background, "photo-colors", "Photo colors"],
+    [fromPhotos[1]!.background, "photo-colors", "Photo colors"],
     [{ ...patternChoices[0]!.background, spacing: 90 } as Background, "pattern", patternChoices[0]!.name],
     [{ ...patternChoices[0]!.background, color: colorOf("#123456") } as Background, "pattern", "Dots"],
-    [image, "image", "Your image"],
-    [photo, "photo", "Blurred photo"],
-    [{ ...photo, blur: 0 }, "photo", "Photo"],
+    [image, "image", "Other image"],
+    [photo, "photo", "Your photo, blurred"],
+    [{ ...photo, blur: 0 }, "photo", "Your photo"],
     [{ kind: "transparent" }, "none", "Transparent"],
   ])("%o", (background, tab, name) => {
     expect(tabOf(background)).toBe(tab);

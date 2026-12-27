@@ -1,8 +1,10 @@
-import { drawnPatterns, type TopPattern, type CanvasSize, type DrawnPattern, type PatternDrawings, type PatternOnTop, type PatternPart } from "@quilto/engine";
+import { drawnPatterns, isLaterPattern, type TopPattern, type CanvasSize, type DrawnPattern, type LaterPattern, type PatternDrawings, type PatternOnTop, type PatternPart } from "@quilto/engine";
 import type { CanvasPlace } from "./background-drawing.ts";
 import { MEASURED_SIDE, MEASURING_FRAGMENT_SHADER, patternFragmentShader } from "./pattern-shaders.ts";
 import { createTexture, outside, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { turnOf } from "./turn.ts";
+
+type FilePattern = DrawnPattern | LaterPattern;
 
 let drawings: PatternDrawings | undefined;
 
@@ -11,7 +13,7 @@ export function givePatternDrawings(given: PatternDrawings): void {
   drawings = given;
 }
 
-export const needsDrawings = <Chosen extends Pick<PatternOnTop, "pattern">>(onTop: Chosen): onTop is Chosen & { readonly pattern: DrawnPattern } => (drawnPatterns as readonly string[]).includes(onTop.pattern);
+export const needsDrawings = <Chosen extends Pick<PatternOnTop, "pattern">>(onTop: Chosen): onTop is Chosen & { readonly pattern: FilePattern } => isLaterPattern(onTop.pattern) || (drawnPatterns as readonly string[]).includes(onTop.pattern);
 
 export type PatternDrawing = ReturnType<typeof createPatternDrawing>;
 
@@ -21,22 +23,22 @@ export function createPatternDrawing(gl: WebGL2RenderingContext, unit: number) {
   const programs = new Map<TopPattern, ProgramWithUniforms>();
   const built = new Set<TopPattern>();
   let measuring: ProgramWithUniforms | undefined;
-  const measured = new Map<DrawnPattern, { readonly texture: WebGLTexture; readonly count: number }>();
+  const measured = new Map<FilePattern, { readonly texture: WebGLTexture; readonly count: number }>();
   /** Without them, distances are kept in bytes, which is less exact. */
   const hasFloats = Boolean(gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float"));
   function programFor(pattern: TopPattern): ProgramWithUniforms {
     let program = programs.get(pattern);
-    if (!program) programs.set(pattern, program = startBackgroundProgram(gl, patternFragmentShader(pattern)));
+    if (!program) programs.set(pattern, program = startBackgroundProgram(gl, patternFragmentShader(pattern, drawings?.shaders[pattern as LaterPattern])));
     return program;
   }
   const setHowKept = ({ uniform }: ProgramWithUniforms) => gl.uniform2fv(uniform("howKept"), hasFloats ? [1, 0] : [2.5, 0.4]);
 
   function isReady(onTop: PatternOnTop): boolean {
-    return built.has(onTop.pattern) && (!needsDrawings(onTop) || measured.has(onTop.pattern));
+    return built.has(onTop.pattern) && (!needsDrawings(onTop) || measured.has(onTop.pattern) || drawings?.[onTop.pattern].length === 0);
   }
 
   /** One drawing after the other, so that each can wait for the graphics. */
-  function measuringSteps(pattern: DrawnPattern, all: readonly (readonly PatternPart[])[]): WarmUp[] {
+  function measuringSteps(pattern: FilePattern, all: readonly (readonly PatternPart[])[]): WarmUp[] {
     const program = (measuring ??= startBackgroundProgram(gl, MEASURING_FRAGMENT_SHADER));
     let texture: WebGLTexture;
     return all.map((parts, layer) => ({

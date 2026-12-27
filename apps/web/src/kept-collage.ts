@@ -1,4 +1,4 @@
-import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
+import { arrangementOf, canStandInRows, collagePresets, colorCountOf, isLaterPattern, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, overCutLimits, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, CollageText, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
@@ -14,7 +14,7 @@ import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import { patternSizes } from "./pattern-choices.ts";
 import type { OwnSize } from "./own-size.ts";
-import { MOST_PAGES } from "./pages.ts";
+import { MOST_PAGES, pagesOf } from "./pages.ts";
 import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
@@ -73,15 +73,19 @@ export const NEAT_LETTERS_FORMAT = 27;
 export const MORE_LIGHT_FORMAT = 29;
 /** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
 export const IN_ROWS_FORMAT = 30;
+/** Has a photo that goes over from one page to the next. An older version would have it on its own page only. */
+export const OVER_CUT_FORMAT = 33;
 /** Has texts that are smaller because its size has no room for all. Older versions would keep them small in every size. */
 export const SMALLER_TEXTS_FORMAT = 31;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
 export const LYING_PRINTS_FORMAT = 32;
 /** Has a shape whose rows of photos were found for another space than the one it has now. Older versions would move its photos. */
 export const KEPT_ROWS_FORMAT = 34;
-export const NEWEST_FORMAT = KEPT_ROWS_FORMAT;
+/** Has one of the patterns on top that came in the end of December 2026. */
+export const LATER_PATTERNS_ON_TOP_FORMAT = 37;
+export const NEWEST_FORMAT = LATER_PATTERNS_ON_TOP_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [25, 28, 33];
+const OTHERS_FORMATS: readonly number[] = [25, 28, 35, 36];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -99,7 +103,8 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
   const size = sizeForOlder(withFonts?.size);
   const sized = size === withFonts?.size ? withFonts : { ...withFonts, size };
   const pages = choices?.pages;
-  const known = pages ? { ...sized, pages: { before: pages.before.map(pageWrittenDown), after: pages.after.map(pageWrittenDown) } } : sized;
+  const withPages = pages ? { ...sized, pages: { before: pages.before.map(pageWrittenDown), after: pages.after.map(pageWrittenDown) } } : sized;
+  const known = choices?.aside ? { ...withPages, aside: choices.aside.map(pageWrittenDown) } : withPages;
   const layout = known?.layout;
   if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return known;
   const { example, ...shape } = layout;
@@ -109,18 +114,20 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "texts" | "pages">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, texts, pages } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "isBackgroundAcross" | "matching" | "texts" | "pages" | "goesOver">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  const everyPage: readonly (Partial<Page> | null | undefined)[] = [choices, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some : []))];
+  if (pages && (choices?.isBackgroundAcross || everyPage.some((page) => page?.goesOver))) return OVER_CUT_FORMAT;
   // Layout, stickers and texts are each page's own. All pages share the background and how photos look.
-  const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers, texts } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
-  if (allPages.some((page) => Array.isArray(page?.texts) && page.texts.some((text: Partial<CollageText> | null) => text?.madeSmaller))) return SMALLER_TEXTS_FORMAT;
-  const layouts = allPages.map((page) => page?.layout);
+  if (patternOnTop && isLaterPattern(patternOnTop.pattern)) return LATER_PATTERNS_ON_TOP_FORMAT;
+  if (everyPage.some((page) => Array.isArray(page?.texts) && page.texts.some((text: Partial<CollageText> | null) => text?.madeSmaller))) return SMALLER_TEXTS_FORMAT;
+  const layouts = everyPage.map((page) => page?.layout);
   if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;
   if ((background?.kind === "surface" && LATER_SURFACES.includes(background.surface)) || photoStyle?.shadow?.lying || layouts.some((one) => one?.kind === "scatter" && one.prints)) return LYING_PRINTS_FORMAT;
   const known = parseStickers(stickers ?? []).stickers;
   const isOfPrints = ({ drawing, fromPreset }: CollageSticker) => fromPreset || stickerDrawings[drawing].group === "desk";
-  if (allPages.some((page) => parseStickers(page?.stickers ?? []).stickers.some(isOfPrints))) return LYING_PRINTS_FORMAT;
+  if (everyPage.some((page) => parseStickers(page?.stickers ?? []).stickers.some(isOfPrints))) return LYING_PRINTS_FORMAT;
   if (background?.kind === "surface") return SURFACES_FORMAT;
   if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
@@ -194,6 +201,8 @@ export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "mar
   readonly canvas: CanvasSize;
   /** Missing without texts beside the photos. */
   readonly titleRoom?: TitleRoom;
+  /** Missing without photos that go over to another page. */
+  readonly sideRoom?: { readonly left: number; readonly right: number };
   /** Width over height of each photo, or of the one whose place it took. */
   readonly shapes: readonly number[];
   /** Four for each photo, like the engine's. */
@@ -251,13 +260,19 @@ class Unreadable extends Error {}
 type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
-const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
+const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "pageAmong">]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
   matching: (value) => {
     const { strength, photoId: aim } = fieldsOf(value) ?? {};
     return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
   },
+  goesOver: (value) => {
+    if (value === null) return null;
+    const { share, photoId: id } = fieldsOf(value) ?? {};
+    return { photoId: photoId(id), share: number(share, overCutLimits.min, overCutLimits.max) };
+  },
+  isBackgroundAcross: yesOrNo,
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
@@ -329,6 +344,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     return partsFromLook.filter((part) => value.includes(part));
   },
   pages: () => null, // They are read one by one, see `readCollage`.
+  aside: () => null, // So is this.
 };
 
 /** One that the person saved. It can be gone, or be on another device. */
@@ -345,6 +361,24 @@ function knownLook(value: unknown): string | null {
  * stored: if the list of photos is broken, it is all of them. With several pages, it is those that are on no other page.
  */
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
+  const read = readWithPages(value, pictureIds);
+  return read.kind === "collage" ? { ...read, choices: { ...read.choices, aside: asideIn(value, read.choices, pictureIds) } } : read;
+}
+
+/** What the switch for pages goes back to. Nothing of it shows, so it is left out if anything in it is broken, and that is no repair. */
+function asideIn(value: unknown, { pages }: CollageChoices, pictureIds: ReadonlySet<string>): CollageChoices["aside"] {
+  const from = fieldsOf(value);
+  const { aside, ...shared } = fieldsOf(from?.choices) ?? {};
+  if (!Array.isArray(aside) || (pages ? aside.length !== 1 : aside.length < 2 || aside.length > MOST_PAGES)) return null;
+  const all = aside.map(fieldsOf);
+  const [first, ...after] = all.map((page) => ({ ...startingPage, ...page }));
+  const choices = { ...shared, ...first, usuals: { ...fieldsOf(shared.usuals), spaces: all[0]?.usualSpaces }, pages: after.length > 0 ? { before: [], after } : null };
+  const read = readWithPages({ format: from!.format, choices, places: all[0]?.places }, pictureIds);
+  if (read.kind !== "collage" || read.isRepaired || all.includes(undefined)) return null;
+  return pagesOf(read.choices).map((page, i) => ({ ...page, ...(i === 0 && read.places && { places: read.places }), pageId: `aside-${i}` }));
+}
+
+function readWithPages(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const stored = fieldsOf(from?.choices);
   if (!stored?.pages || (typeof from!.format === "number" && isTooNew(from!.format))) return readPage(value, pictureIds);
@@ -440,6 +474,7 @@ function readPage(value: unknown, pictureIds: ReadonlySet<string>, onAnyPage?: R
     ...choices,
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
+    goesOver: choices.goesOver && inCollage.has(choices.goesOver.photoId) ? choices.goesOver : null,
     hasRoomBelowFaces: choices.hasRoomBelowFaces && (!fields || Object.hasOwn(fields, "hasRoomBelowFaces")), // Without it, its photos would move.
     ownAdjustments,
     matching: choices.matching.photoId !== null && !(onAnyPage ?? inCollage).has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
@@ -785,7 +820,8 @@ function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
-  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
+  const { canvas, layout: chosen, gap, margin, titleRoom, sideRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
+  const { left, right } = fieldsOf(sideRoom) ?? {};
   const { width, height } = fieldsOf(canvas) ?? {};
   if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
   const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
@@ -796,6 +832,7 @@ function keptPlaces(value: unknown): KeptPlaces {
     canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
     layout: withLarge(layout(chosen), chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
     ...(titleRoom !== undefined && { titleRoom: keptTitleRoom(titleRoom) }),
+    ...(sideRoom !== undefined && { sideRoom: { left: number(left, 0, LARGEST_NUMBER), right: number(right, 0, LARGEST_NUMBER) } }),
     shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
     placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
     ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),

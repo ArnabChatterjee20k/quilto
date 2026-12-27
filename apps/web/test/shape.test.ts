@@ -5,7 +5,7 @@ import { collageFrom, hasSameLook, isByDate, isOrderDue, mostSpacing, photosSwap
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { inOneGo, photosCuttingFaces, placesShowingAgain } from "../src/cut-faces.ts";
 import { ARROW_FORMAT, KEPT_FORMAT, readCollage, SHAPE_FORMAT } from "../src/kept-collage.ts";
-import { spreadByDate } from "../src/pages.ts";
+import { spreadByDate } from "../src/page-changes.ts";
 import { looksDifferent } from "../src/visible-change.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);

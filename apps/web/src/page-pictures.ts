@@ -11,6 +11,7 @@ import type { KeptPlaces } from "./kept-collage.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createPhotomosaics } from "./photomosaics.ts";
 import type { MosaicPhotos } from "./photomosaics.ts";
+import { adjustmentsOnPage, isJoined, photoIdsOnPage } from "./page-edges.ts";
 import type { PhotoToDraw, Picture } from "./picture.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -64,18 +65,18 @@ export function createPagePictures(known: PhotosOfPages): PagePictures {
 
   return {
     prepare(page, places, backgroundPhoto) {
-      const shown = known.photosOf(page.photoIds);
+      const shown = known.photosOf(photoIdsOnPage(page));
       const toDraw = new Map(shown.map(({ id, width, height }) => [id, { file: known.fileOf(id), width, height }]));
       const [matches, faces] = [new Map(shown.map(({ id }) => [id, known.matchOf(id)])), new Map(shown.map(({ id }) => [id, known.facesOf(id) ?? []]))];
       const samples = new Map<string, Thumbnail | undefined>(shown.map(({ id }) => [id, known.pictureOf(id)?.sample]));
-      const crops = new Map(shown.map((photo) => [photo.id, cropIn(page, photo.id, faces.get(photo.id))]));
+      const crops = new Map(shown.map((photo) => [photo.id, cropIn(page, photo.id, faces.get(photo.id), photo)]));
       const cropped = new Map(shown.map((photo) => [photo.id, crops.get(photo.id) ? { ...photo, crop: crops.get(photo.id)! } : photo]));
       return {
         files: [...[...toDraw.values()], ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file }) => file),
         async picture() {
           const [texts, frame] = [textsOf(page), frameIn(page)];
           // A title takes as much room as its letters do, and marks are only known once their drawing is there. What can't be loaded is told by the save.
-          await Promise.all([loadTextFonts([...texts, ...captionsAsText(captionsIn(page, page.photoIds)), ...frameAsText(frame), ...wordsOnStickers(page.stickers)]).catch(() => {}), loadFrame(frame).catch(() => {})]);
+          await Promise.all([loadTextFonts([...texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page))), ...frameAsText(frame), ...wordsOnStickers(page.stickers)]).catch(() => {}), loadFrame(frame).catch(() => {})]);
           const photos = photosInPlaces(shown, page);
           const { photoIds, placements, angles, tints, outline } = await placeAsOpen(photos, page, places);
           const isMosaic = photomosaicIn(page) !== undefined;
@@ -89,11 +90,11 @@ export function createPagePictures(known: PhotosOfPages): PagePictures {
             facesAt: (index) => facesIn(placed, cropped.get(photoIds[index]!)!, index, faces.get(photoIds[index]!)!), madeFrom: [],
           });
           return {
-            collage, frame: frame && besideFaces(frame, wholeCanvas(collage)), light: page.lightAndShadow,
-            photos: photoIds.map((id) => toDraw.get(id)!), photoIds, placements, angles, crops: photoIds.map((id) => crops.get(id)), adjustments: photoIds.map((id) => page.ownAdjustments[id]),
+            collage, isJoined: isJoined(page), frame: frame && besideFaces(frame, wholeCanvas(collage)), light: page.lightAndShadow,
+            photos: photoIds.map((id) => toDraw.get(id)!), photoIds, placements, angles, crops: photoIds.map((id) => crops.get(id)), adjustments: photoIds.map((id) => adjustmentsOnPage(page, id)),
             matches: photoIds.map((id) => matches.get(id)), tints,
             effects: photoIds.map((id) => {
-              const effect = effectOf(page.adjustments, page.ownAdjustments[id], id);
+              const effect = effectOf(page.adjustments, adjustmentsOnPage(page, id), id);
               return effect && { ...effect, ...(effect.kind === "glow" && { sample: samples.get(id) }) };
             }),
             backgroundPhoto, texts: textsOf(page), stickers: page.stickers, ...captions,

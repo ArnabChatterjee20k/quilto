@@ -1,3 +1,4 @@
+import { areToolsReady, toolsReady } from "./later-tools.ts";
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
@@ -7,6 +8,7 @@ import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { hasHadNone, noteForYou, wasForYouOpen } from "./first-collage.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
+import { edgesOf, photoIdsOnPage, withoutEdges } from "./page-edges.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -340,8 +342,9 @@ export function createPresetStrip(
   const noteAlsoInAll = () => (alsoInAll = onlyInGroup.find(({ id }) => id === shown.presetId)?.id);
   function showIdeas(isChosen = groups.value === FOR_YOU): void {
     const isReady = isChosen && suggestions.suggested !== undefined;
-    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && !ideaCommands.isSpreadingOffered(), year: true })[kind]) : [], isReady && roundCount() > 1);
+    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && !ideaCommands.isSpreadingOffered(), year: true })[kind]) : [], isReady && roundCount() > 1, areToolsReady);
   }
+  void toolsReady.then(() => showIdeas());
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
     for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) {
@@ -814,7 +817,7 @@ export function createPresetStrip(
     isMarkNew = false;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
-    const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
+    const photos = photosInPlaces(library.photosOf(photoIdsOnPage(shown)), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return;
     const isArranged = shown.isFreeform && shown.keepLayout;
@@ -822,7 +825,10 @@ export function createPresetStrip(
     const keepsPlaces = isArranged || keepsMosaic; // Then a preview has all photos.
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
     if (keepsPlaces) sample = photos;
-    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
+    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) {
+      const others = withoutEdges(photos, shown);
+      sample = [...others.slice(0, PHOTOS_IN_PREVIEW), ...(others === photos ? [] : photos.filter((photo) => !others.includes(photo)))];
+    }
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return;
     const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
@@ -870,9 +876,10 @@ export function createPresetStrip(
         upToDate.set(preview, preview.drawnFor === finishedFor ? "whole" : "color");
         continue;
       }
-      if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
+      const drawn = edgesOf(shown).left && !edgesOf(choices).left ? sample.filter(({ id }) => shown.photoIds.includes(id)) : sample; // The one that comes over isn't in other layouts.
+      if (!isArranged && !places.prepare(drawn, choices)) return requestFrame();
       if (stickers.some(({ fromPreset }) => fromPreset)) {
-        if (lying?.drawnFor !== drawnFor) lying = { drawnFor, steps: placeThingsInSteps(stickers.filter(({ fromPreset }) => fromPreset), around({ collage, tiles: isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices) })) };
+        if (lying?.drawnFor !== drawnFor) lying = { drawnFor, steps: placeThingsInSteps(stickers.filter(({ fromPreset }) => fromPreset), around({ collage, tiles: isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(drawn, choices) })) };
         const until = performance.now() + PLACE_FOR_MS;
         let step = lying.steps.next();
         while (!step.done && performance.now() < until) step = lying.steps.next();
@@ -884,7 +891,7 @@ export function createPresetStrip(
       preview.hasPicture = true;
       preview.isOnSurface = background.kind === "surface";
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
+      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(drawn, choices);
       drawAndRead(isNear, collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
@@ -895,7 +902,7 @@ export function createPresetStrip(
         // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
         const { scale } = viewIn(collage, image);
         const behind = choices.background.kind === "photo" && !choices.keepBackground
-          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: Math.ceil(collage.canvas.width * scale), height: Math.ceil(collage.canvas.height * scale) }, collage.patternOnTop) : null;
+          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: Math.ceil(collage.canvas.width * scale), height: Math.ceil(collage.canvas.height * scale) }, collage.patternOnTop, collage.pageAmong) : null;
         if (preview.drawnFor !== drawnFor) return behind?.close();
         preview.picture.width = image.width;
         preview.picture.height = image.height;

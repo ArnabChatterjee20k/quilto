@@ -1,4 +1,4 @@
-import { colorCountOf, patternLimits } from "@quilto/engine";
+import { colorCountOf, isLaterPattern, patternLimits } from "@quilto/engine";
 import type { Background, CanvasSize, ChosenPattern, Color, PatternOnTop, Thumbnail, TopPattern } from "@quilto/engine";
 import { colorOf, colorsOf, contrast, hexOf, WHITE } from "./background-choices.ts";
 
@@ -22,6 +22,24 @@ const looks: Readonly<Record<TopPattern, { readonly name: string; readonly spaci
   waves: { name: "Waves", spacing: 500, strength: 0.6 },
   zigzag: { name: "Zigzag", spacing: 500, strength: 0.55 },
   checks: { name: "Checks", spacing: 500, strength: 0.4 },
+  leopard: { name: "Leopard", spacing: 260, strength: 0.9 },
+  zebra: { name: "Zebra", spacing: 330, strength: 0.85 },
+  cow: { name: "Cow spots", spacing: 330, strength: 0.85 },
+  paisley: { name: "Paisley", spacing: 330, strength: 0.8 },
+  block: { name: "Block print", spacing: 260, strength: 0.95 },
+  rangoli: { name: "Rangoli", spacing: 300, strength: 1 },
+  alpona: { name: "Alpona", spacing: 300, strength: 0.9 },
+  scallops: { name: "Scallops", spacing: 400, strength: 0.6 },
+  terrazzo: { name: "Terrazzo", spacing: 260, strength: 1 },
+  daisies: { name: "Daisies", spacing: 210, strength: 1 },
+  clouds: { name: "Clouds", spacing: 260, strength: 0.8 },
+  snowflakes: { name: "Snowflakes", spacing: 190, strength: 0.95 },
+  tropical: { name: "Tropical leaves", spacing: 300, strength: 0.95 },
+  map: { name: "Map lines", spacing: 420, strength: 0.7 },
+  smileys: { name: "Smileys", spacing: 180, strength: 1 },
+  squiggles: { name: "Squiggles", spacing: 240, strength: 1 },
+  paws: { name: "Paw prints", spacing: 180, strength: 0.75 },
+  fruit: { name: "Fruit", spacing: 200, strength: 1 },
 };
 
 export const patternName = (pattern: TopPattern) => looks[pattern].name;
@@ -56,13 +74,31 @@ export function patternFrom(chosen: ChosenPattern, background: Background, canva
 const paletteOnDark: Readonly<Partial<Record<TopPattern, readonly string[]>>> & { readonly usual: readonly string[] } = {
   usual: ["#ffffff", "#ff3d8b", "#28e0d0", "#ffcf33", "#8d7bff"],
   strokes: ["#f6efe4", "#e9a08e", "#6fb3a5", "#f2c879", "#a9b7e8"],
+  leopard: ["#f3dcae", "#b9803f", "#8a5a2b"],
+  block: ["#fff0e2", "#a5dcbc", "#ffcf5c", "#ffb8a0"],
+  rangoli: ["#ff6fa3", "#ffc93d", "#ffffff", "#8a1f5c"],
+  terrazzo: ["#fbeee0", "#f08a6c", "#7fc4b4", "#f4c866"],
+  daisies: ["#ffffff", "#ffc53a", "#9fd08a"],
+  tropical: ["#4fae7c", "#2f8a68", "#9fd08a", "#d9f0b4"],
+  smileys: ["#ffd43b", "#ff9ec4", "#26222b", "#ffffff"],
+  fruit: ["#ff4d5e", "#ffd84a", "#7fd98b", "#8e1230"],
 };
 const paletteOnLight: typeof paletteOnDark = {
   usual: ["#1c1c22", "#e5326e", "#1597a5", "#f08a24", "#5b4bd0"],
   splashes: ["#ff5a3c", "#2a6fdb", "#ffb81f", "#1c9c7c", "#7a3fc4"],
   confetti: ["#ff5d8f", "#ffb81f", "#2a9bd8", "#2fae7a", "#7a5fd6"],
   strokes: ["#4d7c72", "#e9a08e", "#ffffff", "#e8b04a", "#5f78a8"],
+  leopard: ["#2a1c14", "#c98d4b", "#7a4a20"],
+  block: ["#c8432f", "#2f6f63", "#e39a2d", "#7a2440"],
+  rangoli: ["#d81e6b", "#f08a1f", "#6a2fa0"],
+  terrazzo: ["#d9694a", "#2f6f73", "#e8b04a", "#5b4a6b"],
+  daisies: ["#e8708f", "#f0a52e", "#5f9a6a", "#ffffff"],
+  tropical: ["#2f7d5b", "#8bb560", "#1d5a4c", "#0f3a30"],
+  smileys: ["#ffcf2e", "#ff8fb8", "#26222b", "#ffffff"],
+  fruit: ["#e0343f", "#f2b51d", "#3d8f4f", "#7a1f3a"],
 };
+/** In place of a darker background's color, on light ones where they are seen well. */
+const naturalOnLight: Readonly<Partial<Record<TopPattern, string>>> = { zebra: "#211e22", cow: "#211e22", clouds: "#6fa5d0", snowflakes: "#4f8fc4", paws: "#8a5a3c" };
 /** They glow on a dark background. */
 const GLOWING: ReadonlySet<TopPattern> = new Set(["stars", "sparkles"]);
 const GOLD = "#ffe9a8";
@@ -77,11 +113,18 @@ export function patternColors({ pattern, colors }: Pick<ChosenPattern, "pattern"
   const isDark = seenInWhite >= 0.8 || seenInWhite >= seenShare(deep(middle), behind);
   if (colorCountOf(pattern) === 1) {
     if (isDark && GLOWING.has(pattern) && contrast(WHITE, middle) > 9) return [GOLD];
+    const natural = isDark ? undefined : naturalOnLight[pattern];
+    if (natural && seenShare(colorOf(natural), behind) >= 0.8) return [natural];
     return [hexOf(isDark ? mixed(middle, WHITE, 0.92) : deep(middle))];
   }
   const palettes = isDark ? paletteOnDark : paletteOnLight;
   const palette = palettes[pattern] ?? palettes.usual;
   const seen = palette.filter((hex) => behind.filter((color) => distance(colorOf(hex), color) < 0.3).length <= behind.length / 3);
+  if (isLaterPattern(pattern)) {
+    // Each color has its part, as red for cherries, so only one that isn't seen gives way.
+    const others = palette.slice(3).filter((hex) => seen.includes(hex));
+    return palette.slice(0, 3).map((hex) => (seen.includes(hex) ? hex : others.shift() ?? hex));
+  }
   return [...seen, ...palette.filter((hex) => !seen.includes(hex))].slice(0, 3);
 }
 

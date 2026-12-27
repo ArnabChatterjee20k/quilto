@@ -1,5 +1,5 @@
-import { surfaceColors } from "@quilto/engine";
-import type { CanvasSize, SurfaceBackground, SurfaceName } from "@quilto/engine";
+import { surfaceColors, wholeCanvas as canvasWithFrame } from "@quilto/engine";
+import type { CanvasSize, Collage, PageAmong, SurfaceBackground, SurfaceName } from "@quilto/engine";
 import type { CanvasPlace } from "./background-drawing.ts";
 import { createTexture, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
 import { turnOf } from "./turn.ts";
@@ -27,10 +27,22 @@ export interface SurfaceSheet {
   readonly pixels: Uint8Array<ArrayBuffer>;
 }
 
+/** What a surface covers. As one of several pages it shows its part of a surface that goes on across all of them. */
+export interface SurfaceCanvas extends CanvasSize {
+  readonly pageAmong?: PageAmong | undefined;
+}
+export function surfaceCanvas(collage: Collage): SurfaceCanvas {
+  const { width, height } = canvasWithFrame(collage);
+  return { width, height, pageAmong: collage.pageAmong };
+}
+/** Tells apart all that change what a surface looks like, other than its color. */
+export const surfaceKey = ({ surface, centimeter, angle }: SurfaceBackground, { width, height, pageAmong }: SurfaceCanvas) =>
+  [surface, centimeter, angle, width, height, pageAmong?.index ?? 0, pageAmong?.count ?? 1].join();
+
 /** All of a canvas, this long at its longer side. */
 export interface SheetRequest {
   readonly background: SurfaceBackground;
-  readonly canvas: CanvasSize;
+  readonly canvas: SurfaceCanvas;
   readonly side: number;
   /** There sooner, and not smooth everywhere. */
   readonly isQuick: boolean;
@@ -84,10 +96,11 @@ export function createSurfacePainting(gl: WebGL2RenderingContext, unit: number, 
   }
 
   function drawRows(
-    program: ProgramWithUniforms, texture: WebGLTexture, { centimeter, angle }: SurfaceBackground, canvas: CanvasSize, { width, height }: CanvasSize,
+    program: ProgramWithUniforms, texture: WebGLTexture, { centimeter, angle }: SurfaceBackground, canvas: SurfaceCanvas, { width, height }: CanvasSize,
     { scale, offsetX, offsetY }: CanvasPlace, sampleCount: number, top: number, rows: number,
   ): void {
     const { uniform } = program;
+    const { index, count } = canvas.pageAmong ?? { index: 0, count: 1 };
     const framebuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
@@ -97,9 +110,9 @@ export function createSurfacePainting(gl: WebGL2RenderingContext, unit: number, 
     gl.scissor(left, top, Math.max(0, Math.min(width, Math.ceil(offsetX + canvas.width * scale)) - left), rows);
     gl.disable(gl.BLEND);
     program.use();
-    gl.uniform2f(uniform("startPx"), -offsetX, -offsetY);
+    gl.uniform2f(uniform("startPx"), index * canvas.width * scale - offsetX, -offsetY);
     gl.uniform1f(uniform("scale"), scale);
-    gl.uniform2f(uniform("canvasSize"), canvas.width, canvas.height);
+    gl.uniform2f(uniform("canvasSize"), canvas.width * count, canvas.height);
     gl.uniform2fv(uniform("turn"), turnOf(angle));
     gl.uniform1f(uniform("centimeter"), centimeter);
     gl.uniform1i(uniform("sampleCount"), sampleCount);
@@ -110,7 +123,7 @@ export function createSurfacePainting(gl: WebGL2RenderingContext, unit: number, 
   }
 
   /** At once, for a target of its own. */
-  function drawAll(program: ProgramWithUniforms, background: SurfaceBackground, canvas: CanvasSize, size: CanvasSize, place: CanvasPlace, sampleCount: number): WebGLTexture {
+  function drawAll(program: ProgramWithUniforms, background: SurfaceBackground, canvas: SurfaceCanvas, size: CanvasSize, place: CanvasPlace, sampleCount: number): WebGLTexture {
     const texture = emptyTexture(size, false);
     // Only the pixels that the canvas touches. The last tile of a file has many others.
     const end = Math.min(size.height, Math.ceil(place.offsetY + canvas.height * place.scale));
@@ -122,7 +135,7 @@ export function createSurfacePainting(gl: WebGL2RenderingContext, unit: number, 
   }
 
   /** Paced by the graphics. Gives nothing once `isOver` or the context was lost. */
-  async function drawInStrips(background: SurfaceBackground, canvas: CanvasSize, { size, place }: WholeCanvas, sampleCount: number, hasSmaller: boolean, isOver: () => boolean): Promise<WebGLTexture | undefined> {
+  async function drawInStrips(background: SurfaceBackground, canvas: SurfaceCanvas, { size, place }: WholeCanvas, sampleCount: number, hasSmaller: boolean, isOver: () => boolean): Promise<WebGLTexture | undefined> {
     const program = programs.get(background.surface)!;
     const texture = emptyTexture(size, hasSmaller);
     let top = 0;

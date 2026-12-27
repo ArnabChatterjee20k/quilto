@@ -1,11 +1,16 @@
 import { isSame } from "@quilto/engine";
+import { pageAmongOf } from "./background-across.ts";
+import { edgesOf, hasOthers, hasEdges } from "./page-edges.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, withPageMoved, withPhotoOnPage } from "./pages.ts";
+import { withPageMoved, withPhotoOnPage, withPhotoOver } from "./page-changes.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount } from "./pages.ts";
 
+/** The undo step. */
+export const KEEP_ON_PAGE = "Keep photo on its page";
 /** So long without a change before a picture is drawn again. */
 const PAUSE_MS = 400;
 /** A finger that stays so long takes the page along. Before that, it scrolls the strip. */
@@ -35,24 +40,39 @@ interface ShownPictures {
   isReady(page: CollageChoices): boolean;
   /** What a page looks like by, beside what was chosen for it: the same objects until that is different. */
   looksOf(page: CollageChoices): readonly unknown[];
+  /** How much of each page the photo takes when it goes over to the next one. */
+  shareOf(photoId: string): number;
+  /** The page of the photo whose face would be cut if this one goes on. */
+  pageOfCutFace(photoId: string): number | undefined;
+  /** The pages after which an edge cuts a face, from 1. */
+  pagesBeforeCutFaces(): readonly number[];
   /** Width by height. */
   readonly shape: number;
   readonly isInUse: boolean;
 }
 
 /** Everything in it counts, so that nothing is forgotten. What is the same object is the same, only `usuals` are made anew for each page. */
-const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])));
+const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || key === "pageAmong" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
+  && isSame(edgesOf(one), edgesOf(other)) && isSame(pageAmongOf(one), pageAmongOf(other));
 
 /** `choicesNow` has the choices with everything that a page needs when it isn't open any more. */
-export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, announce: (text: string) => void): PageStrip {
+export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, removePage: (index: number) => void, announce: (text: string) => void): PageStrip {
   const strip = document.querySelector<HTMLElement>("#page-strip")!;
   const list = strip.querySelector("ol")!;
   const addButton = strip.querySelector<HTMLButtonElement>("#add-page")!;
-  const moveButton = strip.querySelector<HTMLButtonElement>("#move-to-page")!;
+  const continueButton = document.querySelector<HTMLButtonElement>("#continue-photo")!;
+  const continueHint = document.querySelector<HTMLElement>("#continue-hint")!;
+  const moveButton = document.querySelector<HTMLButtonElement>("#move-to-page")!;
   /** Beside the canvas, one below the other. As in style.css. */
   const isUpright = matchMedia("(height <= 520px)");
+  /** There the buttons come after the last page and scroll with it. As in style.css. */
+  const scrollsAll = matchMedia("(width < 600px), (height <= 520px)");
+  const scroller = () => (scrollsAll.matches ? strip : list);
+  const removeButton = strip.querySelector<HTMLButtonElement>("#remove-page")!;
+  const saveButton = strip.querySelector<HTMLButtonElement>("#save-all-pages")!;
+  const chooseHint = strip.querySelector<HTMLElement>("#choose-hint")!;
   const along = ({ clientX, clientY }: PointerEvent) => (isUpright.matches ? clientY : clientX);
-  const scrolled = () => (isUpright.matches ? list.scrollTop : list.scrollLeft);
+  const scrolled = () => (isUpright.matches ? scroller().scrollTop : scroller().scrollLeft);
   new ResizeObserver(() => scrollToOpen()).observe(list); // Also when it shows for the first time, and when the pages are beside or below each other now.
   let picked: string | undefined;
   /** The next page that is pressed gets the picked photo. */
@@ -62,6 +82,8 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   let shown: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isDrawing = false;
+  /** As `pagesBeforeCutFaces` had them the last time that nothing moved. */
+  let beforeCuts: readonly number[] = [];
   let drag: { readonly item: HTMLElement; readonly from: number; readonly startAt: number; readonly scrolledAt: number; readonly mostScrolled: number; at: number; to: number; isMoving: boolean; hold?: ReturnType<typeof setTimeout> | undefined } | undefined;
   /** The click that ends a drag opens nothing. */
   let hasJustMoved = false;
@@ -72,6 +94,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const count = pageCount(choices);
     document.body.toggleAttribute("data-pages", count > 1);
     strip.hidden = count === 1;
+    showMove();
     if (count === 1) {
       shown = undefined;
       return;
@@ -79,6 +102,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     if (choices !== shown) {
       shown = choices;
       showItems();
+      showContinue();
     }
     drawSoon();
   }
@@ -95,12 +119,15 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       const wasOpen = button.ariaCurrent === "page";
       button.ariaCurrent = isOpen ? "page" : null;
       button.tabIndex = isOpen ? 0 : -1;
-      button.ariaLabel = `Page ${i + 1} of ${pages.length}, ${page.photoIds.length === 0 ? "no photos yet" : photoCountText(page.photoIds.length)}`;
+      const others = [i, i + 1].filter((before) => beforeCuts.includes(before)).map((before) => (before === i ? i : i + 2));
+      button.toggleAttribute("data-cuts-face", others.length > 0);
+      button.ariaLabel = `Page ${i + 1} of ${pages.length}, ${page.photoIds.length === 0 ? "no photos yet" : photoCountText(page.photoIds.length)}${others.length > 0 ? `, the edge to page ${others.join(" and page ")} cuts a face` : ""}`;
       setText(button.querySelector("span")!, `${i + 1}`);
       showPicture(button, page);
       if (isOpen && !wasOpen) scrollToOpen();
     });
     addButton.disabled = pages.length >= MOST_PAGES;
+    setText(removeButton.firstElementChild!, `Remove page ${open + 1}`);
   }
 
   const scrollToOpen = () => list.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -124,6 +151,14 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     if (url && image.src !== url) image.src = url;
   }
 
+  /** A size counts for all pages, so choosing one can cut a face between two that aren't open. */
+  function markCutFaces(): void {
+    const next = pictures.pagesBeforeCutFaces();
+    if (isSame(next, beforeCuts)) return;
+    beforeCuts = next;
+    showItems();
+  }
+
   function drawSoon(delay = PAUSE_MS): void {
     clearTimeout(timer);
     timer = setTimeout(() => void drawNext(), delay);
@@ -132,6 +167,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   /** One at a time. First those without a picture, then the open one, because that is the one that changes. */
   async function drawNext(): Promise<void> {
     if (isDrawing || strip.hidden) return;
+    if (!pictures.isInUse && !editing.history.gesture) markCutFaces();
     const pages = pagesNow();
     const isDue = (page: CollageChoices) => {
       const before = drawn.get(page.photoIds);
@@ -180,6 +216,32 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     hasJustMoved = false;
   });
   addButton.addEventListener("click", addPage);
+  removeButton.addEventListener("click", () => removePage(openPageIndex(editing.choices)));
+  continueButton.addEventListener("click", () => {
+    const { goesOver } = editing.choices;
+    const isOver = goesOver?.photoId === picked;
+    editing.change(isOver ? KEEP_ON_PAGE : "Continue photo on next page", withPhotoOver(choicesNow(), isOver ? null : { photoId: picked!, share: pictures.shareOf(picked!) }));
+    announce(isOver ? "The photo is on its page only" : `The photo goes on on page ${openPageIndex(editing.choices) + 2}`);
+    showContinue();
+  });
+
+  const reasonOfFace = (page: number | undefined) => page === undefined ? "" : page === openPageIndex(editing.choices) ? "A face would be cut in this photo" : `A face would be cut in the photo that goes on from page ${page + 1}`;
+
+  const showMove = () => (moveButton.hidden = !picked || !editing.choices.pages);
+
+  function showContinue(): void {
+    const { choices } = editing;
+    const next = choices.pages?.after[0];
+    const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
+    const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
+      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : !hasOthers(choices, picked) ? "Photos go on to the next page when this one has others too" : !hasOthers(next, next.goesOver?.photoId) ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
+      : choices.goesOver?.photoId !== picked ? reasonOfFace(pictures.pageOfCutFace(picked!)) : "";
+    continueButton.hidden = !isPossible || reason !== "";
+    continueHint.hidden = reason === "";
+    setText(continueHint, reason);
+    continueButton.ariaPressed = `${choices.goesOver?.photoId === picked}`;
+  }
+
   moveButton.addEventListener("click", () => {
     choose(!isChoosing);
     if (!isChoosing) return;
@@ -191,7 +253,9 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     isChoosing = isOn;
     strip.toggleAttribute("data-choosing", isOn);
     moveButton.ariaPressed = `${isOn}`;
-    writeOnButton(moveButton, isOn ? "To which page?" : "Move photo…");
+    showContinue();
+    writeOnButton(moveButton, isOn ? "To which page?" : "To another page…");
+    chooseHint.hidden = !isOn || strip.contains(moveButton);
   }
 
   function putPhotoOn(index: number): void {
@@ -203,6 +267,13 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   }
   list.addEventListener("keydown", (event) => {
     const index = indexOf(event.target);
+    if (index >= 0 && (event.key === "Delete" || event.key === "Backspace") && !isChoosing) {
+      event.preventDefault();
+      event.stopPropagation();
+      removePage(index);
+      list.querySelector<HTMLElement>("[aria-current]")?.focus();
+      return;
+    }
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
     if (index < 0 || !step || event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
@@ -216,7 +287,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     hasJustMoved = false;
     const index = indexOf(event.target);
     if (index < 0 || !event.isPrimary || event.button !== 0) return;
-    drag = { item: list.children[index] as HTMLElement, from: index, to: index, startAt: along(event), scrolledAt: scrolled(), mostScrolled: isUpright.matches ? list.scrollHeight - list.clientHeight : list.scrollWidth - list.clientWidth, at: along(event), isMoving: false };
+    drag = { item: list.children[index] as HTMLElement, from: index, to: index, startAt: along(event), scrolledAt: scrolled(), mostScrolled: isUpright.matches ? scroller().scrollHeight - scroller().clientHeight : scroller().scrollWidth - scroller().clientWidth, at: along(event), isMoving: false };
     if (event.pointerType !== "mouse") drag.hold = setTimeout(startMoving, HOLD_MS);
   });
   addEventListener("pointermove", (event) => {
@@ -261,12 +332,12 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   function scrollAtEdge(before: number): void {
     requestAnimationFrame((now) => {
       if (!drag?.isMoving) return;
-      const { left, top, right, bottom } = list.getBoundingClientRect();
+      const { left, top, right, bottom } = scroller().getBoundingClientRect();
       const [start, end] = isUpright.matches ? [top, bottom] : [left, right];
       const way = drag.at < start + EDGE ? -1 : drag.at > end - EDGE ? 1 : 0;
       const next = Math.min(drag.mostScrolled, Math.max(0, scrolled() + way * EDGE_SPEED * Math.min(50, now - before)));
       if (way !== 0 && next !== scrolled()) {
-        list[isUpright.matches ? "scrollTop" : "scrollLeft"] = next;
+        scroller()[isUpright.matches ? "scrollTop" : "scrollLeft"] = next;
         carry(drag.at - drag.startAt);
       }
       scrollAtEdge(now);
@@ -298,13 +369,17 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
 
   return {
     show,
-    noteLooks: () => drawSoon(),
+    noteLooks() {
+      drawSoon();
+      showContinue(); // Faces can have been found.
+    },
     showPicked(photoId) {
       if (photoId === picked) return;
       picked = photoId;
       choose(false);
-      moveButton.hidden = !picked;
-      addButton.hidden = !moveButton.hidden; // A phone has no room for both.
+      showMove();
+      showContinue();
+      addButton.hidden = removeButton.hidden = saveButton.hidden = picked !== undefined; // They would be beside those for the photo.
       scrollToOpen(); // There can be less room now.
     },
   };

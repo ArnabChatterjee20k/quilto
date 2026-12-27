@@ -1,7 +1,9 @@
+import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Background, PatternShape, Thumbnail } from "@quilto/engine";
+import { showsAcross } from "./background-across.ts";
 import {
   colorOf, glowChoices, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, surfaceGroups, tabOf, unadjusted, USUAL_CENTIMETER, withAdjustmentsOf,
 } from "./background-choices.ts";
@@ -62,6 +64,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const fit = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-fit");
   const part = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-part");
   const glowPart = element<HTMLElementTagNameMap["ui-segmented-control"]>("glow-part");
+  const acrossRow = element("background-across-row");
+  const across = element<HTMLElementTagNameMap["ui-checkbox"]>("background-across");
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("background-color");
   const choicesArea = element("background-choices");
   const file = element<HTMLInputElement>("background-file");
@@ -257,6 +261,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     glowPart.hidden = !(tab === "glow" && background.kind === "glow");
     showColor(background);
     showNote();
+    acrossRow.hidden = !editing.choices.pages || !showsAcross(editing.choices);
+    if (across.checked !== editing.choices.isBackgroundAcross) across.checked = editing.choices.isBackgroundAcross;
     showSliders(background);
   }
 
@@ -397,6 +403,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });
   });
+  across.addEventListener("checkedchange", (event) => editing.change("Background across pages", { isBackgroundAcross: event.detail.value === true }));
   onOpenOrClose(section, () => {
     tabInSight = undefined;
     showControls();

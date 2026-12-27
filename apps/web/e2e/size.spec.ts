@@ -667,7 +667,7 @@ test("the size is a button next to the number of photos, which opens the shapes"
 });
 
 for (const width of [390, 320])
-  test(`on a phone ${width} pixels wide, Story is two taps away, and Size is the first of the settings`, async ({ page }) => {
+  test(`on a phone ${width} pixels wide, Story is two taps away, and Size comes before the layout`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     const button = page.locator("#show-size");
     await page.getByRole("radio", { name: "Presets" }).click();
@@ -740,7 +740,7 @@ test("on a phone, the Tab key gets to every section of the settings in the order
   await page.getByRole("radio", { name: "Settings" }).click();
   for (const summary of await page.locator("aside > details[open] > summary").all()) await summary.click();
   const seen = await headings.allTextContents();
-  expect(seen[0]).toContain("Size");
+  expect(seen[0]).toContain("Pages");
   const tops = await headings.evaluateAll((all) => all.map((heading) => heading.getBoundingClientRect().top));
   expect(tops).toEqual(tops.toSorted((a, b) => a - b));
   await headings.first().focus();
@@ -757,7 +757,7 @@ test("on a phone, the Tab key gets to every section of the settings in the order
   }
   await page.setViewportSize({ width: 1200, height: 800 });
   await expect(headings).toHaveText(usual);
-  await expect(headings.filter({ hasText: "Size" })).toBeFocused();
+  await expect(headings.filter({ hasText: "Pages" })).toBeFocused();
 });
 
 /** Only then are there numbers to change. */

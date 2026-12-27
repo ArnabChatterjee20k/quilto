@@ -2,7 +2,7 @@ import {
   glowPresets, gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, surfaceColors, surfaceNames, topPatterns, type Background, type Color as Straight,
   type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type PatternOnTop, type SurfaceBackground,
 } from "@quilto/engine";
-import { patternDrawings } from "../../../engine/drawings/patterns.ts";
+import { patternFile } from "../../../engine/drawings/later-patterns.ts";
 import { createBackgroundDrawing } from "../../src/background-drawing.ts";
 import { createFinishedBackground } from "../../src/finished-background.ts";
 import { createRenderer, createSheetDrawing, givePatternDrawings, sheetSide } from "../../src/index.ts";
@@ -241,7 +241,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "drawApart gives a glow as on the screen, also with a pattern on top and when neither is built yet"() {
-    givePatternDrawings(patternDrawings);
+    givePatternDrawings(patternFile);
     // Told apart from the others. If not, drawApart would go round without end, and without a pause in which this check could fail.
     const drawing = createBackgroundDrawing(openStage(60, 60).gl, 0, { linked: async () => {}, finished: async () => true });
     for (const { draw } of drawing.glowWarmUps()) draw();
@@ -988,7 +988,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "every pattern over a background is there, is the same in tiles, and is under the photos"() {
-    givePatternDrawings(patternDrawings);
+    givePatternDrawings(patternFile);
     for (const pattern of topPatterns) {
       const patternOnTop: PatternOnTop = { pattern, strength: 1, spacing: 60, angle: 20, colors: [[1, 1, 1, 1], [1, 0, 0, 1], [0, 1, 1, 1]] };
       const draw = async (tileWidth: number, tileHeight: number, background: Background | readonly [number, number, number, number]) => {
@@ -1022,7 +1022,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "a pattern on top follows its strength, waits until it is built, and comes back after a lost context"() {
-    givePatternDrawings(patternDrawings);
+    givePatternDrawings(patternFile);
     const stage = openStage(200, 200);
     const patternOnTop: PatternOnTop = { pattern: "hearts", strength: 1, spacing: 50, angle: 0, colors: [[1, 0, 0, 1]] };
     const draw = (strength: number) => {
@@ -1041,7 +1041,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "what is built ahead is never drawn on the element, which would be empty until the next frame"() {
-    givePatternDrawings(patternDrawings);
+    givePatternDrawings(patternFile);
     const { gl, renderer } = openStage(40, 40);
     const draw = gl.drawArrays.bind(gl);
     let count = 0, onElement = 0;
@@ -1084,7 +1084,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "a finished background is drawn twice, then copied exactly while photos change"() {
-    givePatternDrawings(patternDrawings);
+    givePatternDrawings(patternFile);
     const stage = openStage(120, 90);
     await stage.set("a", photo(16, 16, () => GREEN));
     await stage.set("b", photo(16, 16, () => RED));
@@ -1184,7 +1184,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "while the view moves, a costly background is moved with it, and drawn sharp once it rests"() {
-    givePatternDrawings(patternDrawings);
+    givePatternDrawings(patternFile);
     let restCount = 0;
     const stage = openStage(200, 150, 1, undefined, false, { onRest: () => void restCount++ });
     const hearts: PatternOnTop = { pattern: "hearts", strength: 0.7, spacing: 40, angle: 10, colors: [[1, 1, 1, 1]] };

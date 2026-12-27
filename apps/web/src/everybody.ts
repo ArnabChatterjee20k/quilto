@@ -10,6 +10,9 @@ import type { LayoutPlaces } from "./layout-places.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { withWidePlaces } from "./wide-places.ts";
 
+/** The undo step after which everybody is wanted. */
+export const SHOW_EVERYBODY = "Show everybody";
+
 /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
 const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
 const USUAL_MS = 100;

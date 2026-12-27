@@ -22,7 +22,9 @@ import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { kept } from "./kept.ts";
+import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
+import { openPagesSection, switchTo } from "./spread-pages.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -390,25 +392,26 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
       await saveAs(name);
     }
-    await tab("From your photos");
+    await tab("Photo colors");
     await page.locator("#background-choices input").first().check();
     await expect(summary).not.toHaveText("Picnic");
     await expectSavedAsShown(page);
-    await tab("Photo");
+    await tab("Your photo");
     await page.locator("#background-choices").getByRole("radio", { name: "a.jpg", exact: true }).check();
-    await saveAs("Blurred photo");
-    await tab("Image");
+    await saveAs("Your photo, blurred");
+    await tab("Other image");
     const [image] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 1200, color: "#20a040", topColor: "#f0e020" }]);
     await page.locator("#background-file").setInputFiles(image!);
-    await expect(summary).toHaveText("Your image");
+    await expect(summary).toHaveText("Other image");
     await page.getByRole("radio", { name: "Whole image" }).click();
-    await saveAs("Your image");
+    await saveAs("Other image");
     await page.locator("#pattern-on-top > summary").click();
-    for (const name of ["Graffiti", "Leaves"]) {
-      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: mostWait }); // While all of them are drawn for the first time.
+    for (const [group, name] of [["Drawn", "Graffiti"], ["Nature", "Leaves"], ["Fabric", "Paisley"]] as const) {
+      await page.locator("#pattern-group").getByRole("radio", { name: group }).click();
+      await page.locator("#patterns-on-top label", { hasText: new RegExp(`^${name}`) }).click({ timeout: mostWait }); // While all of them are drawn for the first time.
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
       await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20); // It has been built.
-      await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
+      await saveAs(`Other image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
     }
   });
 }
@@ -438,7 +441,8 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
   await open("Background");
   await page.getByRole("option", { name: "Ink" }).click();
   await page.locator("#pattern-on-top > summary").click();
-  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await page.locator("#pattern-group").getByRole("radio", { name: "Nature" }).click();
+  await page.locator("#patterns-on-top label", { hasText: /^Leaves/ }).click();
   await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20);
   await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
@@ -461,7 +465,8 @@ test("a pattern on a glow is on the screen and in the saved picture", async ({ p
   await page.waitForTimeout(500);
   const alone = await colorsAtTop(page);
   await page.locator("#pattern-on-top > summary").click();
-  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await page.locator("#pattern-group").getByRole("radio", { name: "Nature" }).click();
+  await page.locator("#patterns-on-top label", { hasText: /^Leaves/ }).click();
   await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(alone * 1.5);
   await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
   await expectSavedAsShown(page);
@@ -476,7 +481,7 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
     await choose(page, await generatePhotos(page, [{ name: "red.jpg", width: 1600, height: 1200, color: "#d02020" }]));
     await inPhotoSize(page);
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
-    await page.getByRole("radio", { name: kind === "photo" ? "Photo" : "Image", exact: true }).click();
+    await page.getByRole("radio", { name: kind === "photo" ? "Your photo" : "Other image", exact: true }).click();
     if (kind === "photo") await page.locator("#background-choices input").first().check();
     else {
       const png = await page.evaluate((color) => {
@@ -488,7 +493,7 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
       }, kind === "image" ? hex : "#f0c82880"); // Over white.
       await page.locator("#background-file").setInputFiles({ name: "behind", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
     }
-    await expect(page.locator("#background-summary")).toHaveText(kind === "photo" ? "Blurred photo" : "Your image");
+    await expect(page.locator("#background-summary")).toHaveText(kind === "photo" ? "Your photo, blurred" : "Other image");
     const inMargin = (width: number, height: number) => [[0.5, 0.04], [0.02, 0.5], [0.98, 0.96]].map(([x, y]) => [x! * width, y! * height, hex] as const);
     await expect.poll(async () => {
       const stage = (await page.locator("#stage").boundingBox())!;
@@ -504,9 +509,9 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
 async function removeAllWithPhotoBehind(page: Page): Promise<() => Promise<void>> {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.getByRole("radio", { name: "Your photo", exact: true }).click();
   await page.locator("#background-choices input").first().check();
-  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expect(page.locator("#background-summary")).toHaveText("Your photo, blurred");
   return removeAllPhotos(page);
 }
 
@@ -523,7 +528,7 @@ test("undo brings back a photo background that went with the last photo, in the 
   await choose(page, await generatePhotos(page, photos.slice(1, 3)));
   await page.locator("#undo").click();
   await bringBack();
-  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expect(page.locator("#background-summary")).toHaveText("Your photo, blurred");
   await expectSavedAsShown(page);
 });
 
@@ -544,12 +549,12 @@ test("a background image whose file is gone is named", async ({ page }, testInfo
   await leaveNoRoomForOriginals(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   const [image] = await generatePhotos(page, [{ name: "gone.jpg", width: 300, height: 200, color: "#20a040" }]);
   const path = testInfo.outputPath("gone.jpg");
   await writeFile(path, image!.buffer);
   await page.locator("#background-file").setInputFiles(path);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await rm(path);
   await startExport(page, "PNG", "Quick share");
   await expect(page.locator("#saving-result-text")).toContainText("The file gone.jpg can’t be read now. It may have been moved, deleted or changed.");
@@ -956,9 +961,9 @@ test("Export doesn't promise a sharp print when the picture in the background is
   await typeSide(page, "Width", "20");
   await typeSide(page, "Height", "15");
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
-  await page.locator("#background-tab").getByRole("radio", { name: "Image" }).click();
+  await page.locator("#background-tab").getByRole("radio", { name: "Other image" }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "small.jpg", width: 320, height: 320, color: "#d02020" }]))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   const [exportButton, note] = [page.getByRole("button", { name: "Export" }), page.locator("#print-note")];
   await exportButton.click();
   await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. The picture in the background is too small to look sharp at this size. Blurring it hides that.");
@@ -990,8 +995,8 @@ test("Export doesn't promise a sharp print when the picture in the background is
 test("the note after saving names the page that was saved, also when another one is open by then", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
-  await page.locator("#spread-photos").click();
+  await openPagesSection(page);
+  await switchTo(page, "Several pages");
   const pages = page.locator("#page-strip li button");
   await expect(pages.nth(1)).toBeVisible();
   const count = await pages.count();
@@ -2208,6 +2213,7 @@ test.describe("on a phone that can share files", () => {
     const canvas = page.locator("#collage");
     await canvas.focus();
     await page.keyboard.press("Enter");
+    await openMore(page);
     await page.getByRole("button", { name: "Lock place" }).tap();
     await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveAttribute("title", "Undo: Lock photo");
     await canvas.hover();
@@ -2544,8 +2550,8 @@ for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1
     await page.setViewportSize({ width, height });
     await choose(page, await generatePhotos(page, photos));
     if (pages > 1) {
-      await page.locator("#show-size").click();
-      await page.locator("#spread-photos").click();
+      await openPagesSection(page);
+      await switchTo(page, "Several pages");
       await expect(page.locator("#page-strip")).toBeVisible();
     }
     const dialog = page.locator("#export-dialog ui-dialog-content"), save = page.locator("#save-picture");
@@ -2639,8 +2645,10 @@ for (const [width, height] of [[320, 568], [568, 320]] as const) {
     await nextFrames(page);
     const noteTop = () => page.locator("#jpeg-note").evaluate((note) => note.getBoundingClientRect().top);
     const before = await noteTop();
-    await expect(page.locator("#export-kind")).toBeHidden();
-    await expect(page.locator("#export-kind")).toBeVisible();
+    const video = page.locator("#export-kind").getByRole("radio", { name: "Video" });
+    await expect(video).toBeVisible();
+    await expect(video).toBeDisabled();
+    await expect(video).toBeEnabled();
     expect(await noteTop()).toBe(before);
     await expectSeen("#jpeg-note");
 

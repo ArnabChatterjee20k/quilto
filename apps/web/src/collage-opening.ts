@@ -3,30 +3,23 @@ import "@ui-sdk/web/progress";
 import { isClosing } from "./closing.ts";
 import { sizeText } from "./collage-file.ts";
 import type { FileProblem } from "./collage-file.ts";
+import { ENDING } from "./collage-file-choosing.ts";
 import type { CollageKeeping, ReadableCollageFile } from "./collage-keeping.ts";
 
-declare global {
-  interface Window {
-    /**
-     * Set before the page starts by a program that opens collage files, as the desktop app does. Gives the file that the
-     * person opened outside the page, such as with a double click, once. Rejects when it can't be read.
-     */
-    takeCollageFile?: () => Promise<ReadableCollageFile | undefined>;
-    /** For that program to call when there is one. */
-    openCollageFile?: () => void;
-  }
-}
-
 const CHECKING = "Quilto checks it first.";
-const ENDING = /\.quilto$/i;
 const shownName = (name: string) => name.replace(ENDING, "") || name;
-export const isCollageFile = ({ name }: File) => ENDING.test(name);
+
+export interface CollageOpening {
+  open(file: ReadableCollageFile): Promise<void>;
+  /** The one that `takeCollageFile` has. */
+  openGiven(): Promise<void>;
+}
 
 /**
  * Opens a collage file: it becomes one of the kept collages, and the page starts again with it. `leave` first makes sure that
- * the collage that is open is kept. Returns what opens a file that the page has. Before `isReady` ends, nothing opens. `takesLook` says whether the file is a look and was used as one.
+ * the collage that is open is kept. Before `isReady` ends, nothing opens.
  */
-export function createCollageOpening(keeping: () => CollageKeeping, isReady: Promise<void>, leave: (leave: () => void) => Promise<void>, goTo: (collageId: string) => void, announce: (text: string) => void, takesLook: (file: File) => Promise<boolean>): (file: File) => Promise<void> {
+export function createCollageOpening(keeping: () => CollageKeeping, isReady: Promise<void>, leave: (leave: () => void) => Promise<void>, goTo: (collageId: string) => void, announce: (text: string) => void): CollageOpening {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("open-file-dialog");
   const progress = dialog.querySelector("ui-progress")!;
@@ -113,29 +106,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     }
   }
 
-  const input = element<HTMLInputElement>("choose-collage-file");
-  addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-    event.preventDefault();
-    if (![...document.querySelectorAll("ui-dialog")].some((each) => each.open)) input.click();
-  });
-  const takeFile = () => {
-    const [file] = input.files ?? [];
-    input.value = "";
-    if (file) void openFile(file);
-  };
-  input.addEventListener("change", takeFile);
-  if (input.files?.length) queueMicrotask(takeFile); // Chosen after `earlyFiles` stopped.
-  for (const { source, items } of window.earlyFiles?.given ?? []) if (source === "collage-file") queueMicrotask(() => void openFile(items[0]!.file!));
-  if (window.takeCollageFile) {
-    window.openCollageFile = () => void openGiven();
-    void openGiven();
-  }
-
-  const openFile = async (file: File) => {
-    if (!(await takesLook(file))) await open({ name: file.name, size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() });
-  };
-  return openFile;
+  return { open, openGiven };
 }
 
 function explanationOf(problem: FileProblem, size: number): string {

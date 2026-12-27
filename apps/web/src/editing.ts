@@ -225,7 +225,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameEntries(first.replacedShapes, second.replacedShapes)
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
-    && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
+    && isSame(first.goesOver, second.goesOver) && first.isBackgroundAcross === second.isBackgroundAcross && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && isSame(first.matching, second.matching) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook) && isSamePages(first.pages, second.pages);
 }
@@ -238,7 +238,7 @@ function withAllTitlesFollowing(choices: CollageChoices, before: CollageChoices)
 
 /** With other texts on the pages that aren't open. The same choices if all texts stay. */
 function withOtherPages(choices: CollageChoices, textsOn: (page: Page) => readonly CollageText[]): CollageChoices {
-  if (!choices.pages) return choices;
+  if (!choices.pages && !choices.aside) return choices;
   let isSameTexts = true;
   const changed = (some: readonly Page[]) => some.map((page) => {
     const texts = textsOn(page);
@@ -246,8 +246,9 @@ function withOtherPages(choices: CollageChoices, textsOn: (page: Page) => readon
     isSameTexts = false;
     return { ...page, texts };
   });
-  const pages = { before: changed(choices.pages.before), after: changed(choices.pages.after) };
-  return isSameTexts ? choices : { ...choices, pages };
+  const pages = choices.pages && { before: changed(choices.pages.before), after: changed(choices.pages.after) };
+  const aside = choices.aside && changed(choices.aside);
+  return isSameTexts ? choices : { ...choices, pages, aside };
 }
 
 /** Where photos were when their page was open last is nothing that a step did. */
@@ -277,7 +278,7 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   const unseen: CollageChoices = {
     ...other,
     lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId, fromLook: one.fromLook,
-    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals,
+    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals, aside: one.aside,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
