@@ -5,6 +5,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { nextFrame, ring } from "./picked-frame.ts";
 import { colors, pagesOf, spread, start } from "./spread-pages.ts";
+import { kept } from "./kept.ts";
 
 const labelsOf = (page: Page) => pagesOf(page).evaluateAll((pages) => pages.map(({ ariaLabel }) => ariaLabel!.replace(/^Page \d+ of \d+, /, "")));
 const openPage = (page: Page) => page.locator("#page-strip [aria-current=page] span");
@@ -478,8 +479,7 @@ test("faces that are found later move nothing on a page that isn't open any more
   await page.locator("#preset-strip").getByRole("radio", { name: "Spotlight", exact: true }).click();
   await pagesOf(page).nth(1).click();
   const firstPage = async () => {
-    await page.waitForTimeout(1500); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await kept(page);
     return page.evaluate(() => new Promise<string>((resolve, reject) => {
       const opening = indexedDB.open("quilto");
       opening.onerror = () => reject(opening.error);

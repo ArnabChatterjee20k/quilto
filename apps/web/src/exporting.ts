@@ -11,6 +11,7 @@ import { noteSaving, takeCutOffSaves } from "./cut-off-saves.ts";
 import type { SavedKind } from "./cut-off-saves.ts";
 import { missingText } from "./everybody-note.ts";
 import { watchLeaving } from "./file-reading.ts";
+import { LATER_CHANGES } from "./keeping-notes.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, tellNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
@@ -237,9 +238,6 @@ const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> =
   print: ["full-quality", "large-print", "smaller-print", "quick-share"],
   other: ["quick-share", "smaller-print", "full-quality", "large-print"],
 };
-
-/** A file isn’t written again by itself. */
-export const LATER_CHANGES = "Later changes stay on this device until you save the file again.";
 
 /** A PNG with more is slow to send, and hard to open for some apps. */
 const MOST_PIXELS_AS_PNG = 15_000_000;

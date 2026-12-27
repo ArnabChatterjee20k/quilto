@@ -52,11 +52,14 @@ export async function drawReference(page: Page, frames: number): Promise<void> {
   }, frames);
 }
 
-/** How long the page calculates for something fixed: the median of many, without the first ones. */
+/**
+ * How long the page works on something fixed. No single kind of work keeps pace with the layouts on every processor, so it is three kinds that they
+ * have, too: many small objects, long rows of numbers, and the browser laying out text. The sum of their medians, without the first times.
+ */
 export function calculateReference(page: Page): Promise<number> {
   return page.evaluate(() => {
-    const once = () => {
-      const started = performance.now(), sizes = Float64Array.from({ length: 20_000 }, (_, i) => 1 + ((i * 7919) % 1000) / 1000);
+    const makeObjects = () => {
+      const sizes = Float64Array.from({ length: 20_000 }, (_, i) => 1 + ((i * 7919) % 1000) / 1000);
       const places = new Map<number, { x: number; y: number }>();
       let [x, y] = [0, 0];
       for (const [i, size] of sizes.entries()) {
@@ -64,9 +67,37 @@ export function calculateReference(page: Page): Promise<number> {
         if (x > 100) [x, y] = [0, y + Math.sqrt(size)];
         places.set(i, { x, y });
       }
-      const sorted = [...places.values()].sort((one, other) => one.x - other.x || one.y - other.y);
-      return [performance.now() - started, sorted.length] as const;
+      return [...places.values()].sort((one, other) => one.x - other.x || one.y - other.y).length;
     };
-    return Array.from({ length: 40 }, once).slice(10).map(([ms]) => ms).sort((a, b) => a - b)[15]!;
+    const numbers = Float64Array.from({ length: 200_000 }, (_, i) => ((i * 7919) % 1000) / 1000);
+    const calculate = () => {
+      let sum = 0;
+      for (let round = 0; round < 6; round++) for (let i = 1; i < numbers.length; i++) sum = Math.sqrt(sum * 0.5 + numbers[i]! * numbers[i - 1]!);
+      return sum;
+    };
+    const texts = document.createElement("div");
+    texts.innerHTML = "<p><span>one</span> <b>two</b></p>".repeat(1500);
+    document.body.replaceChildren(texts);
+    let width = 300;
+    const layOutTexts = () => {
+      let height = 0;
+      for (let i = 0; i < 2; i++) {
+        texts.style.width = `${(width = width === 400 ? 300 : width + 10)}px`;
+        height += texts.offsetHeight;
+      }
+      return height;
+    };
+    let result = 0; // So that nothing is left out as unused.
+    const median = (work: () => number) => {
+      const times = Array.from({ length: 60 }, () => {
+        const started = performance.now();
+        result += work();
+        return performance.now() - started;
+      });
+      return times.slice(20).sort((one, other) => one - other)[20]!;
+    };
+    const all = median(makeObjects) + median(calculate) + median(layOutTexts);
+    document.body.dataset.result = `${result}`;
+    return all;
   });
 }

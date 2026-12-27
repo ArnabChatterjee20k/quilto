@@ -1,3 +1,4 @@
+import { cropIn } from "./faces-on-collage.ts";
 import { effectOf, matchPhotos, outlineOf, placeTiles, wholeCanvas } from "@quilto/engine";
 import type { Collage, FaceBox, Photo, PhotoCrop, PhotoMatch, Thumbnail, TilePlacements } from "@quilto/engine";
 import { captionsAsText, captionsIn, captionStrips } from "./captions.ts";
@@ -10,7 +11,7 @@ import type { KeptPlaces } from "./kept-collage.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createPhotomosaics } from "./photomosaics.ts";
 import type { MosaicPhotos } from "./photomosaics.ts";
-import { adjustmentsOnPage, cropAtEdge, edgesOf, isJoined, photoIdsOnPage } from "./over-cut.ts";
+import { adjustmentsOnPage, isJoined, photoIdsOnPage } from "./over-cut.ts";
 import type { PhotoToDraw, Picture } from "./picture.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -31,14 +32,6 @@ export interface PagePictures {
    * last open. Without them, or when something else counts since, they are where opening the page would put them.
    */
   prepare(page: CollageChoices, places: KeptPlaces | undefined, backgroundPhoto: PhotoToDraw | undefined): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
-}
-
-/** What the person chose, and only without that where the faces are. `photo` is for one at an edge of the page, whose cut goes past its faces. */
-export function cropIn(page: CollageChoices, photoId: string, faces: readonly FaceBox[] | undefined, photo?: Photo): PhotoCrop | undefined {
-  const { left, right } = edgesOf(page);
-  const edge = left?.photoId === photoId ? left : right?.photoId === photoId ? right : undefined;
-  const crop = (edge ? edge.crop : page.crops[photoId]) ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: page.hasRoomBelowFaces } : undefined);
-  return (edge && photo && cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop) ?? crop;
 }
 
 export function createPagePictures(known: PhotosOfPages): PagePictures {
