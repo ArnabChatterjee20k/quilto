@@ -9,6 +9,7 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
+import { showGroupOf } from "./preset-group.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
 /** Canvas points in the margin, where only the background shows, as parts of its width and height. */
@@ -299,6 +300,7 @@ test("the collage stays on screen while previews of surfaces are prepared and so
   };
   const isBusy = () => strip.evaluate((strip) => strip.ariaBusy !== "false");
   await expect.poll(isThere).toBe(true);
+  await showGroupOf(page, "Dark walnut"); // All three are there.
   for (const name of ["Wooden desk", "Dark walnut", "Bare concrete"]) {
     const preview = strip.getByRole("radio", { name, exact: true });
     await preview.evaluate((preview) => preview.scrollIntoView({ inline: "center", block: "nearest" }));
