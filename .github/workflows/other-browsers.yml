@@ -1,7 +1,5 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
@@ -10,36 +8,25 @@ concurrency:
   group: other-browsers-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  times:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
+      matrix: { machine: [1, 2, 3] }
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          cp -r tools-tmp $RUNNER_TEMP/tools
+          for one in main:c87d3fe4 surfaces:b4dc87d0cfc6ad93ae1ef476f35bcf9455d19c13; do
+            git checkout -q -f ${one#*:}; python3 $RUNNER_TEMP/tools/patch.py
+            (cd apps/web; npx vite build --logLevel error --minify false --outDir $RUNNER_TEMP/fr/${one%:*} --emptyOutDir)
+            git checkout -q -f -- .
+          done
+          cp $RUNNER_TEMP/tools/video-times.ts apps/web/; cd apps/web
+          FR=$RUNNER_TEMP/fr NAMES="main surfaces" GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts node video-times.ts
