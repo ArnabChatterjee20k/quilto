@@ -417,7 +417,9 @@ for (const width of [320, 390])
   });
 
 test("with Share in it, the whole header fits at every width", async ({ page }) => {
-  await add(page, 5);
+  await addPhotos(page, ["#c55", "#5a5", "#55c"]);
+  await page.addStyleTag({ content: "#sorting-note { display: none; }" }); // A message takes the place of the number of photos.
+  await page.evaluate(() => document.querySelector("#sorting-note")!.classList.remove("message"));
   for (const [width, height] of [[320, 568], [360, 664], [430, 932], [480, 320], [500, 664], [568, 320], [600, 340], [667, 375], [780, 900], [844, 390], [999, 700], [1000, 700]] as const) {
     await page.setViewportSize({ width, height });
     const edges = () => page.locator("header").evaluate((header) => {

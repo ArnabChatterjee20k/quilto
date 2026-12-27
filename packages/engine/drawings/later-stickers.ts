@@ -1,6 +1,6 @@
 import { around, both, box, circle, ellipse, moved, polygon, starCorners, strip, without } from "./path-shapes.ts";
 import { balloonKnot, body, fill, heart, heartGleam, leaf, line, mirrored, raised, solidLine, star } from "./stickers.ts";
-import type { StickerDrawing } from "../src/sticker-drawing.ts";
+import type { DrawnSticker } from "./stickers.ts";
 
 /** On the left and on the right. */
 const twice = (path: string) => `${path} ${mirrored(path)}`;
@@ -47,7 +47,7 @@ const note = "M8 8 H92 V70 L70 92 H8 Z";
 const ticket = "M11 20 H119 Q126 20 126 27 V40 A8 8 0 0 0 126 56 V69 Q126 76 119 76 H11 Q4 76 4 69 V56 A8 8 0 0 0 4 40 V27 Q4 20 11 20 Z";
 const cane = "M27 90 V34 C27 -4 87 -4 87 34 V40 Q87 49 78 49 Q69 49 69 40 V34 C69 18 45 18 45 34 V90 Q45 99 36 99 Q27 99 27 90 Z";
 
-/** More of our own. Their paths are read only when one of them is needed, see `StickerDrawing.isLater`. */
+/** More of our own. They came after the first ones, see `StickerDrawing.isLater`. */
 export const laterDrawings = {
   "love-letter": {
     name: "Love letter", group: "love", color: "#de78a8", box: [5, 20, 90, 64],
@@ -158,4 +158,4 @@ export const laterDrawings = {
   "sticky-note": { name: "Sticky note", group: "words", color: "#f6b032", box: [8, 8, 84, 84], room: { area: [16, 18, 68, 50], on: ["color"] }, parts: [fill("color", note), fill("dark", "M70 92 V76 Q70 70 76 70 H92 Z"), fill("light", "M8 8 H92 V14 H8 Z")] },
   ticket: { name: "Ticket", group: "words", color: "#ee5a63", box: [4, 20, 122, 56], room: { area: [18, 29, 66, 38], on: ["color"] }, parts: [...body(ticket, 4), line("light", 3.5, "M93 28 V34 M93 42 V48 M93 56 V62"), fill("light", small(star, 107, 48, 0.17))] },
   underline: { name: "Underline", group: "words", color: "#ee5a63", box: [2.5, 6.6, 137.5, 32.9], parts: solidLine(7, "M6 20 C50 8 100 8 134 14 C96 16 56 22 36 32 C70 26 96 26 116 30") },
-} as const satisfies Record<string, Omit<StickerDrawing, "isLater">>;
+} as const satisfies Record<string, Omit<DrawnSticker, "isLater">>;
