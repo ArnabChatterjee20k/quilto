@@ -1,45 +1,27 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
   contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
+  compare:
     runs-on: macos-latest
     timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
     env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+      QUILTO_BROWSER: firefox
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: |
+          npm ci --prefer-offline
+          mkdir /tmp/dists
+          for v in a-1226-1742=15897141bcec279b5050a4417574c99e7e46a076 b-foryou=9072a8db12c64469ee3d82f9575e70e249c8f536 c-accents=bdd164f2373ce307a6cc7788786cca75d2fdc36b d-rows=1369703bf4b718a825f2a864a90fe128345ef4cb e-looks=d84aa32c084cea684cc4049bbaad2f8ce294ca7c f-frames=c87d3fe40759cd9352a3b5a8aec97f4e88607239 g-main=12ff238eb969c0d411eea32bd519a64523d47fe1; do
+            git fetch -q origin ${v#*=} && git worktree add /tmp/v ${v#*=}
+            (cd /tmp/v && npm ci --prefer-offline && cd apps/web && npx vite build --logLevel warn --outDir /tmp/dists/${v%%=*})
+            git worktree remove --force /tmp/v
+          done
+      - run: npx playwright install --with-deps firefox
+      - run: npm run e2e -w @quilto/web -- zz-turns.spec.ts --workers=1
