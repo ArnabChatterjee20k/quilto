@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
-import { spread } from "./spread-pages.ts";
+import { spread, start } from "./spread-pages.ts";
 
 /** Export and All photos, which come right after the start. */
 const LATER = /\/assets\/sections-[^/]*\.js/;
@@ -120,9 +120,7 @@ test("the line can be dismissed, and doesn’t come back for the same reason", a
 
 test("a collage that is opened without its stickers says that they come, and other pages have their picture", async ({ page }) => {
   test.slow();
-  await page.goto("/");
-  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 200, color: `hsl(${i * 50} 50% 50%)` }))));
-  await expect(page.locator("#photo-count")).toHaveText("6 photos");
+  await start(page, [3, 3]);
   await canOpen(page);
   await spread(page, 2);
   await page.locator("#sticker-section > summary").click();
