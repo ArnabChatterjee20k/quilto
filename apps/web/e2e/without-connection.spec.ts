@@ -254,6 +254,40 @@ test("one small file turns it off for everybody and removes what was kept, but n
   }
 });
 
+test("without a connection, a picture is saved, and a font and videos that were never used say that they aren't there", async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await addPhotos(page);
+  await untilKept(page);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  disconnect();
+  await reload(page);
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 40_000 }), page.locator("#save-picture").click()]);
+  expect(await download.failure()).toBeNull();
+  await page.keyboard.press("Escape");
+  if (isChromium) { // Not every browser makes videos, and software only small ones.
+    await page.locator("#size-section > summary").click();
+    await page.getByRole("radio", { name: "Your own" }).click();
+    for (const [name, side] of [["Width", "2000"], ["Height", "500"]] as const) {
+      await page.getByRole("textbox", { name }).fill(side);
+      await page.keyboard.press("Enter");
+    }
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+    await page.locator("#save-picture").click();
+    await expect(page.getByText("A part of Quilto couldn’t be loaded. Check your connection, then try again.").first()).toBeVisible({ timeout: 40_000 });
+    await page.keyboard.press("Escape");
+  }
+
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await page.locator("#add-text").click();
+  await page.locator("#text-words").fill("Lake");
+  await expect(page.locator("#font-missing")).toHaveText(/^This font needs a connection the first time/, { timeout: 20_000 });
+});
+
 test("when a photo doesn't fit, or the browser clears the files, Quilto works as without them", async ({ page, context }) => {
   test.slow();
   // No browser refuses a photo when told how much room there is, so this refuses it for as long as the files are there.
