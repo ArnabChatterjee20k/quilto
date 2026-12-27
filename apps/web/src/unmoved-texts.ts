@@ -1,3 +1,4 @@
+import { changeText } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import type { lookWhereItLands } from "./unreadable-texts.ts";
 
@@ -19,5 +20,9 @@ export function asUnmovedAs(before: CollageText, after: CollageText): CollageTex
   if (known) unmoved.set(after, known);
   return after;
 }
+
+/** A look that the app gives it by itself, because it lies on something else now. For another size it is as if nobody had changed it. */
+export const withLookByApp = (text: CollageText, look: Partial<Pick<CollageText, "color" | "backing" | "followsBackground" | "withShadow" | "hasUsualColor">>): CollageText =>
+  asUnmovedAs(text, changeText([text], text.id, { ...look, madeSmaller: text.madeSmaller })[0]!);
 
 export const unmovedText = (text: CollageText) => unmoved.get(text);

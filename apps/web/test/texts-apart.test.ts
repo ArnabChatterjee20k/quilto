@@ -19,14 +19,14 @@ const strip = { width: 3000, height: 400, unit: "px" } as const;
 const text = (id: string, y: number, size: number, words = "12 June"): CollageText => ({ id, words, x: 0.5, y, width: 0.9, size, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" } });
 
 /** The app with these texts. Each `go` is another size, with whether it said that there is no room. */
-function app(texts: readonly CollageText[], size: CollageChoices["size"] = tall) {
+function app(texts: readonly CollageText[], size: CollageChoices["size"] = tall, isBesidePhotos = (_canvas: CanvasSize) => false) {
   let [now, isCrowded]: [CollageChoices, boolean] = [{ ...startingChoices, size, texts }, false];
   const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }));
   return {
     go(size: CanvasSize & { readonly unit: "px" }) {
       const moved = { ...now, size, ...canvas.move(now, size) };
       isCrowded = false;
-      now = { ...moved, texts: textsApart(moved, now, { faces: [], largePhoto: undefined, isBesidePhotos: () => false }, canvas, () => (isCrowded = true)) };
+      now = { ...moved, texts: textsApart(moved, now, { faces: [], largePhoto: undefined, isBesidePhotos: () => isBesidePhotos(size) }, canvas, () => (isCrowded = true)) };
       return { texts: now.texts, isCrowded };
     },
     change: (id: string, changes: Partial<CollageText>) => void (now = { ...now, texts: changeText(now.texts, id, changes) }),
@@ -151,6 +151,20 @@ test("when texts that lie on each other cover much more of each other than befor
   expect(go(low).isCrowded).toBe(true);
   expect(go(tall).isCrowded).toBe(false);
   expect(go(low).isCrowded).toBe(true);
+});
+
+test("a box that the app itself gives a text in a third size is no change by a person", () => {
+  const first = [text("below", 0.5, 0.12), text("on it", 0.51, 0.04), text("a", 0.2, 0.12), text("c", 0.8, 0.12)];
+  const isBeside = ({ height }: CanvasSize) => height === square.height; // There it needs no box.
+  for (const one of first) noteUnmoved(one, one);
+  const { go } = app(first, tall, isBeside);
+  go(low);
+  expect(go(square).texts[0]!.backing.kind).toBe("none");
+  const { texts } = go(low);
+  expect(texts.map(({ backing }) => backing.kind)).toEqual(["box", "box", "box", "box"]);
+  expect(texts.map(({ madeSmaller }) => madeSmaller?.isChanged)).toEqual([undefined, undefined, undefined, undefined]);
+  const places = (all: readonly CollageText[]) => all.map(({ id, x, y, size, width }) => ({ id, x, y, size, width }));
+  expect(places(app(keptAndRead(texts), low, isBeside).go(tall).texts)).toEqual(places(first));
 });
 
 test("one that a person has put on another stays on it, while both get smaller", () => {
