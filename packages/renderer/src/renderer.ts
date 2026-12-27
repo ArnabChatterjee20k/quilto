@@ -136,7 +136,7 @@ export interface Renderer {
   prepareBackgrounds(): Promise<void>;
   /** The same for one surface. Rejects when that part of the program can't be loaded. */
   prepareSurface(surface: SurfaceName): Promise<void>;
-  /** A finished drawing of this surface, for wherever it has enough pixels. For a file, whose surface is on the screen already. */
+  /** A finished drawing of this surface, which is used from then on, however close it comes. So a file only gets one with enough pixels. Throws when the graphics have no room for it. */
   giveSurface(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void;
   /** The same for a background with two colors that glow out of a calm area. */
   prepareGlow(): Promise<void>;

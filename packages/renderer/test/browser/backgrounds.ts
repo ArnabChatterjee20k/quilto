@@ -968,7 +968,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     stage.renderer.dispose();
   },
 
-  async "a surface from the screen is the same in a file of its size, and nobody waits for one that is over"() {
+  async "a surface from the screen is the same in a file of its size, stays however close a video comes, and nobody waits for one that is over"() {
     const canvas = { width: 1200, height: 800 }, background = { ...OAK, centimeter: 60, angle: 25 };
     const stage = openStage(canvas.width, canvas.height);
     await stage.renderer.prepareSurface("oak");
@@ -982,10 +982,9 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     const most = show(file, background, canvas.width, canvas.height).reduce((most, value, i) => Math.max(most, Math.abs(value - own[i]!)), 0);
     if (most > 2) throw new Error(`it is up to ${most} off`);
     expectEqual(calls.texStorage2D, 0, "more drawings of it");
-    // A larger file needs more pixels than it has.
-    await file.renderer.prepareSurface("oak");
+    // Drawn anew for each picture of a video, it would take minutes. A larger file isn't given one.
     show(file, background, canvas.width, canvas.height, 1.5);
-    expectEqual(calls.texStorage2D, 2, "its own drawing, after one that builds it");
+    expectEqual(calls.texStorage2D, 0, "more drawings when it is closer");
   },
 
   async "every pattern over a background is there, is the same in tiles, and is under the photos"() {
