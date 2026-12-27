@@ -23,7 +23,7 @@ function withImports(paths: readonly string[], all = new Set<string>()): Set<str
 
 const page = read("/index.html");
 const first = withImports([...page.matchAll(/<(?:script|link)[^>]*(?:src|href)="[^"]*(\/assets\/[^"]+\.js)"/g)].map(([, path]) => path!));
-const next = [...[...first].map(read).join("").matchAll(/assets\/(sections-[\w-]+\.js)/g)].map(([, name]) => `/assets/${name}`);
+const next = [...[...first].map(read).join("").matchAll(/\/(sections-[\w-]+\.js)/g)].map(([, name]) => `/assets/${name}`);
 if (first.size === 0 || next.length === 0) throw new Error("The scripts of the page have other names now, so this doesn't know them any more");
 
 const size = (paths: Iterable<string>) => [...paths].reduce((sum, path) => sum + gzipSync(read(path), { level: 9 }).length, 0);
