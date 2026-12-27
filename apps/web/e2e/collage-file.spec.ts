@@ -13,6 +13,7 @@ import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
+import { kept } from "./kept.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -123,8 +124,7 @@ test("no photo of the pages that aren't open is lost: from a file, after a chang
   await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos", { timeout: 20_000 });
   await kept(page);
   await page.getByRole("radio", { name: "Honeycomb", exact: true }).click();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText(/^Kept on this device/, { timeout: 20_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos", { timeout: 20_000 });
   await expect(page.getByRole("radio", { name: "Honeycomb", exact: true })).toBeChecked();
@@ -807,7 +807,8 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await expect(page.locator("#import-count")).toHaveText("3 of 5", { timeout: 40_000 });
   await page.clock.fastForward(30_000); // Only now, so that a slow computer has time for the others.
   await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
-  await kept(page);
+  await page.waitForTimeout(1500); // `kept` waits until nothing would be lost, which isn't so yet.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   const willMiss = async (count: number, words: string) => {
     await page.getByRole("button", { name: "Export" }).click();
     await expect(page.locator("#collage-file-size")).toHaveText(new RegExp(`^The file has about [\\d.]+ [kKM]B\\.${words}$`));
@@ -1107,11 +1108,6 @@ async function addLargePhotos(page: Page, count: number): Promise<void> {
   const files = (await photos(page, count)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(3_000_000)]) }));
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 20_000 });
-}
-
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
 }
 
 /** Gives the path of the file. */

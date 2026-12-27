@@ -1,0 +1,35 @@
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+
+/**
+ * Fails when the scripts that everybody loads at once have grown too large, sent with gzip. A little over what they were in December 2026.
+ * Something that isn't needed before the first collage is seen can come later (see `later-sections.ts` and `parts.ts`). Else raise the limit
+ * in the pull request that needs it, so that it is a decision.
+ */
+const limits = { "before the page can be used": 412, "with what follows right away": 460 };
+
+const folder = `${import.meta.dirname}/dist`;
+const read = (path: string) => readFileSync(`${folder}${path}`, "utf8");
+/** With all that they can't start without. */
+function withImports(paths: readonly string[], all = new Set<string>()): Set<string> {
+  for (const path of paths) {
+    if (all.has(path)) continue;
+    all.add(path);
+    const from = [...read(path).matchAll(/(?:^|[;}])import\s*(?:[\w$*{}\s,]+from)?\s*["'`]\.\/([^"'`]+\.js)["'`]/g)].map(([, name]) => `/assets/${name}`);
+    withImports(from, all);
+  }
+  return all;
+}
+
+const page = read("/index.html");
+const first = withImports([...page.matchAll(/<(?:script|link)[^>]*(?:src|href)="[^"]*(\/assets\/[^"]+\.js)"/g)].map(([, path]) => path!));
+const next = [...[...first].map(read).join("").matchAll(/assets\/(sections-[\w-]+\.js)/g)].map(([, name]) => `/assets/${name}`);
+if (first.size === 0 || next.length === 0) throw new Error("The scripts of the page have other names now, so this doesn't know them any more");
+
+const size = (paths: Iterable<string>) => [...paths].reduce((sum, path) => sum + gzipSync(read(path), { level: 9 }).length, 0);
+const sizes = { "before the page can be used": size(first), "with what follows right away": size(withImports(next, new Set(first))) };
+for (const [when, bytes] of Object.entries(sizes)) {
+  const most = limits[when as keyof typeof limits] * 1000;
+  console.log(`${(bytes / 1000).toFixed(1)} kB of scripts ${when}, at most ${most / 1000}`);
+  if (bytes > most) process.exitCode = 1;
+}

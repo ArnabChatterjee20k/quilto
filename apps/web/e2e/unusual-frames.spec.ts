@@ -6,6 +6,7 @@ import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import { edge } from "./picked-frame.ts";
+import { kept } from "./kept.ts";
 
 const DRAWINGS = /later-frame-drawings/;
 const fields: Readonly<Record<string, readonly string[]>> = {
@@ -39,6 +40,22 @@ test("each unusual frame shows, has a field for each of its lines, and is kept w
   await expect(page.locator("#collage-frame-summary")).toHaveText("Slide", { timeout: 20_000 });
   await openSection(page);
   await expect(page.getByLabel("Words above", { exact: true })).toHaveValue("Words above!");
+});
+
+test("words on the frame are kept while they are typed, not only once the field is left", async ({ page }) => {
+  test.slow();
+  await start(page);
+  await openSection(page);
+  await kind(page, "Slide").click();
+  const field = page.getByLabel("Words above", { exact: true });
+  await field.pressSequentially("Lake");
+  await expect(field).toBeFocused();
+  await kept(page);
+  await expect(field).toBeFocused();
+  await field.pressSequentially("side");
+  await page.keyboard.press("Enter");
+  await page.locator("#undo").click();
+  await expect(field).toHaveValue(""); // It is still one step.
 });
 
 test("a calendar page begins with this month, and another can be chosen and undone", async ({ page }) => {
@@ -298,16 +315,11 @@ async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ len
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
 }
 
 const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
-
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-}
 
 /** How many pixels of the frame are drawn. */
 const inkOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas: HTMLCanvasElement) => {

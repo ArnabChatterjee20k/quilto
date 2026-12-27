@@ -397,6 +397,11 @@
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="part-missing" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Try again</button>
+      </div>
+
       <div id="new-version" class="message" hidden>
         <span>There is a new version of Quilto. Load the page again, or some things won’t work.</span>
         <button type="button" id="load-again" class="quiet accent">Load again</button>
@@ -534,7 +539,7 @@
       </div>
 
       <div id="zoom" role="group" aria-label="Zoom">
-        <button type="button" id="show-all-photos" class="quiet" aria-label="All photos" title="All photos">
+        <button type="button" id="show-all-photos" class="quiet" disabled aria-label="All photos" title="All photos">
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
           <span>All photos</span>
         </button>

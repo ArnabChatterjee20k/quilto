@@ -9,6 +9,7 @@ import { adjusting } from "./adjusting.ts";
 import { openFrames } from "./frames.ts";
 import { nextFrame } from "./picked-frame.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -305,8 +306,7 @@ test("every new frame can be chosen, comes back in the next visit, and says what
     await expect(page.locator("#frame-note")).toBeHidden();
     await expect(page.locator("#show-frame-color")).toBeVisible({ visible: hasColor });
   }
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   await page.reload();
   await expect(summary).toContainText(/torn/i, { timeout: 20_000 });
   const [circles, tape] = [page.getByRole("radio", { name: "Circles", exact: true }), choice(page, "Tape")];

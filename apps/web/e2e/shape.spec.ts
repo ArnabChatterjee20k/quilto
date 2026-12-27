@@ -4,6 +4,7 @@ import { adjusting } from "./adjusting.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -51,8 +52,7 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await expect(field).toBeHidden();
   await page.getByRole("radio", { name: "Shape", exact: true }).click();
   await expect(field).toHaveValue("MI♥Á");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   await page.reload();
   await expect(summary).toContainText("Shape", { timeout: 20_000 });
   await section(page, "Layout");
@@ -134,8 +134,7 @@ test("letters from a font come back after a reload and with Undo, without their 
   await form(page, "Number or letters").click();
   await expect(field).toHaveValue("प्रे");
   await field.blur();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   const before = await canvas.screenshot();
   const asked = letterFontsOf(page);
   await page.reload();

@@ -1,5 +1,4 @@
 import type { CollageKeeping, OpenedWithPictures, StorageNews } from "./collage-keeping.ts";
-import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
 import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
@@ -9,6 +8,8 @@ const numbers = new Intl.NumberFormat("en");
 /** Writing a change takes a moment. Only what takes longer is worth saying. */
 const SAY_KEEPING_AFTER_MS = 1000;
 const KEPT_MESSAGE_S = 6;
+/** A file isn’t written again by itself. */
+export const LATER_CHANGES = "Later changes stay on this device until you save the file again.";
 /** That the last collage is back, when all is well. */
 const BACK_MESSAGE_S = 8;
 const QUITTING_HELPS = " Quit your browser completely and open it again. That usually helps.";

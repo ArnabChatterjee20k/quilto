@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -237,7 +238,3 @@ const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-}

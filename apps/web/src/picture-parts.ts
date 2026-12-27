@@ -3,7 +3,6 @@ import { captionsAsText } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
 import { loadPattern } from "./later-patterns.ts";
 import { loadShade } from "./later-shades.ts";
-import { needsLaterStickers } from "./later-stickers.ts";
 import { drawnLight } from "./light-and-shadow.ts";
 import type { PictureParts } from "./opened-parts.ts";
 import { fontPart, laterStickers, patternDrawings } from "./parts.ts";
@@ -19,7 +18,7 @@ export async function readPictureParts(picture: Picture): Promise<PictureParts> 
   const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
     throw new MissingFont("A font can't be read", { cause });
   });
-  const readingStickers = needsLaterStickers(picture.stickers) ? laterStickers.load().catch((cause: unknown) => {
+  const readingStickers = picture.stickers.length > 0 ? laterStickers.load().catch((cause: unknown) => {
     throw new MissingSticker("The stickers can't be read", { cause });
   }) : undefined;
   const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;

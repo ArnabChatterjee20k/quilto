@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { photoEffects, photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { kept } from "./kept.ts";
 
 test.use({ actionTimeout: 20_000 }); // The first change of colors can take seconds on software graphics (#409).
 
@@ -96,8 +97,7 @@ test("a preset and Shuffle keep the colors of the photos, and so does the next v
   await expect(look(page, "Vivid")).toBeChecked();
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(look(page, "Vivid")).toBeChecked();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
@@ -175,8 +175,7 @@ test("a photo's own colors go along when it is swapped, are there in the next vi
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["blue", "green", "grey"]);
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["blue", "green", "grey"]);
@@ -212,8 +211,7 @@ test("a photo keeps its own colors when it is made large, when another one is, a
   await page.getByRole("button", { name: "Make large" }).click();
   await expect.poll(pickedPart).toBeGreaterThan(0.4);
   await expect(look(page, "Original")).toBeChecked();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await expect.poll(seen, { timeout: 15_000 }).toEqual(["green", "grey", "red"]);
@@ -342,8 +340,7 @@ test("Strength goes from the photo as it is to the whole filter, in one undo ste
   await slider(page, "Highlights").press("ArrowLeft");
   for (const name of ["Vignette", "Grain"]) await slider(page, name).press("ArrowRight");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Your own");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await open(page);
@@ -594,8 +591,7 @@ test("one photo can have its own effect, also after the page is opened again", a
   await expect(page.locator("#photo-colors-summary")).toHaveText("Original");
   for (let i = 0; i < 3; i++) await slider(page, "Effect strength").press("ArrowLeft");
   await expect(slider(page, "Effect strength")).toHaveValue("67");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect.poll(isOnlySecond, { timeout: 30_000 }).toBe(true);
   await open(page);
@@ -643,8 +639,7 @@ test("the light of an effect takes any color, one step back at a time, and is th
   // A filter leaves the color of the light alone, and another effect starts with its own.
   await choose(page, "Warm");
   await expect(summary).toHaveText("Warm, Blue light");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await open(page);
   await expect(summary).toHaveText("Warm, Blue light", { timeout: 30_000 });
