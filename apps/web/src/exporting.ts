@@ -241,9 +241,9 @@ export const LATER_CHANGES = "Later changes stay on this device until you save t
 const MOST_PIXELS_AS_PNG = 15_000_000;
 
 /** How long the message that a picture was saved stays. */
-const SAVED_MESSAGE_MS = 6000;
+const SAVED_MESSAGE_MS = 600_000;
 /** The same with Share in it, which takes a moment to decide, or with more to read. */
-const SHAREABLE_MESSAGE_MS = 12_000;
+const SHAREABLE_MESSAGE_MS = 600_000;
 /** Longer, because it is bad news, but it can't stay with the next collage. */
 const EARLIER_PROBLEM_MS = 12_000;
 
