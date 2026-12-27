@@ -459,7 +459,7 @@ for (const width of [320, 350, 360, 375, 390, 1440])
         expect(height).toBeGreaterThanOrEqual(43.99);
         expect(letters).toBeGreaterThanOrEqual(13);
         // Each word stands in the middle of its button.
-        const rooms = await toolbar.locator("button:visible").evaluateAll((all) => all.filter((button) => button.innerText.trim()).map((button) => {
+        const rooms = await toolbar.locator("button:visible").evaluateAll((all: HTMLElement[]) => all.filter((button) => button.innerText.trim()).map((button) => {
           const words = document.createRange();
           words.selectNodeContents(button);
           const [outer, inner] = [button.getBoundingClientRect(), words.getBoundingClientRect()];
