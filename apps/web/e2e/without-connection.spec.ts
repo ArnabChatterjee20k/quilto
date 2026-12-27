@@ -46,6 +46,17 @@ function disconnect(): void {
   site.server.close();
   site.server.closeAllConnections();
 }
+/**
+ * Opens the page anew. Playwright's Firefox fails for the request that found no connection, also when the kept page opens instead of it, so
+ * there it counts what opens.
+ */
+async function reload(page: Page): Promise<void> {
+  await page.evaluate(() => Object.assign(window, { isBefore: true }));
+  await page.reload().catch((error: Error) => {
+    if (isChromium || !error.message.includes("CONNECTION_REFUSED")) throw error;
+  });
+  await page.waitForFunction(() => !("isBefore" in window) && document.querySelector("script[type=module][src]"), null, { timeout: 20_000 });
+}
 const address = () => `http://localhost:${site.port}/`;
 
 /** Its main script has another name, as after a change. */
@@ -80,13 +91,15 @@ test("after one visit, the page opens and reloads without a connection, with the
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await untilKept(page);
   disconnect();
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await page.close();
 
   const another = await context.newPage();
   another.on("pageerror", (error) => pageErrors.push(error));
-  await another.goto(address());
+  await another.goto(address()).catch((error: Error) => {
+    if (isChromium || !error.message.includes("CONNECTION_REFUSED")) throw error;
+  });
   await expect(another.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await expect(another.locator("#part-missing")).toBeHidden();
   await another.locator("#export").click();
@@ -103,8 +116,10 @@ test("a visit without photos is enough, and what was used of the rest is there t
   await addPhotos(page);
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await expect.poll(async () => (await keptNames(page)).some((name) => name.startsWith("surface-worker")), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(1500); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
   disconnect();
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
 });
 
@@ -115,15 +130,16 @@ test("a new version opens at once and takes the place of the one before, which g
   const before = await mainScript(page);
   disconnect();
   await publishAnother();
-  await page.reload();
+  await reload(page);
   expect(await mainScript(page)).toBe(before);
+  await expect(page.locator("#empty")).toBeVisible();
   await connect();
-  await page.reload();
+  await reload(page);
   expect(await mainScript(page)).toBe("index-NEWERONE.js");
   await untilKept(page);
   await expect.poll(() => keptNames(page)).not.toContain(before);
   disconnect();
-  await page.reload();
+  await reload(page);
   expect(await mainScript(page)).toBe("index-NEWERONE.js");
   await expect(page.locator("#empty")).toBeVisible();
 });
@@ -137,13 +153,13 @@ test("a new version that isn't there completely leaves the one before for a visi
   const missing = (await readdir(`${site.folder}/assets`)).find((name) => name.startsWith("photomosaic-worker"))!;
   await writeFile(`${site.folder}/offline-worker.js`, (await readFile(`${site.folder}/offline-worker.js`, "utf8")).replaceAll(missing, "photomosaic-worker-NEWERONE.js"));
   site.asked = [];
-  await page.reload();
+  await reload(page);
   expect(await mainScript(page)).toBe("index-NEWERONE.js");
   await expect.poll(() => site.asked, { timeout: 60_000 }).toContain("/assets/photomosaic-worker-NEWERONE.js");
   await page.waitForTimeout(500);
   expect(await keptScript(page)).toBe(before);
   disconnect();
-  await page.reload();
+  await reload(page);
   expect(await mainScript(page)).toBe(before);
   await expect(page.locator("#empty")).toBeVisible();
 });
