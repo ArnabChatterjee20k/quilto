@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { fitView, photoInTile, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
@@ -11,13 +11,17 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
+import { openRow } from "./export-rows.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openAllFonts } from "./fonts.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { kept } from "./kept.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -29,11 +33,17 @@ const photos: readonly PhotoSpec[] = [
 /** Upright. */
 const sizes = photos.map(({ width, height, orientation }) => (orientation === 6 ? { width: height, height: width } : { width, height }));
 
+/** Once the filters are open, Firefox on GitHub's Macs, which draws without a graphics card, answers no click for more than two minutes. The other browsers do these tests. */
+const MINUTES_FOR_FILTERS = "Without a graphics card, Firefox takes minutes for the filters (#1334)";
 let pageErrors: Error[];
 /** Firefox draws without a graphics card on GitHub's Macs, so a collage takes it many seconds. */
 let mostWait: number;
+/** There, the previews of the presets take longer than all else together, after each change again. A row that isn't in sight doesn't draw them. */
+let hasPreviews: boolean;
 test.beforeEach(async ({ page, browserName }) => {
-  mostWait = browserName === "firefox" ? 60_000 : 20_000;
+  mostWait = browserName === "firefox" ? 120_000 : 20_000;
+  hasPreviews = true;
+  if (browserName === "firefox") page.setDefaultTimeout(mostWait); // It can stand still for a minute while the filters are drawn.
   if (browserName === "firefox") test.slow();
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
@@ -73,52 +83,59 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
 // A pattern has many more edges.
 test("a collage saved with a preset is what is on screen", async ({ page }) => {
   test.setTimeout(6 * mostWait); // Five pictures.
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.008], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
+      await showGroupOf(page, name);
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#preset-name")).toHaveText(name);
       await expectSavedAsShown(page, edges);
     });
 });
 
-test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page }) => {
-  test.slow();
+test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+  test.setTimeout(6 * mostWait);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await previewsDrawn(page); // The page can stand still until then (#409).
   await setAdjusted(page, "Shadow", "End", 1);
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
-  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: mostWait });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: mostWait });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 20_000 });
-  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
-  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
-  await page.locator("[data-photo=done]").click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: mostWait });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: mostWait });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: mostWait });
+  await page.locator("[data-photo=done]").click({ timeout: mostWait });
   await expectSavedAsShown(page, 0.002);
 });
 
-test("effects are in the saved picture as on the screen", async ({ page }) => {
-  test.slow();
+test("effects are in the saved picture as on the screen", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+  test.setTimeout(6 * mostWait);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await previewsDrawn(page); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
-    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: mostWait });
     await expectSavedAsShown(page, 0.01);
   });
 });
 
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
-  test.slow();
+  test.setTimeout(6 * mostWait);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await previewsDrawn(page); // The page can stand still until then (#409).
+  await openFrames(page, "Each photo");
   for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
-    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
+    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: mostWait });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
   });
@@ -130,7 +147,7 @@ for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or 
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
     // What is behind a picture's end makes each file another one.
     await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 }); // The page can stand still until then (#409).
+    await previewsDrawn(page); // The page can stand still until then (#409).
     const shape = page.getByRole("radio", { name: "Shape", exact: true });
     if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
     await shape.click({ timeout: 20_000 });
@@ -139,13 +156,13 @@ for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or 
       await page.getByLabel("Your number or letters").fill(words);
       await expect(page.locator("#change-letters")).toContainText(words, { timeout: 20_000 });
     }
-    await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+    await openFrames(page, "Each photo");
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
     await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
   });
 
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
-  test.setTimeout(90_000); // All previews are drawn first.
+  test.setTimeout(6 * mostWait); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -155,6 +172,7 @@ test("previews show turned photos in paper frames, a large photo in the middle a
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
   for (const name of ["Snapshots", "Centerpiece", "Backdrop"])
     await test.step(name, async () => {
+      await showGroupOf(page, name);
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#photo-toolbar")).toBeHidden();
       await drawn(page);
@@ -210,7 +228,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
   await page.getByRole("radio", { name: "Grid" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
 
@@ -273,6 +291,7 @@ test("texts are saved as they are on screen", async ({ page, browserName }) => {
   for (const [words, backing, font] of [["Mia is 7!", "Box", "Montserrat"], ["Kraków, 14 July, with everyone 🎉", "Shadow", "Caveat"], ["Ваш текст", "Outline", "Oswald"]] as const) {
     await page.locator("#add-text").click();
     await page.keyboard.type(words);
+    await openAllFonts(page);
     await page.getByRole("radio", { name: font }).click();
     await page.locator("#text-backing").getByRole("radio", { name: backing }).click();
   }
@@ -347,7 +366,8 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(240_000); // Eight pictures.
+    test.setTimeout(12 * mostWait); // Eight pictures.
+    await withoutPreviews(page);
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
@@ -381,9 +401,9 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await saveAs("Your image");
     await page.locator("#pattern-on-top > summary").click();
     for (const name of ["Graffiti", "Leaves"]) {
-      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: mostWait }); // While all of them are drawn for the first time.
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
-      await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
+      await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20); // It has been built.
       await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
     }
   });
@@ -401,9 +421,10 @@ test("a surface is saved as it is on screen", async ({ page }) => {
 });
 
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(6 * mostWait);
   page.setDefaultTimeout(20_000);
   const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)` })));
+  await withoutPreviews(page);
   await choose(page, some.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
   const open = (section: string) => page.locator("aside > details > summary", { hasText: section }).first().click();
   if (!(await page.locator("#layout").isVisible())) await open("Layout");
@@ -414,8 +435,8 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
   await page.getByRole("option", { name: "Ink" }).click();
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
-  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20);
-  await page.locator("#collage-frame-section > summary").click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20);
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
   await expect(page.locator("#collage-frame")).toBeVisible();
   // The pattern goes with the background, so it is also around the window.
@@ -425,8 +446,9 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
 });
 
 test("a pattern on a glow is on the screen and in the saved picture", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(6 * mostWait);
   page.setDefaultTimeout(20_000);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 600, height: 400, color: "#d02020" }, { name: "b.jpg", width: 600, height: 400, color: "#2050d0" }]));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "Glow", exact: true }).click();
@@ -436,7 +458,7 @@ test("a pattern on a glow is on the screen and in the saved picture", async ({ p
   const alone = await colorsAtTop(page);
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
-  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(alone * 1.5);
+  await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(alone * 1.5);
   await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
   await expectSavedAsShown(page);
 });
@@ -734,6 +756,8 @@ test("Export says which photo is too small for its place in print, and shows it"
     await goBack();
     await expect(dialog.getByRole("button", { name: "Save as a file…" })).toBeFocused();
     await goBack();
+    await expect(dialog.locator("#collage-file > summary")).toBeFocused();
+    await goBack();
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -764,8 +788,10 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
   const [note, goToNote] = [dialog.locator("#print-note"), dialog.getByRole("button", { name: "Note below" })];
   for (const isFirst of [true, false]) { // It opens at its top again.
     await page.getByRole("button", { name: "Export" }).click();
-    await expect(goToNote).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByText("Export your collage")).toBeInViewport({ ratio: 1 });
+    await openRow(page, "export-file"); // Now the note is below the choices.
+    await dialog.evaluate((content) => content.scrollTo(0, 0));
+    await expect(goToNote).toBeInViewport({ ratio: 1 });
     if (!isFirst) continue;
     await dialog.evaluate((content) => content.scrollTo(0, 500));
     await page.keyboard.press("Escape");
@@ -806,6 +832,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
     await page.keyboard.press("Escape");
   }
   await page.getByRole("button", { name: "Export" }).click();
+  await openRow(page, "export-file");
 
   // Another choice can bring a problem that takes no more room.
   await dialog.evaluate((content) => {
@@ -819,7 +846,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
   await dialog.evaluate((content) => content.scrollTo(0, 0));
   await expect(goToNote).toBeVisible();
   const seen: string[] = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     await page.keyboard.press("Tab");
     const { name, isInSight } = await page.evaluate(() => {
       const focused = document.activeElement!;
@@ -1235,7 +1262,9 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await exportPicture(page, "PNG", "Quick share");
 });
 
-test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+  test.setTimeout(6 * mostWait);
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
   const asBefore = await beforePictureWorker(page, `{
@@ -1251,12 +1280,13 @@ test("canceling stops all workers that change the colors of a poster, and the ne
     await page.waitForTimeout(1000);
     return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
   };
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: mostWait });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
-  await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
+  await expect.poll(workersAlive, { timeout: mostWait }).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(workersAlive).toBe(0);
   await asBefore();
@@ -1264,7 +1294,9 @@ test("canceling stops all workers that change the colors of a poster, and the ne
 });
 
 for (const [when, script] of [["at its start", `throw new Error("on purpose");`], ["with its first rows", `onmessage = () => { throw new Error("on purpose"); };`]] as const)
-  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+    test.setTimeout(6 * mostWait);
     await beforePictureWorker(page, `{
       const { Worker } = self;
       self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); new BroadcastChannel("started").postMessage(1); } };
@@ -1273,9 +1305,10 @@ for (const [when, script] of [["at its start", `throw new Error("on purpose");`]
       const counted = Object.assign(window, { started: 0 });
       new BroadcastChannel("started").onmessage = () => counted.started++;
     });
+    await withoutPreviews(page);
     await choose(page, await generatePhotos(page, photos));
     await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
+    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: mostWait });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
     expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);
@@ -1547,6 +1580,27 @@ async function copyDetails(page: Page): Promise<string> {
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   return page.evaluate(() => (window as unknown as { copied: string }).copied);
 }
+
+test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 }); // Or only small copies are there after the reload.
+  const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
+  let running = 0;
+  page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
+  await page.route(/encoding-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `console.log("encoding beside");${await response.text()}` });
+  });
+  await page.reload();
+  const beside = await files();
+  expect(running).toBe(2);
+  await page.route(/encoding-worker/, (route) => route.abort());
+  await page.reload();
+  const inBetween = await files();
+  expect(running).toBe(2);
+  for (const [i, file] of beside.entries()) expect(file.equals(inBetween[i]!)).toBe(true);
+});
 
 /** A device that has no memory for a canvas with more pixels than this. */
 const withoutRoomFor = (pixels: number) => `{
@@ -1879,6 +1933,7 @@ test.describe("on a phone that can share files", () => {
   const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { name: string; type: string; base64: string }[] }).shared);
   const prepare = async (page: Page, type: "PNG" | "JPEG") => {
     await page.getByRole("button", { name: "Export" }).tap();
+    await openRow(page, "export-file");
     await page.getByRole("radio", { name: "Quick share" }).tap();
     await page.getByRole("radio", { name: type }).tap();
     for (const name of ["Cancel", "Share", "Save image"]) await expect(page.getByRole("dialog").getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
@@ -2078,6 +2133,8 @@ test.describe("on a phone that can share files", () => {
     for (const width of [320, 360, 390, 430, 479, 480]) {
       await resizeWindow(page, { width, height: width < 480 ? 420 : 320 });
       await page.getByRole("button", { name: "Export" }).tap();
+      await openRow(page, "export-file"); // Now the note is below the choices.
+      await dialog.evaluate((content) => content.scrollTo(0, 0));
       for (const name of ["Note below", "Cancel", "Share", "Save image"]) await expect(dialog.getByRole("button", { name, exact: true }), `${name}, ${width}`).toBeInViewport({ ratio: 1 });
       const place = (await goToNote.boundingBox())!;
       await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2); // A tap by its name scrolls first.
@@ -2225,6 +2282,7 @@ test.describe("on a phone that can share files", () => {
     await answerWith(page, "too large");
     const shareAtFullQuality = async () => {
       await page.getByRole("button", { name: "Export" }).tap();
+      await openRow(page, "export-file");
       await page.getByRole("radio", { name: "Full quality" }).tap();
       await page.getByRole("dialog").getByRole("button", { name: "Share", exact: true }).tap();
       await page.locator("#share-saved").tap();
@@ -2235,7 +2293,7 @@ test.describe("on a phone that can share files", () => {
 
     // This one has no more pixels than are sent in messages, so full quality is the smallest.
     await page.getByRole("radio", { name: "Settings" }).tap();
-    await page.locator("details").filter({ hasText: "To share" }).locator("summary").tap();
+    await page.locator("aside > details").filter({ hasText: "To share" }).locator("> summary").tap();
     await page.getByRole("radio", { name: "Post 4:5" }).tap();
     await shareAtFullQuality();
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
@@ -2473,15 +2531,162 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await expect(checked).toHaveText("For a larger print, 84 × 59.4 cm");
 });
 
+for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1], [320, 568, 2], [568, 320, 1]] as const) {
+  test(`at ${width} × ${height}, Export with ${pages === 1 ? "one page" : "two pages"} has what most don't change in two rows, and Save in sight`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height });
+    await choose(page, await generatePhotos(page, photos));
+    if (pages > 1) {
+      await page.locator("#show-size").click();
+      await page.locator("#spread-photos").click();
+      await expect(page.locator("#page-strip")).toBeVisible();
+    }
+    const dialog = page.locator("#export-dialog ui-dialog-content"), save = page.locator("#save-picture");
+    const [file, collageFile] = ["#export-file", "#collage-file"].map((id) => dialog.locator(id)) as [Locator, Locator];
+    await page.locator("#export").click();
+    await expect(file.locator("> summary")).toContainText(/^File: PNG, full quality.*\d+\s×\s\d+/);
+    if (pages > 1) {
+      await expect(file.locator("> summary")).toContainText(/2 pictures, page 1 has \d+\s×\s\d+$/);
+      await page.locator("#export-pages").getByRole("radio", { name: "This page" }).click();
+      await expect(file.locator("> summary")).toContainText(/full quality \d+\s×\s\d+, about \d+\sMB$/);
+      await page.locator("#export-pages").getByRole("radio", { name: "All 2 pages" }).click();
+    }
+    await expect(collageFile.locator("> summary")).toContainText("To go on later or on another device");
+    for (const inside of ["#export-format", "#export-scale", "#save-collage-file"]) await expect(dialog.locator(inside)).toBeHidden();
+    await expect(save).toBeInViewport({ ratio: 1 });
+    if (height === 664) expect(await dialog.evaluate(({ scrollHeight, clientHeight }) => scrollHeight - clientHeight)).toBe(0);
+    await page.screenshot({ path: test.info().outputPath("folded.png") });
+
+    // The row says what was chosen, and stays open while the dialog is.
+    await file.locator("> summary").click();
+    await dialog.getByRole("radio", { name: "JPEG" }).click();
+    await dialog.getByRole("radio", { name: "Quick share" }).click();
+    await expect(file.locator("> summary")).toContainText("JPEG, quick share");
+    if (pages > 1) await expect(file.locator("> summary")).toContainText(/2 pictures, each \d+\s×\s\d+, about \d+\sMB$/);
+    await expect(save).toBeInViewport({ ratio: 1 });
+    const right = (part: string) => dialog.locator(part).evaluate((element) => element.getBoundingClientRect().right);
+    for (const part of ["#export-format", "#export-scale", "#export-scale [value=full-quality]"]) expect(await right(part)).toBeCloseTo(await right("#export-file"), 0);
+    await page.screenshot({ path: test.info().outputPath("open.png") });
+    const kind = page.locator("#export-kind");
+    await kind.getByRole("radio", { name: "Video" }).click();
+    await expect(file).toBeHidden();
+    await kind.getByRole("radio", { name: "Picture" }).click();
+    await expect(dialog.locator("#export-scale")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator("#export").click();
+    await expect(dialog.locator("#export-scale")).toBeHidden();
+    await expect(file.locator("> summary")).toContainText("JPEG, quick share"); // Remembered, so nobody has to open it again.
+
+    // With more room, all of it is there.
+    await page.setViewportSize({ width: 1200, height: 800 });
+    for (const inside of ["#export-format", "#export-scale", "#save-collage-file"]) await expect(dialog.locator(inside)).toBeVisible();
+    for (const row of [file, collageFile]) await expect(row.locator("> summary")).toBeHidden();
+  });
+}
+
+for (const [width, height] of [[320, 568], [568, 320]] as const) {
+  test(`at ${width} × ${height}, all that has to be known before Save is in sight, or "Note below" leads to it`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await choose(page, await generatePhotos(page, [0, 1].map((i) => ({ name: `${i}.jpg`, width: 4000, height: 3000, color: "#2050d0" }))));
+    await page.locator("aside > details > summary", { hasText: /^\s*Background/ }).click();
+    await page.locator("#background-tab").getByRole("radio", { name: "None" }).click();
+    await page.setViewportSize({ width, height });
+    const dialog = page.locator("#export-dialog ui-dialog-content"), goToNote = page.locator("#go-to-note"), exportButton = page.locator("#export");
+    /** Above the buttons, which stay at the bottom. */
+    const expectSeen = async (note: string) => expect.poll(() => dialog.evaluate((content, note) => {
+      const { top, bottom, height } = content.querySelector(note)!.getBoundingClientRect();
+      return height > 0 && top >= content.getBoundingClientRect().top && bottom <= content.querySelector(".dialog-buttons")!.getBoundingClientRect().top;
+    }, note), { message: note }).toBe(true);
+    const expectWayTo = async (note: string) => {
+      await expect(goToNote).toBeInViewport({ ratio: 1 });
+      const { x, y, width, height } = (await goToNote.boundingBox())!;
+      await page.mouse.click(x + width / 2, y + height / 2); // A click by its name scrolls first.
+      await expectSeen(note);
+      await expect(page.locator(note)).toBeFocused();
+    };
+
+    await exportButton.click();
+    await openRow(page, "export-file");
+    await page.locator("#export-format").getByRole("radio", { name: "JPEG" }).click();
+    await page.keyboard.press("Escape");
+    await exportButton.click();
+    await expectSeen("#jpeg-note"); // At once, without the focus.
+    await expect(page.locator("#jpeg-note")).not.toBeFocused();
+    await dialog.evaluate((content) => content.scrollTo(0, 0)); // It isn't scrolled again.
+    await nextFrames(page);
+    expect(await dialog.evaluate((content) => content.scrollTop)).toBe(0);
+
+    // The first time after loading the page, the browser says only later that it can make videos.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await page.addInitScript(() => {
+      const isConfigSupported = VideoEncoder.isConfigSupported.bind(VideoEncoder);
+      VideoEncoder.isConfigSupported = async (config) => {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        return isConfigSupported(config);
+      };
+    });
+    await page.reload();
+    await expect(exportButton).toBeEnabled();
+    await exportButton.click();
+    await expectSeen("#jpeg-note");
+    await nextFrames(page);
+    const noteTop = () => page.locator("#jpeg-note").evaluate((note) => note.getBoundingClientRect().top);
+    const before = await noteTop();
+    await expect(page.locator("#export-kind")).toBeHidden();
+    await expect(page.locator("#export-kind")).toBeVisible();
+    expect(await noteTop()).toBe(before);
+    await expectSeen("#jpeg-note");
+
+    // What somebody opens is in sight too, and it's there with Video.
+    for (const kind of ["Video", "Picture"]) {
+      await page.locator("#export-kind").getByRole("radio", { name: kind }).click();
+      const row = page.locator("#collage-file");
+      if (await row.evaluate((element: HTMLDetailsElement) => element.open)) await row.locator("> summary").click();
+      await openRow(page, "collage-file");
+      await expectSeen("#save-collage-file");
+    }
+
+    await page.evaluate(() => (StorageManager.prototype.estimate = async () => ({ usage: 0, quota: 1000 })));
+    await page.evaluate(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+    await page.keyboard.press("Escape");
+    await exportButton.click();
+    await expectSeen("#jpeg-note");
+    await expect(page.locator("#collage-file-note")).toHaveText("This device hasn’t enough room for it now.");
+    await expectWayTo("#collage-file-note"); // The next one, as the first is in sight.
+
+    await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+    await dialog.evaluate((content) => content.scrollTo(0, 0));
+    await expectWayTo("#video-white-note");
+    await expect(page.locator("#video-note")).toHaveText(/without sound\. A video can’t be see-through, so the background turns white\.$/);
+  });
+}
+
+test("a row in Export opens by itself when something in it needs attention", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#export").click();
+  await openRow(page, "export-file");
+  await page.locator("#export-format").getByRole("radio", { name: "JPEG" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "Settings" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Background/ }).click();
+  await page.locator("#background-tab").getByRole("radio", { name: "None" }).click();
+  await page.locator("#export").click();
+  await expect(page.getByText("A JPEG can’t be see-through, so the background turns white.")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#export-format")).toBeVisible();
+  await expect(page.locator("#save-collage-file")).toBeHidden(); // Nothing is wrong with that.
+});
+
 for (const width of [390, 1280]) {
   test(`at ${width} px, Export names the largest paper that the picture is good for, and leads to the sizes for printing`, async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width, height: 844 });
     await choose(page, await generatePhotos(page, photos.map((photo) => ({ ...photo, width: photo.width * 4, height: photo.height * 4 }))));
     await page.locator("#export").click();
+    await openRow(page, "export-file");
     const [note, scales] = [page.locator("#print-note"), page.locator("#export-scale")];
     await scales.getByRole("radio", { name: /^Large print/ }).click();
-    await expect(note).toHaveText("Good for prints up to A4.");
+    await expect(note).toHaveText("Prints well up to A4.");
     await scales.getByRole("radio", { name: /^Quick share/ }).click();
     await expect(page.locator("#choose-paper")).toBeHidden();
     await scales.getByRole("radio", { name: /^Full quality/ }).click();
@@ -2508,9 +2713,21 @@ test("on a phone everything fits", async ({ page }) => {
     expect(box.x >= 0 && box.x + box.width <= 360, `${name} is at ${box.x}, ${box.width} wide`).toBe(true);
   }
   await page.getByRole("button", { name: "Export" }).click();
+  await openRow(page, "export-file");
   for (const text of ["PNG", "JPEG", "Large print"]) await expect(page.getByRole("dialog").getByText(text, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
 });
+
+/** What doesn't look at the previews takes about half as long without them in Firefox on GitHub's Macs (#1334). All stays in its place. */
+async function withoutPreviews(page: Page): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== "firefox") return;
+  hasPreviews = false;
+  await page.locator("#preset-strip").evaluate((strip) => void (strip.checkVisibility = () => false));
+}
+
+async function previewsDrawn(page: Page): Promise<void> {
+  if (hasPreviews) await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: Math.max(30_000, mostWait) });
+}
 
 /** Until the previews are drawn, the photos are sharp and a background picture has had time to arrive. */
 async function drawn(page: Page): Promise<void> {
@@ -2521,7 +2738,7 @@ async function drawn(page: Page): Promise<void> {
   await page.mouse.up(); // After a press, the app looks again whether a photo could be sharper.
   await Promise.all([
     page.waitForTimeout(700),
-    expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: mostWait }),
+    previewsDrawn(page),
     page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: mostWait }),
   ]);
 }
@@ -2622,7 +2839,7 @@ async function nextFrames(page: Page): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: mostWait });
 }
 
 async function setAdjusted(page: Page, name: Parameters<typeof adjusting>[1], key: string, times: number): Promise<void> {
@@ -2637,6 +2854,7 @@ async function typeSide(page: Page, name: "Width" | "Height", text: string): Pro
 
 async function choosePicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
   await page.getByRole("button", { name: "Export" }).click();
+  await openRow(page, "export-file");
   await page.getByRole("radio", { name: scale }).click(); // It can choose another type.
   await page.getByRole("radio", { name: type }).click();
 }

@@ -7,6 +7,7 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { showBothFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
@@ -2932,6 +2933,7 @@ test.describe.serial("sliders", () => {
       const openAll = async () => {
         await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
         await nextFrame(page); // Only then a section shows what is in it.
+        await showBothFrames(page);
       };
       await openAll();
       await page.getByRole("radio", { name: background, exact: true }).click();
@@ -4827,9 +4829,9 @@ async function setSlider(page: Page, name: Parameters<typeof adjusting>[1], pres
   for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowRight");
 }
 
-/** Without the messages that lie over the collage. */
+/** Without the messages that lie over the collage, and the outline of the focus, which the app moves there when it finds the control that had it hidden meanwhile. */
 async function screenshotOf(page: Page): Promise<Buffer> {
-  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; }" });
+  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; } #collage { outline: none !important; }" });
 }
 
 /** Part of the pixels that differ by more than 40 of 255. */
