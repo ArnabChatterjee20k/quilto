@@ -5,7 +5,7 @@ import type { Collage, GridLayout, Photo } from "../src/index.ts";
 const shapes = [[3, 2], [2, 3], [3, 2], [1, 1], [3, 4]] as const;
 const photos = (count: number): Photo[] => Array.from({ length: count }, (_, i) => ({ id: `photo-${i}`, width: shapes[i % 5]![0], height: shapes[i % 5]![1] }));
 const canvases = [{ width: 3000, height: 2000 }, { width: 2000, height: 2500 }, { width: 1080, height: 1920 }, { width: 2000, height: 2000 }];
-const collage = (canvas: Collage["canvas"], strips: "columns" | "film", columns: number | "auto" = "auto"): Collage =>
+const collage = (canvas: Collage["canvas"], strips: NonNullable<GridLayout["strips"]>, columns: number | "auto" = "auto"): Collage =>
   ({ canvas, layout: { kind: "grid", columns, strips }, margin: canvas.width * 0.05, gap: canvas.width * 0.03, cornerRadius: 0, background: [1, 1, 1, 1] });
 
 /** The strips from left to right or from top to bottom, with their photos in order. */
@@ -81,5 +81,57 @@ describe("a grid in strips", () => {
     const layout: GridLayout = { kind: "grid", columns: "auto", strips: "film" };
     expect(placePhotos([], collage(canvases[0]!, "film"))).toHaveLength(0);
     for (const value of placeLayout(photos(9), { canvas: { width: 10, height: 1 }, layout, margin: 400, gap: 900, cornerRadius: 0, background: [1, 1, 1, 1] }).placements) expect(Number.isFinite(value)).toBe(true);
+  });
+});
+
+describe("strips in rows", () => {
+  /** How long each strip is, one row under the other. */
+  const lengthsIn = (placements: Float32Array) => {
+    const rows: number[][] = [];
+    let before = "";
+    for (let i = 0; i < placements.length; i += 4) {
+      const [x, y, , height] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
+      const joins = before === `${Math.round(x)}` && i > 0 && Math.abs(placements[i - 3]! + height - y) < 0.5;
+      if (joins) rows.at(-1)![rows.at(-1)!.length - 1]!++;
+      else if (i > 0 && x > placements[i - 4]!) rows.at(-1)!.push(1);
+      else rows.push([1]);
+      before = `${Math.round(x)}`;
+    }
+    return rows;
+  };
+
+  it("are all equally long, but for one in the middle of the last row, and leave little empty", () => {
+    for (const canvas of canvases) for (const count of [1, 2, 3, 5, 7, 12, 13, 24, 30, 38, 40, 41, 97, 130]) {
+      const placements = placePhotos(photos(count), collage(canvas, "rows")), rows = lengthsIn(placements);
+      const name = `${count} photos, ${canvas.width}x${canvas.height}: ${JSON.stringify(rows)}`;
+      expect(rows.flat().reduce((sum, each) => sum + each, 0), name).toBe(count);
+      expect(new Set(rows.map(({ length }) => length)).size, name).toBe(1);
+      const most = Math.max(...rows.flat()), shorter = rows.flat().filter((length) => length < most);
+      expect(shorter.length, name).toBeLessThanOrEqual(1);
+      if (shorter.length > 0) expect(rows.at(-1)![Math.floor(rows[0]!.length / 2)], name).toBe(shorter[0]);
+      const [width, height] = [canvas.width * 0.9, canvas.height - canvas.width * 0.1];
+      expect(placements.every((value, i) => value >= canvas.width * 0.05 - 0.1 || i % 4 > 1), name).toBe(true);
+      if (count >= 12) expect((count * placements[2]! * placements[3]!) / (width * height), name).toBeGreaterThan(0.62);
+    }
+  });
+
+  it("have a shorter one among few in the middle of the others, in Film strip too", () => {
+    for (const strips of ["rows", "reels"] as const) for (const canvas of canvases) for (const count of [3, 5, 7, 11]) {
+      const placements = placePhotos(photos(count), collage(canvas, strips)), upright = isUpright(placements), all = stripsOf(placements, upright);
+      const name = `${strips}, ${count} photos, ${canvas.width}x${canvas.height}: ${all.map(({ length }) => length)}`;
+      expect(all.flat().map(({ photo }) => photo), name).toEqual(photos(count).map((_, i) => i));
+      const middle = all[Math.floor(all.length / 2)]!, [one] = all, most = Math.max(...all.map(({ length }) => length));
+      if (count % all.length === 0) continue;
+      expect(all.filter(({ length }) => length < most), name).toEqual([middle]);
+      expect(middle[0]!.start + middle.at(-1)!.end, name).toBeCloseTo(one![0]!.start + one!.at(-1)!.end, 0);
+    }
+  });
+
+  it("are as many side by side as the person asks for", () => {
+    for (const columns of [1, 2, 3, 5, 12, 99]) for (const count of [12, 38]) {
+      const rows = lengthsIn(placePhotos(photos(count), collage(canvases[1]!, "rows", columns)));
+      expect(rows[0]!.length, `${columns} of ${count}`).toBe(Math.min(columns, count));
+      expect(rows.flat().reduce((sum, each) => sum + each, 0)).toBe(count);
+    }
   });
 });
