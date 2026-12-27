@@ -557,7 +557,7 @@ function showChange(before: CollageChoices): void {
     settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     photoColorsPanel.putBack();
     presetStrip.show(choices);
-    showScreen();
+    keepFocus(showScreen); // After a drag, what had the focus can be gone.
     const mosaic = photomosaicIn(choices);
     if (mosaic && !isMosaicDue && !layoutChanged) showMosaicPreview(mosaic);
     if (replacements.size > 0 || captionsShown?.staysInPlace) requestFrame(); // These can have waited for the end of a drag.
@@ -667,7 +667,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
     return view;
   },
   get windowWidth() {
-    return stage.clientWidth;
+    return stageSize().width;
   },
 });
 /** Also of a collage that isn't shown yet. */
@@ -797,6 +797,9 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   get count() {
     return drawn.photoCount;
   },
+  get windowSize() {
+    return stageSize();
+  },
   idAt,
   boxOf,
   boxAt: tileOnScreen,
@@ -853,10 +856,10 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return view;
   },
   get windowWidth() {
-    return stage.clientWidth;
+    return stageSize().width;
   },
   get windowHeight() {
-    return stage.clientHeight;
+    return stageSize().height;
   },
   get margin() {
     return collageNow().margin;
@@ -1445,7 +1448,7 @@ const makeRoomForMessages = () => {
 /** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
 const mosaicFailed = element("mosaic-failed");
 const letMosaicMessageWait = () => {
-  if (!isShown(mosaicFailed)) return;
+  if (mosaicFailed.hidden || !isShown(mosaicFailed)) return; // `hidden` first: the other works out the style of the whole page, in every step of a drag.
   const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
   mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
 };
@@ -1785,7 +1788,7 @@ function showRemoved(text: string): void {
 
 /** Its Undo would be for something else then. */
 function hideRemoved(): void {
-  keepFocus(() => (removed.hidden = true));
+  if (!removed.hidden) keepFocus(() => (removed.hidden = true));
 }
 
 /** Once the file is read. Until then the photo stays. */
@@ -1950,10 +1953,18 @@ function afterStep(text: string): void {
   announceStep(text);
 }
 
-/** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
+/** What had the keyboard focus when a drag began. */
+let focusedBeforeDrag: Element | null | undefined;
+/**
+ * Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. During a drag it waits for the end:
+ * asking whether something is shown works out the style of the whole page, which takes longer than all the rest of a step.
+ */
 function keepFocus(change: () => void): void {
-  const focused = document.activeElement;
+  const hasLostFocus = document.activeElement === null || document.activeElement === document.body;
+  const focused = (hasLostFocus && focusedBeforeDrag) || document.activeElement;
   change();
+  if (isDragging() || picking.isCarrying) return void (focusedBeforeDrag ??= focused);
+  focusedBeforeDrag = undefined;
   if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && (!isShown(focused) || getComputedStyle(focused).visibility === "hidden")) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty .choices button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
@@ -2015,9 +2026,16 @@ function fromWhole({ scale, offsetX, offsetY }: View): View {
   return { scale, offsetX: offsetX + x * scale, offsetY: offsetY + y * scale };
 }
 
+let sizeInDrag: { readonly width: number; readonly height: number } | undefined;
+/** During a drag it is asked for only once, because that works out the style and the places of the whole page. */
+function stageSize() {
+  if (!(isDragging() || picking.isCarrying) || stageResized) sizeInDrag = undefined;
+  return (sizeInDrag ??= { width: stage.clientWidth, height: stage.clientHeight });
+}
+
 /** The part of the canvas area that no toolbar or message covers. */
 function freeArea(messagesHeight: number, rowsHeight = heightOfRows()) {
-  const { clientWidth: width, clientHeight: height } = stage;
+  const { width, height } = stageSize();
   const side = width < 600 ? 16 : 28;
   const bottom = messagesHeight + rowsHeight;
   return { x: side, y: side, width: width - side * 2, height: height - side - bottom };
@@ -2031,7 +2049,7 @@ function heightOfRows(): number {
 /** For the photo toolbar and all other messages. */
 function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
-  const { clientWidth: width, clientHeight: height } = stage;
+  const { width, height } = stageSize();
   // On a phone some messages take several lines.
   return width < 600 ? Math.max(72, Math.min(otherMessagesTop + 8, height / 2)) : 88;
 }
@@ -2496,6 +2514,7 @@ function drawCollageFrame(): void {
     // Only where it is used: on the page, it would be worked out again for every element, for 5 ms in the first frame with photos.
     element("collage-facts").style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
+    sizeInDrag = undefined; // The window can also change while a photo is held.
     hasMoved = true;
     makeRoomForMessages(); // They can have more lines now. Before this frame is drawn, so that the collage doesn't move right after it.
   }
@@ -2517,7 +2536,7 @@ function drawCollageFrame(): void {
   followTyping();
   view = viewIsFitted
     ? fittedView()
-    : fromWhole(keepCanvasInView(ofWhole(view), wholeCanvas(collageNow()), { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART));
+    : fromWhole(keepCanvasInView(ofWhole(view), wholeCanvas(collageNow()), stageSize(), SMALLEST_VISIBLE_PART));
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);

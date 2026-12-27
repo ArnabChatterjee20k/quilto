@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cursorFor, handleAt } from "../src/tile-frame.ts";
 
-const area = { clientWidth: 1000, clientHeight: 800 } as Element;
+const area = { width: 1000, height: 800 };
 const box = { x: 400, y: 300, width: 200, height: 100, angle: 0 };
 
 describe("handleAt", () => {

@@ -20,7 +20,7 @@ export type FrameKind = "photo" | "text" | "sticker";
  * The handle within `reach` of a point. Inside the photo they reach a quarter of its side at most,
  * so the middle of a small photo is still there to move it.
  */
-export function handleAt(box: ScreenBox, at: Point, reach: number, area: Element, kind: FrameKind = "photo"): FrameHandle | undefined {
+export function handleAt(box: ScreenBox, at: Point, reach: number, area: WindowSize, kind: FrameKind = "photo"): FrameHandle | undefined {
   const { x, y } = fromMiddle(box, at);
   const [halfWidth, halfHeight] = [box.width / 2, box.height / 2];
   let nearest: FrameHandle | undefined;
@@ -42,8 +42,13 @@ export function handleAt(box: ScreenBox, at: Point, reach: number, area: Element
   return nearest;
 }
 
+interface WindowSize {
+  readonly width: number;
+  readonly height: number;
+}
+
 /** Puts the handles in the ring around the photo. */
-export function showHandles(ring: HTMLElement, box: ScreenBox, area: Element): void {
+export function showHandles(ring: HTMLElement, box: ScreenBox, area: WindowSize): void {
   ring.toggleAttribute("data-turns-from-below", turnsFromBelow(box, area));
   for (const handle of ring.querySelectorAll<HTMLElement>("[data-handle]")) handle.hidden = isLeftOut(handle.dataset.handle as FrameHandle, box);
 }
@@ -91,14 +96,14 @@ function isLeftOut(handle: FrameHandle, { width, height }: ScreenBox): boolean {
 }
 
 /** The handle that turns the photo goes to the other side when it would be outside the window. */
-function turnsFromBelow(box: ScreenBox, area: Element): boolean {
+function turnsFromBelow(box: ScreenBox, area: WindowSize): boolean {
   const radians = (box.angle * Math.PI) / 180;
   const distance = box.height / 2 + TURN_DISTANCE;
   const isInside = (side: 1 | -1) => {
     const middle = middleOf(box);
     const x = middle.x - Math.sin(radians) * distance * side;
     const y = middle.y + Math.cos(radians) * distance * side;
-    return x >= 0 && y >= 0 && x <= area.clientWidth && y <= area.clientHeight;
+    return x >= 0 && y >= 0 && x <= area.width && y <= area.height;
   };
   return !isInside(-1) && isInside(1);
 }
