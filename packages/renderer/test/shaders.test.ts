@@ -1,5 +1,7 @@
+import { surfaceNames } from "@quilto/engine";
 import { expect, test } from "vitest";
 import * as backgroundShaders from "../src/background-shaders.ts";
+import { surfaceFragmentShader } from "../src/surface-shaders.ts";
 import { fragmentShader, vertexShader } from "../src/shaders.ts";
 
 test("the photo's textures are looked up in one place of each shader, because every further one makes compiling much slower", () => {
@@ -22,6 +24,10 @@ test("only photos in a shape pay for shapes, because this shader runs for every 
   const code = fragmentShader({ ...parts, isShaped: false }).replace(/^#ifdef SHAPED$[\s\S]*?^#(else|endif)$/gm, "");
   expect(code).not.toMatch(/shape(Figure|Part|Kind|Map)|outsideShape/);
   expect(fragmentShader({ ...parts, isShaped: true })).toMatch(/^#define SHAPED$/m);
+});
+
+test("surfaces are calculated with numbers of 32 bits", () => {
+  for (const name of surfaceNames) for (const type of ["float", "int"]) expect(surfaceFragmentShader(name), name).toMatch(new RegExp(`^precision highp ${type};`, "m"));
 });
 
 test("backgrounds are calculated with whole numbers of 32 bits, and read colors with more than 8", () => {

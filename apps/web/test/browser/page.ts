@@ -2,11 +2,13 @@ import adjustingWorkerUrl from "../../src/adjusting-worker.ts?worker&url";
 import { adjustmentAmounts, cellTint, effectColorCounts, effectOf, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoEffects, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotoStyle } from "@quilto/engine";
-import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
+import { BACKGROUND_PICTURE_SIZE, createRenderer, givePatternDrawings } from "@quilto/renderer";
+import { patternDrawings } from "../../../../packages/engine/drawings/patterns.ts";
 import { drawPicture } from "../../src/picture-drawing.ts";
 import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
+import { createPictureTiles } from "../../src/picture-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
 import { sampleOf } from "../../src/photo-sample.ts";
 import { drawShrunk, SHRINKING } from "../../src/picture-shrinking.ts";
@@ -173,6 +175,7 @@ const backgrounds: Record<string, Background> = {
   dots: { kind: "pattern", shape: "dots", spacing: 37, size: 0.6, angle: 20, shapeColor: [1, 1, 1, 1], color: [0.1, 0.2, 0.3, 1], grain: 0 },
   lines: { kind: "pattern", shape: "lines", spacing: 23, size: 0.4, angle: -33, shapeColor: [1, 0.8, 0, 1], color: [0.1, 0.2, 0.3, 0.5], grain: 0 },
   checks: { kind: "pattern", shape: "checks", spacing: 51, size: 1, angle: 10, shapeColor: [0.8, 0.2, 0.2, 1], color: [1, 1, 1, 1], grain: 0 },
+  "a surface": { kind: "surface", surface: "oak", centimeter: 60, angle: 25, color: [0.4, 0.5, 0.7, 1], grain: 0.2 },
   photo: PHOTO_BACKGROUND,
   "blurred photo": { ...PHOTO_BACKGROUND, blur: 0.4 },
   "image that fits inside": { ...IMAGE_BACKGROUND, fit: "contain", color: [0, 0, 1, 0.4] },
@@ -229,6 +232,8 @@ async function preview({ collage, frame, photos: all, placements, angles, crops,
     const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
     expect(isTaken, "the preview has no background picture");
   }
+  if ("kind" in background && background.kind === "surface") await renderer.prepareSurface(background.surface);
+  await renderer.preparePattern();
   const viewScale = drawnScale(collage, { width, height });
   renderer.setView({ scale: viewScale, offsetX: (collage.within?.x ?? 0) * viewScale, offsetY: (collage.within?.y ?? 0) * viewScale });
   for (const copy of renderer.updateSharperCopies()) {
@@ -647,6 +652,40 @@ for (const [name, background] of Object.entries(backgrounds))
       if (background.kind === "transparent") expect(saved.every((value) => value === 0), "something was drawn");
     }
   };
+
+checks["has the pattern of the preview on a surface, and works out no pixel of it twice"] = async () => {
+  givePatternDrawings(patternDrawings);
+  const plain = await onlyBackground(backgrounds["a surface"]!);
+  const picture: Picture = { ...plain, collage: { ...plain.collage, patternOnTop: { pattern: "hearts", strength: 1, spacing: 90, angle: 20, colors: [[1, 1, 1, 1]] } } };
+  let asked = 0;
+  const openTiles: OpenTiles = async (request) => {
+    const tiles = createPictureTiles(new OffscreenCanvas(1, 1), request);
+    return { ...tiles, draw(context, from, toX, toY) {
+      asked += from.needed.width * from.needed.height;
+      return tiles.draw(context, from, toX, toY);
+    } };
+  };
+  const saved = await drawn(picture, 1, { bandPixels: CANVAS.width * 101 }, openTiles);
+  const { most, at } = compare(saved, await preview(picture, 1), 0);
+  expect(most <= 3, `off by ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
+  expect(compare(saved, await drawn(plain, 1), 60).count > saved.length / 400, "there is no pattern on it");
+  expect(asked === CANVAS.width * CANVAS.height, `${asked} pixels of ${CANVAS.width * CANVAS.height} were asked for`);
+};
+
+checks["has the prints on a surface of the preview, with the shadow where they touch it, however it is cut into bands"] = async () => {
+  for (const scale of [1, 2]) {
+    const picture = await pictureOf({
+      layout: { kind: "scatter", prints: true }, background: backgrounds["a surface"]!,
+      photoStyle: { frame: { kind: "print", width: 13 }, shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } },
+    });
+    const width = CANVAS.width * scale;
+    const saved = await drawn(picture, scale, { bandPixels: width * 97 });
+    const { count, most, at } = compare(saved, await preview(picture, scale), EDGE);
+    expect(count <= width / 20, `at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+    const bands = compare(saved, await drawn(picture, scale, { bandPixels: width * 1000 }), 2);
+    expect(bands.count === 0, `at ${scale}: other bands change ${bands.count} pixels, most ${bands.most} at ${bands.at % width},${Math.floor(bands.at / width)}`);
+  }
+};
 
 const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
 /** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */

@@ -17,12 +17,16 @@ export interface PageSpreading {
   show(choices: CollageChoices): void;
   /** Photos were added. Says that they are small on one page, if they are. */
   offer(): void;
+  /** Over as many pages as usual. */
+  spread(): void;
+  /** Until the person has dismissed it, also while the line is hidden for a layout in which small photos are the point. */
+  readonly isOffering: boolean;
   /** What the line says, or nothing. */
   readonly offered: string | undefined;
 }
 
 /** `onSpread` runs after all photos have another place. */
-export function createPageSpreading(editing: Editing, choicesNow: () => CollageChoices, dates: PhotoDates, keepFocus: (change: () => void) => void, onSpread: () => void, announce: (text: string) => void): PageSpreading {
+export function createPageSpreading(editing: Editing, choicesNow: () => CollageChoices, dates: PhotoDates, isImporting: () => boolean, keepFocus: (change: () => void) => void, onSpread: () => void, announce: (text: string) => void): PageSpreading {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element<HTMLDetailsElement>("size-section");
   const part = element("pages");
@@ -32,7 +36,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   const joinButton = element<HTMLButtonElement>("join-pages");
   const removeButton = element<HTMLButtonElement>("remove-page");
   const note = element("pages-note");
-  /** What there is to say about the added photos themselves comes first, so that there is one message at a time. The line keeps its room, or the collage would move. */
+  /** The photos come first, and what there is to say about them, so that there is one message at a time. The line keeps its room, or the collage would move. */
   const firstMessages = [element("skipped"), element("added-twice")];
   const seesMessages = new MutationObserver(() => show(editing.choices));
   for (const message of firstMessages) seesMessages.observe(message, { attributeFilter: ["hidden"] });
@@ -81,7 +85,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
       setText(element("pages-note-text").firstElementChild!, `${photoCountText(photoCount)} are small`);
       setText(element("spread-many"), `Spread over ${usualPageCount(photoCount)} pages`);
     }
-    const isWaiting = firstMessages.some(({ hidden }) => !hidden);
+    const isWaiting = isImporting() || firstMessages.some(({ hidden }) => !hidden);
     if (note.hasAttribute("data-waits") !== isWaiting) keepFocus(() => note.toggleAttribute("data-waits", isWaiting));
     if (note.hidden === !isHelpful) return;
     keepFocus(() => {
@@ -130,6 +134,10 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     offer() {
       isOffering = true;
       show(editing.choices);
+    },
+    spread: () => void spread(usualPageCount(photosNow().length)),
+    get isOffering() {
+      return isOffering && !hasAnswered && photosNow().length >= MANY_PHOTOS;
     },
     get offered() {
       return note.hidden || note.hasAttribute("data-waits") ? undefined : `${note.firstElementChild!.textContent} You can spread them over ${usualPageCount(photosNow().length)} pages`;

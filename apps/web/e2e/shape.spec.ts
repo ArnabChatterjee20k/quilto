@@ -182,7 +182,7 @@ test("a shape offers a square when much stays empty, and says what it can't have
   await expect(page.locator("#shadow-note")).toContainText("no shadows");
   await section(page, "Photo frame");
   await page.locator("#frame").getByRole("radio", { name: "Film", exact: true }).click();
-  await expect(page.locator("#frame-note")).toHaveText("This frame needs photos with four corners. In a shape it is plain, without holes.");
+  await expect(page.locator("#frame-note")).toHaveText("This photo frame needs photos with four corners. In a shape it is plain, without holes.");
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await section(page, "Text");
@@ -298,6 +298,37 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
 }
 
+for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const) test(`on ${name}, how many photos look best is said once the note about people is gone, never on top of it`, async ({ page }) => {
+  test.slow();
+  await page.setViewportSize(viewport);
+  // These drawn photos look alike, and what is said about that goes first.
+  await page.addStyleTag({ content: "#sorting-note { display: none; }" });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 5 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 800, color: "#a0c0e0", face: [0.5, 0.45, 0.5] as const }))));
+  await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  const [people, hint] = [page.locator("#everybody-note"), page.locator("#nothing-new-note")];
+  await page.evaluate(() => {
+    const [people, hint] = ["everybody-note", "nothing-new-note"].map((id) => document.getElementById(id)!);
+    const look = () => {
+      if (people!.checkVisibility() && hint!.checkVisibility()) document.body.dataset.bothSeen = "";
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  await preset("Bright star").click();
+  await expect(people).toBeVisible({ timeout: 60_000 }); // Finding faces takes seconds.
+  // On a slow computer the hint was said and gone before that, so once more with the faces known.
+  await preset("Gallery").click();
+  await preset("Bright star").click();
+  await expect(people).toBeVisible();
+  await expect(hint).toBeHidden();
+  await people.getByRole("button", { name: "Dismiss" }).click();
+  await expect(hint).toHaveText("A star looks best with 10 photos or more.");
+  await expect(hint).toBeVisible();
+  await expect(page.locator("#status")).toHaveText("A star looks best with 10 photos or more.");
+  await expect(page.locator("body")).not.toHaveAttribute("data-both-seen");
+});
+
 test("the button beside the presets takes the field in the settings when that is in sight", async ({ page }) => {
   await start(page, 12);
   await section(page, "Layout");
@@ -411,8 +442,10 @@ test.describe("on a phone", () => {
     await start(page, 12);
     const preset = page.locator("#preset-strip").getByRole("radio", { name: "Big letter" });
     const field = page.getByLabel("Your number or letters");
+    await page.locator("#keep").tap();
     await page.getByRole("checkbox", { name: "Keep background" }).tap();
     await preset.tap();
+    await page.locator("#keep").tap();
     await page.getByRole("checkbox", { name: "Keep background" }).tap();
     await page.waitForTimeout(1100);
     const picture = () => page.locator("#collage").screenshot();

@@ -6,6 +6,8 @@ import { createBackgroundBlur } from "./background-blur.ts";
 import { BACKGROUND_FRAGMENT_SHADER, GLOW_FORMS, GLOW_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { createTexture, outside, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
+import { createSurfaceDrawing, surfaceTint, type DrawSheet } from "./surface-drawing.ts";
+import type { Waiting } from "./surface-painting.ts";
 import { turnOf } from "./turn.ts";
 
 /** Longest side to give a background picture on screen. It takes up to 22 MB of GPU memory. */
@@ -44,8 +46,8 @@ const NO_GLOW: Background = { kind: "glow", form: "tide", angle: 0, color: [0, 0
 
 export type BackgroundDrawing = ReturnType<typeof createBackgroundDrawing>;
 
-/** Uses five texture units from `firstUnit` on, and leaves the bindings of the others alone. */
-export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: number) {
+/** Uses five texture units from `firstUnit` on, and leaves the bindings of the others alone. `onImproved` is for surfaces: see there. */
+export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: number, waiting: Waiting, onImproved?: () => void, drawSheet?: DrawSheet) {
   const [colorsUnit, pictureUnit, blurredUnit, sourceUnit, linearUnit] = [0, 1, 2, 3, 4].map((i) => firstUnit + i) as [number, number, number, number, number];
   const vertexArray = gl.createVertexArray();
   const main = startBackgroundProgram(gl, BACKGROUND_FRAGMENT_SHADER);
@@ -64,9 +66,15 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   const upload = createBitmapUpload(gl);
   const blur = createBackgroundBlur(gl, { pictureUnit, blurredUnit, sourceUnit, linearUnit }, setPictureUniforms);
 
+  const surfaces = createSurfaceDrawing(gl, colorsUnit, waiting, onImproved, drawSheet);
+
   function uploadColors(background: GradientBackground | MeshBackground): void {
     const source = background.kind === "mesh" ? background.points : background.stops;
-    if (source === colorsOf) return;
+    if (source === colorsOf) {
+      gl.activeTexture(gl.TEXTURE0 + colorsUnit);
+      gl.bindTexture(gl.TEXTURE_2D, colorsTexture!); // A surface could be in its place.
+      return;
+    }
     if (colorsTexture) gl.deleteTexture(colorsTexture);
     colorsTexture = createTexture(gl, colorsUnit, gl.LINEAR);
     const [texels, width, height] = background.kind === "mesh"
@@ -106,7 +114,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
   const drawing = {
     get textureBytes() {
-      return (picture?.bytes ?? 0) + blur.textureBytes;
+      return (picture?.bytes ?? 0) + blur.textureBytes + surfaces.textureBytes;
     },
 
     /** Replaces the picture. Throws when the bitmap is larger than the GPU's textures. */
@@ -134,6 +142,17 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
     /** Call it while a picture is still being read. */
     startBlur: blur.start,
+
+    /** Builds what a surface needs, without holding anything up. */
+    prepareSurface: surfaces.prepare,
+    giveSurface: surfaces.give,
+    /** The same for a preview of this size. */
+    prepareSurfaceApart: surfaces.prepareApart,
+    isSurfaceReadyApart: surfaces.isReadyApart,
+    /** Goes up in `prepare`, when the element shows another drawing of the surface than before. */
+    get surfaceCount() {
+      return surfaces.shownCount;
+    },
 
     /** Whether something was drawn with it, so that the graphics have built it. */
     get isBuilt() {
@@ -168,8 +187,12 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       }));
     },
 
-    /** Work that needs its own render targets. Call it before drawing. With `isApart`, the element's own blur stays if it can. */
-    prepare(background: Background, canvas: CanvasSize, isApart: boolean): void {
+    /** Work that needs its own render targets. Call it before drawing to a target of the given size. With `isApart`, the element's own blur and surface stay if they can. */
+    prepare(background: Background, canvas: CanvasSize, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
+      if (background.kind === "surface") {
+        gl.bindVertexArray(vertexArray);
+        surfaces.update(background, canvas, place, target, isApart);
+      } else if (!isApart) surfaces.release();
       const hasPicture = (background.kind === "image" || background.kind === "photo") && isLoaded(background);
       if (isApart && !hasPicture) return;
       if (hasPicture && background.blur > 0 && canvas.width > 0 && canvas.height > 0) {
@@ -218,6 +241,15 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
           gl.uniform1f(uniform("spacing"), background.spacing);
           gl.uniform1f(uniform("shapeSize"), background.size);
           break;
+        case "surface": {
+          const area = surfaces.show();
+          gl.uniform4fv(uniform("color"), background.color);
+          if (!area) break;
+          kind = SHAPE_KINDS.surface;
+          gl.uniform4f(uniform("surfaceArea"), ...area);
+          gl.uniform3fv(uniform("surfaceTint"), surfaceTint(background));
+          break;
+        }
         case "glow": {
           const { form, angle, color, first, second } = background;
           gl.uniform1i(uniform("form"), GLOW_FORMS[form]);
@@ -258,8 +290,12 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
 
+    /** For when the context was lost. A new one takes its place. */
+    stop: surfaces.stop,
+
     dispose(): void {
       releasePicture();
+      surfaces.dispose();
       if (colorsTexture) gl.deleteTexture(colorsTexture);
       gl.deleteVertexArray(vertexArray);
       gl.deleteProgram(main.program);

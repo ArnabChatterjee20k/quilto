@@ -4,6 +4,7 @@ import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
 import joiningWorkerUrl from "./joining-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import shadeWorkerUrl from "./shade-worker.ts?worker&url";
+import surfaceWorkerUrl from "./surface-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
 import wordWorkerUrl from "./word-worker.ts?worker&url";
 import bengaliUrl from "./fonts/letters/bengali.woff2?url&no-inline";
@@ -44,6 +45,8 @@ export const joiningWorker = createPart(joiningWorkerUrl, JAVASCRIPT);
 export const videoWorker = createPart(videoWorkerUrl, JAVASCRIPT);
 /** Draws soft shadows. Not loaded ahead, because most collages have none. */
 export const shadeWorker = createPart(shadeWorkerUrl, JAVASCRIPT);
+/** Draws wood, stone and fabric. Not loaded ahead either. */
+export const surfaceWorker = createPart(surfaceWorkerUrl, JAVASCRIPT);
 /** These two only make saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
 export const encodingWorker = createPart(encodingWorkerUrl, JAVASCRIPT);
