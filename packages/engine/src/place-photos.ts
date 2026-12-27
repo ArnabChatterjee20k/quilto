@@ -48,7 +48,7 @@ function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: n
 }
 
 /** The canvas without its margin and the strips for texts. */
-export function areaForPhotos({ canvas, margin: asked, titleRoom }: Collage): Area {
+export function areaForPhotos({ canvas, margin: asked, titleRoom }: Pick<Collage, "canvas" | "margin" | "titleRoom">): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
   const { top, bottom } = stripsOf(titleRoom);
