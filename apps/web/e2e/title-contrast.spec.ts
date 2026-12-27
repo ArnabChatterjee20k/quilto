@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { presetsInOrder } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 /** What all but a fifth of what is around the letters needs. The least today is 3.1, on Love notes. */
 const READABLE = 3;
@@ -55,8 +57,11 @@ async function withTitle(page: Page) {
     await page.waitForTimeout(100);
     return page.locator("#collage").screenshot();
   };
-  const contrastOn = async (preset: Locator) => {
-    await preset.evaluate((item: HTMLElement) => item.click());
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  const contrastOn = async (name: string) => {
+    if (!(await preset(name).isVisible())) await showGroupOf(page, name);
+    await preset(name).evaluate((item: HTMLElement) => item.click());
+    await expect(preset(name)).toBeChecked();
     await page.waitForTimeout(300);
     const shown = await picture();
     await text.getByRole("button", { name: "Our summer" }).click();
@@ -65,18 +70,15 @@ async function withTitle(page: Page) {
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     return contrast ?? 0;
   };
-  return { presets: page.locator("#preset-strip").getByRole("radio"), contrastOn };
+  return { preset, contrastOn };
 }
 
 const PARTS = 4;
 for (let part = 0; part < PARTS; part++) test(`a title that nobody changed can be read on every preset, part ${part + 1} of ${PARTS}`, async ({ page }) => {
   test.setTimeout(300_000);
-  const { presets, contrastOn } = await withTitle(page);
-  const count = await presets.count(), hardToRead: string[] = [];
-  expect(count).toBeGreaterThan(75);
-  for (let i = part; i < count; i += PARTS) {
-    const name = await presets.nth(i).getAttribute("aria-label") ?? "";
-    const contrast = await contrastOn(presets.nth(i));
+  const { contrastOn } = await withTitle(page), hardToRead: string[] = [];
+  for (const { name } of presetsInOrder.filter((_, i) => i % PARTS === part)) {
+    const contrast = await contrastOn(name);
     if (contrast < READABLE) hardToRead.push(`${name}: ${contrast.toFixed(1)}`);
   }
   expect(hardToRead).toEqual([]);
@@ -84,9 +86,8 @@ for (let part = 0; part < PARTS; part++) test(`a title that nobody changed can b
 
 test("on black and white squares, a new title has a label, which goes with one Undo and is there after a reload", async ({ page }) => {
   test.setTimeout(120_000);
-  const { presets, contrastOn } = await withTitle(page);
-  const squares = presets.and(page.getByRole("radio", { name: "Checkerboard", exact: true }));
-  expect(await contrastOn(squares)).toBeGreaterThan(5);
+  const { preset, contrastOn } = await withTitle(page), squares = preset("Checkerboard");
+  expect(await contrastOn("Checkerboard")).toBeGreaterThan(5);
   const behind = async (name: string) => {
     await page.locator("#collage").focus();
     await page.keyboard.press("Escape"); // Undo and Redo leave the title picked.
@@ -108,11 +109,11 @@ test("on black and white squares, a new title has a label, which goes with one U
 
 test("a title with nothing behind it can be read on squares of black and white, and stays without anything behind it", async ({ page }) => {
   test.setTimeout(120_000);
-  const { presets, contrastOn } = await withTitle(page);
+  const { contrastOn } = await withTitle(page);
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await behind("Shadow").click();
   await behind("Nothing").click();
-  for (const [name, needed] of [["Checkerboard", BARE_ON_SQUARES], ["Love notes", READABLE]] as const) expect(await contrastOn(presets.and(page.getByRole("radio", { name, exact: true }))), name).toBeGreaterThan(needed);
+  for (const [name, needed] of [["Checkerboard", BARE_ON_SQUARES], ["Love notes", READABLE]] as const) expect(await contrastOn(name), name).toBeGreaterThan(needed);
   await page.locator("#text-section").getByRole("button", { name: "Our summer" }).click();
   await expect(behind("Nothing")).toBeChecked();
 });
