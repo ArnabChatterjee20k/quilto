@@ -17,6 +17,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -75,6 +76,7 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.008], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
+      await showGroupOf(page, name);
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#preset-name")).toHaveText(name);
       await expectSavedAsShown(page, edges);
@@ -154,6 +156,7 @@ test("previews show turned photos in paper frames, a large photo in the middle a
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
   for (const name of ["Snapshots", "Centerpiece", "Backdrop"])
     await test.step(name, async () => {
+      await showGroupOf(page, name);
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#photo-toolbar")).toBeHidden();
       await drawn(page);

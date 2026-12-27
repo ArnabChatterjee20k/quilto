@@ -6,6 +6,7 @@ import { captionInk as ink } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 import { openAllFonts } from "./fonts.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
 let pageErrors: Error[];
@@ -312,6 +313,7 @@ test("all captions go under their photos at once, in one font, and presets leave
   await preset("Classic");
   await under.click();
   await handwritten.click();
+  await showGroupOf(page, "Quiet");
   await preset("Quiet");
   await expect(under).toBeChecked();
   await expectUnder(page, colors[2]!, "#cfd5cd");

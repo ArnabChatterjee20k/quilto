@@ -310,7 +310,7 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
     await type(page, "Height", height);
     await expectShape(page, shape);
     await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-    const strip = await page.locator("#preset-strip canvas").evaluateAll((canvases) => canvases.map((canvas) => canvas.getBoundingClientRect()).map(({ width, height }) => [width, height] as const));
+    const strip = await page.locator("#preset-strip canvas:visible").evaluateAll((canvases) => canvases.map((canvas) => canvas.getBoundingClientRect()).map(({ width, height }) => [width, height] as const));
     for (const [width, height] of strip) {
       expect(width).toBeLessThanOrEqual(height * 2 + 0.5);
       expect(width).toBeGreaterThan(height * 0.2);
