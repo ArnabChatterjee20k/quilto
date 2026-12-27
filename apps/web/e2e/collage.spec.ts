@@ -127,14 +127,16 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
-/** Counts in `data-styles` when the program for shadows and frames is made, one for each half of it. */
+/** Notes in `data-styles` each program for shadows and frames that is made, and in `data-shapes` those for a collage in a shape. */
 async function countStylePrograms(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const { shaderSource } = WebGL2RenderingContext.prototype;
-    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+    const { linkProgram } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const { dataset } = document.documentElement;
-      if (source.includes("#define STYLED")) dataset.styles = `${dataset.styles ?? ""}made `;
-      shaderSource.call(this, shader, source);
+      const sources = this.getAttachedShaders(program)!.map((shader) => this.getShaderSource(shader)!).join();
+      const kind = sources.includes("#define SHAPED") ? "shapes" : "styles";
+      if (sources.includes("#define STYLED")) dataset[kind] = `${dataset[kind] ?? ""}made `;
+      linkProgram.call(this, program);
     };
   });
 }
@@ -144,12 +146,14 @@ test("the empty page gets ready for shadows and frames, and the first photos and
   await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-shapes", "made ", { timeout: 15_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
-  await expect(html).toHaveAttribute("data-styles", "made made ");
+  await expect(html).toHaveAttribute("data-styles", "made ");
+  await expect(html).toHaveAttribute("data-shapes", "made ");
 });
 
 test("the empty page prepares nothing while photos are dragged over it and read, and goes on when none come", async ({ page }) => {
@@ -179,7 +183,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   await page.waitForTimeout(1000);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("finish-reading")));
-  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
 });
 
 for (const isLost of [false, true]) {

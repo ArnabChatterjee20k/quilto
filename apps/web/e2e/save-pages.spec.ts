@@ -95,7 +95,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
       const { bytes } = await saved(page);
       await page.locator("#dismiss-saving-result").click(); // They wait for that.
       expect(JSON.parse(bytes.toString()).crops.some((crop?: { faces?: unknown }) => crop?.faces)).toBe(true);
-    }).toPass({ timeout: 120_000 });
+    }).toPass({ timeout: 120_000, intervals: [3000] }); // Found faces are used once nothing was pressed for a second.
     await exportButton(page).click();
     await page.getByRole("radio", { name: "All 3 pages" }).click();
     await page.keyboard.press("Escape");
