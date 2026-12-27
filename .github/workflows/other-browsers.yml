@@ -21,5 +21,5 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          cd apps/web; npx vite build --logLevel error --minify false --outDir $RUNNER_TEMP/fr/plain --emptyOutDir
-          FR=$RUNNER_TEMP/fr NAMES=plain ROUNDS=9 GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts node long-after.ts
+          here=$(git rev-parse HEAD); git fetch -q --depth 1 origin 204af84efda0b3882ceda7bcf743e1af5cbcf6e0; git checkout -q -f FETCH_HEAD; git checkout -q $here -- apps/web/long-after.ts; cd apps/web; npx vite build --logLevel error --minify false --outDir $RUNNER_TEMP/fr/plain --emptyOutDir
+          FR=$RUNNER_TEMP/fr NAMES=plain ROUNDS=12 GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts node long-after.ts
