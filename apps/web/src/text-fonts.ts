@@ -117,6 +117,8 @@ export function cssFont(font: TextFont): string {
 }
 
 const familyOf = (font: TextFont) => `quilto-${font}`;
+/** For a part of the page that shows these words. */
+export const familiesFor = (text: WordsInFont): string => [familyOf(text.font), ...scriptsOf(text).map(familyOfScript), fontShapes[text.font].fallback].join(", ");
 const familyOfScript = (name: string) => `quilto-script-${name}`;
 
 /** How Hindi and Bengali letters are drawn. The page only gets it when a text has some. */

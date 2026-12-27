@@ -52,6 +52,19 @@ function website(): Plugin {
   };
 }
 
+/** Whoever gets the fonts gets their licenses with them, on the website and in the desktop app. */
+function licensesOfFonts(): Plugin {
+  const folder = `${import.meta.dirname}/src/fonts`;
+  return {
+    name: "licenses-of-fonts",
+    apply: "build",
+    generateBundle() {
+      const names = (readdirSync(folder, { recursive: true }) as string[]).filter((name) => name.endsWith("-LICENSE.txt")).sort();
+      this.emitFile({ type: "asset", fileName: "licenses/fonts.txt", source: names.map((name) => readFileSync(`${folder}/${name}`, "utf8").trim()).join(`\n\n${"=".repeat(60)}\n\n`) });
+    },
+  };
+}
+
 /** Also writes 1.0 as 1. and 0.5 as .5. `a - -b` keeps its spaces, and so do lines with `#define`, where they have a meaning. Such a line also stays one of its own. */
 const shorterLine = (line: string) => line.replace(/ ([-+*/=<>?:&|]+) (?![-+])/g, "$1").replace(/, /g, ",").replace(/\b(\d+)\.0\b/g, "$1.").replace(/\b0\.(?=\d)/g, ".");
 
@@ -68,4 +81,4 @@ function shorterShaders(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [website(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });
+export default defineConfig({ plugins: [website(), licensesOfFonts(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });

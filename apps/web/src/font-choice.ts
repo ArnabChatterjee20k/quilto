@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import { textFonts } from "@quilto/engine";
 import type { TextFont } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
-import { fontShapes } from "./text-fonts.ts";
+import { familiesFor, fontShapes } from "./text-fonts.ts";
 
 /** A plain one, one with serifs, one by hand and a loud one. */
 const usualFonts: readonly TextFont[] = ["montserrat", "fraunces", "caveat", "anton"];
@@ -65,9 +65,9 @@ export function createFontChoice(control: HTMLElementTagNameMap["ui-segmented-co
 }
 
 /** In all fonts letters look about as large. */
-export function showInFont({ style }: HTMLElement, font: TextFont): void {
-  const { fallback, weight, size } = fontShapes[font];
-  style.fontFamily = `quilto-${font}, ${fallback}`;
+export function showInFont({ style }: HTMLElement, font: TextFont, families = familiesFor({ font, words: "" })): void {
+  const { weight, size } = fontShapes[font];
+  style.fontFamily = families;
   style.fontWeight = `${weight}`;
   style.fontSize = `${size * 22}px`;
 }

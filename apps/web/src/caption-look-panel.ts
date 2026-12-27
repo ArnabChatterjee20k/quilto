@@ -3,6 +3,7 @@ import { captionsGoUnder } from "./collage-choices.ts";
 import type { CaptionLook, CaptionSize } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { createFontChoice, showInFont } from "./font-choice.ts";
+import { familiesFor } from "./text-fonts.ts";
 
 /** What the panel needs to know about the captions as they are drawn. */
 export interface DrawnCaptions {
@@ -27,11 +28,12 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
   /** On a small screen the captions on the collage are too small to read, so one is written here. */
   const sample = element("caption-sample");
   let sampleIsFor = "";
-  function showSample(words: string, name: TextFont): void {
-    if (sampleIsFor === `${name} ${words}`) return; // This runs in every frame.
-    sampleIsFor = `${name} ${words}`;
+  function showSample(words: string, font: TextFont, ownLetters: true | undefined): void {
+    const families = familiesFor({ font, words, ownLetters });
+    if (sampleIsFor === `${families} ${words}`) return; // This runs in every frame.
+    sampleIsFor = `${families} ${words}`;
     sample.textContent = words;
-    showInFont(sample, name);
+    showInFont(sample, font, families);
   }
 
   const change = (label: string, look: CaptionLook) => editing.change(label, { captionLook: { ...editing.choices.captionLook, ...look } });
@@ -50,7 +52,7 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
       sizeNote.hidden = !drawn.hasNoRoomForSize();
       fontChoice.show(drawn.font());
       const captionOf = (id: string | undefined) => (id === undefined ? undefined : choices.captions[id]?.words);
-      showSample(captionOf(drawn.pickedId()) ?? captionOf(choices.photoIds.find(captionOf)) ?? "", drawn.font());
+      showSample(captionOf(drawn.pickedId()) ?? captionOf(choices.photoIds.find(captionOf)) ?? "", drawn.font(), choices.captionLook?.ownLetters);
     },
   };
 }

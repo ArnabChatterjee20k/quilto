@@ -308,6 +308,40 @@ test("texts are saved as they are on screen", async ({ page, browserName }) => {
   await expectSavedAsShown(page, browserName === "chromium" ? 0.004 : 0.01);
 });
 
+test("Hindi and Bengali words on photos, frame and stickers are saved in the letters that they have on screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, ["#d02020", "#20a040"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.insertText("শুভ জন্মদিন Mia 50");
+  await openAllFonts(page);
+  await page.getByRole("radio", { name: "Fraunces" }).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-toolbar")).toBeHidden();
+  const stage = (await page.locator("#stage").boundingBox())!;
+  await page.mouse.click(stage.x + stage.width * 0.3, stage.y + stage.height * 0.3);
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).click();
+  await page.keyboard.insertText("ভালোবাসা ক্ষণ");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await openFrames(page, "Whole collage");
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "Print", exact: true }).click();
+  await page.locator("#collage-frame-title").fill("जन्मदिन मुबारक");
+  await page.locator("#collage-frame-title").press("Enter");
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-group").getByText("Words").click();
+  await page.getByRole("button", { name: "Add ribbon", exact: true }).click();
+  await page.locator("#sticker-words").fill("प्यार");
+  await page.locator("#sticker-words").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  const files = () => page.evaluate(() => [...document.fonts].filter(({ family, status }) => family.includes("quilto-script") && status === "loaded").length);
+  await expect.poll(files).toBeGreaterThanOrEqual(4);
+  // The edges of letters, 0.009 in Chromium. With the device's letters in the file it is 0.04.
+  await expectSavedAsShown(page, 0.015);
+});
+
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
   await page.locator("#text-section > summary").click();

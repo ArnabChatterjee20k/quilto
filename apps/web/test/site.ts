@@ -62,8 +62,10 @@ try {
     if (!picture.headers()["content-type"]?.startsWith("image/")) problems.push(`${url} is no picture`); // Without the file, the server answers with the page.
   }
 
-  const license = await page.request.get(new URL("licenses/yunet.txt", address).href);
-  if (!license.ok()) problems.push("the license of the face finder is missing");
+  for (const [file, of] of [["yunet", "the face finder"], ["fonts", "the fonts"]]) {
+    const license = await page.request.get(new URL(`licenses/${file}.txt`, address).href);
+    if (!license.ok()) problems.push(`the license of ${of} is missing`);
+  }
   if (problems.length === 0) console.log(`The site works at ${address}`);
 } catch (error) {
   problems.push(String(error)); // Often because of one of those before.

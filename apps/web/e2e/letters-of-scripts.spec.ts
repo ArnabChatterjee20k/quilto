@@ -88,3 +88,13 @@ test("without a connection the device's letters stand in, and that is said", asy
   await expect(page.locator("#font-missing")).toBeHidden();
   await expect.poll(() => families(page)).toContain("plain-bengali");
 });
+
+test("a caption gets them, too, also where the settings show it", async ({ page }) => {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  await page.mouse.click(stage.x + stage.width * 0.3, stage.y + stage.height * 0.4);
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).click();
+  await page.keyboard.insertText(LOVE);
+  await expect.poll(() => families(page)).toEqual(["plain-bengali"]);
+  await expect(page.locator("#caption-sample")).toHaveText(LOVE);
+  await expect(page.locator("#caption-sample")).toHaveCSS("font-family", /quilto-montserrat.+quilto-script-plain-bengali.+sans-serif/);
+});
