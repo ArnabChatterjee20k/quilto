@@ -9,15 +9,19 @@ import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureSaving } from "./save-picture.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
+import { sheetForVideo } from "./surface-sheets.ts";
 import { videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { videoSize } from "./video-looks.ts";
+import { FIRST_ZOOM, movingCollage } from "./video-frame.ts";
+import { movement, videoSize } from "./video-looks.ts";
 import type { VideoLook } from "./video-looks.ts";
 import type { VideoNews, VideoRequest } from "./video-worker.ts";
 
 const MP4 = "video/mp4";
 /** The longest that nothing may go on. One photo can take a minute, when neither its file nor its copy answers. */
 const LONGEST_STANDSTILL_SECONDS = 90;
+/** A look that comes close stays there for longer than this. */
+const LOOK_EVERY_SECONDS = 0.25;
 
 /** The best first. The other is for a device that would take too long. */
 export function videoKinds(canvas: CanvasSize): readonly [VideoKind, VideoKind] {
@@ -103,7 +107,14 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
     const watch = setInterval(() => ++secondsStill > LONGEST_STANDSTILL_SECONDS && finish(unknown(`Nothing went on for ${LONGEST_STANDSTILL_SECONDS} seconds`)), 1000);
     stopping.signal.addEventListener("abort", () => clearInterval(watch));
     const start = async () => {
-      const [url, parts, readable] = await Promise.all([videoWorker.load(), readPictureParts(picture), withReadableFiles(picture)]);
+      const closest = () => {
+        const at = movement(look, movingCollage(picture, seconds));
+        return Array.from({ length: Math.ceil(seconds / LOOK_EVERY_SECONDS) }, (_, i) => at(i * LOOK_EVERY_SECONDS).zoom).reduce((most, zoom) => Math.max(most, zoom), FIRST_ZOOM);
+      };
+      const goesOn = () => {
+        secondsStill = 0;
+      };
+      const [url, parts, surfaceSheet, readable] = await Promise.all([videoWorker.load(), readPictureParts(picture), sheetForVideo(picture.collage, kinds[0], closest, goesOn), withReadableFiles(picture)]);
       if (stopping.signal.aborted) return;
       secondsStill = 0;
       worker = new Worker(url, { type: "module", name: "video-worker" });
@@ -117,7 +128,7 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
         else finish(problemHere(data.problem));
       };
       worker.onerror = ({ message }) => finish(unknown(message || "The worker stopped"));
-      worker.postMessage({ picture: readable, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest);
+      worker.postMessage({ picture: { ...readable, surfaceSheet }, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest, surfaceSheet ? [surfaceSheet.pixels.buffer] : []);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

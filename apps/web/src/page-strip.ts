@@ -62,7 +62,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   const isUpright = matchMedia("(height <= 520px)");
   const along = ({ clientX, clientY }: PointerEvent) => (isUpright.matches ? clientY : clientX);
   const scrolled = () => (isUpright.matches ? list.scrollTop : list.scrollLeft);
-  isUpright.addEventListener("change", () => setTimeout(() => scrollToOpen())); // Once the pages are beside or below each other.
+  new ResizeObserver(() => scrollToOpen()).observe(list); // Also when it shows for the first time, and when the pages are beside or below each other now.
   let picked: string | undefined;
   /** The next page that is pressed gets the picked photo. */
   let isChoosing = false;

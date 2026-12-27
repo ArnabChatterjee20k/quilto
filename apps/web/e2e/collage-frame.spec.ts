@@ -16,7 +16,7 @@ test("a frame around the collage has only its own settings, is one step to undo,
   const summary = page.locator("#collage-frame-summary");
   await expect(summary).toHaveText("None");
   await openSection(page);
-  const width = page.getByRole("slider", { name: "Width of the frame", exact: true });
+  const width = page.getByRole("slider", { name: "Width of the collage frame", exact: true });
   const words = page.locator("#collage-frame-title");
   await expect(width).toBeHidden();
   for (const name of ["Thin line", "White border", "Soft glass", "Print", "Mac window", "Windows window", "Browser", "Old computer", "Double line", "Wood"]) {
