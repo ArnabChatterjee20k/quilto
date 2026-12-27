@@ -48,7 +48,7 @@ export interface OtherCanvas {
   move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement" | "pages">;
   /** Whether this size gave it back the place that it once had here, among the same photos. */
   isBack(sticker: CollageSticker, choices: CollageChoices): boolean;
-  /** Whether this size gave all of these exactly the places and sizes that they once had here. */
+  /** Whether this size gave all of these exactly the places and sizes that they once had here, and they still have the same words and letters. */
   areTextsBack(texts: readonly CollageText[], canvas: CanvasSize): boolean;
   /** What a text was like in the first size. */
   firstOf(text: CollageText, canvas: CanvasSize): FirstPlace | undefined;
@@ -59,6 +59,8 @@ export interface OtherCanvas {
 interface KnownPlace extends Place {
   /** As in `Known`, when it was there. */
   readonly among: string;
+  /** Of a text, what its height goes by apart from its size. */
+  readonly look?: string;
 }
 
 interface Known {
@@ -91,7 +93,7 @@ export function createOtherCanvas(
     const known = inFirstOrder(before.texts).map((text) => {
       const { origin, places }: Pick<Known, "origin" | "places"> = knownThings.get(keyOf(text, from)) ?? knownFrom(text, from, among);
       // As it is left now. With texts that came later, it isn't as the first size alone would have it.
-      return { text, origin, places: [{ place: placeOfText(text), canvas: from, among }, ...places.filter((place) => !isOnCanvas(from)(place))] };
+      return { text, origin, places: [{ place: placeOfText(text), canvas: from, among, look: lookOf(text) }, ...places.filter((place) => !isOnCanvas(from)(place))] };
     });
     const areAllKnown = known.every(({ places }) => places.some(isOnCanvas(canvas)));
     return known.map(({ text, origin, places }) => {
@@ -117,7 +119,7 @@ export function createOtherCanvas(
       const known = knownThings.get(keyOf(sticker, canvas));
       return known !== undefined && known.places.some((one) => one.among === amongIn(choices) && isSameCanvas(one.canvas, canvas) && isSame(one.place, placeOf(sticker)));
     },
-    areTextsBack: (texts, canvas) => texts.every((text) => knownThings.get(keyOf(text, canvas))?.places.some((one) => isOnCanvas(canvas)(one) && isSame(one.place, placeOfText(text)))),
+    areTextsBack: (texts, canvas) => texts.every((text) => knownThings.get(keyOf(text, canvas))?.places.some((one) => isOnCanvas(canvas)(one) && one.look === lookOf(text) && isSame(one.place, placeOfText(text)))),
     firstOf(text, canvas) {
       const origin = knownThings.get(keyOf(text, canvas))?.origin;
       if (origin?.place.size === undefined || origin.place.width === undefined) return undefined;
@@ -199,15 +201,16 @@ const placeOfText = ({ x, y, size, width, madeSmaller }: CollageText) => ({ x, y
 
 /** As far as the text itself still has what it was like in the first size: after a change, or in a collage that was opened again. */
 function knownFrom(text: CollageText, from: CanvasSize, among: string): Pick<Known, "origin" | "places"> {
-  const { part = 1, first } = text.madeSmaller ?? {};
+  const { part = 1, first, isChanged } = text.madeSmaller ?? {};
   const own = { size: text.size / part, width: text.width / part };
   const isAsLarge = first && isAbout(own.size, first.size) && isAbout(own.width, first.width);
   const { x, y } = first ?? text;
   const place: Origin["place"] = { x, y, ...(isAsLarge ? { size: first.size, width: first.width } : own), madeSmaller: undefined };
   const origin: Origin = { place, canvas: first?.canvas ?? from };
-  return { origin, places: isAsLarge ? [{ ...origin, among }] : [] };
+  return { origin, places: isAsLarge ? [{ ...origin, among, ...(!isChanged && { look: lookOf(text) }) }] : [] };
 }
 
+const lookOf = ({ words, font, angle, backing }: CollageText) => JSON.stringify([words, font, angle, backing.kind]);
 const isAbout = (one: number, other: number) => Math.abs(one - other) < 1e-9;
 
 function originOf(sticker: CollageSticker, canvas: CanvasSize, { placements, angles }: PhotoPlaces, title: TextFrame | undefined): Origin {

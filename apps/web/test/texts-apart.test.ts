@@ -1,7 +1,7 @@
 import { changeText, parseTexts, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText } from "@quilto/engine";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { insideOf, startingChoices } from "../src/collage-choices.ts";
+import { insideOf, startingChoices, textsOf } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createOtherCanvas } from "../src/other-canvas.ts";
 import { textFrame } from "../src/text-drawing.ts";
@@ -23,7 +23,7 @@ function app(texts: readonly CollageText[], size: CollageChoices["size"] = tall)
   let [now, isCrowded]: [CollageChoices, boolean] = [{ ...startingChoices, size, texts }, false];
   const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }));
   return {
-    go(size: typeof tall | typeof low | typeof square | typeof strip) {
+    go(size: CanvasSize & { readonly unit: "px" }) {
       const moved = { ...now, size, ...canvas.move(now, size) };
       isCrowded = false;
       now = { ...moved, texts: textsApart(moved, now, { faces: [], largePhoto: undefined, isBesidePhotos: () => false }, canvas, () => (isCrowded = true)) };
@@ -31,6 +31,8 @@ function app(texts: readonly CollageText[], size: CollageChoices["size"] = tall)
     },
     change: (id: string, changes: Partial<CollageText>) => void (now = { ...now, texts: changeText(now.texts, id, changes) }),
     add: (text: CollageText) => void (now = { ...now, texts: [...now.texts, text] }),
+    texts: () => now.texts,
+    drawn: () => textsOf(now),
     canvas: () => insideOf(now),
   };
 }
@@ -106,6 +108,32 @@ test("the first sizes and places come back in a collage that was opened again in
   const opened = app(keptAndRead(texts), low);
   expect(opened.go(tall).texts).toEqual(first);
   expect(opened.go(low).texts).toEqual(texts);
+});
+
+for (const isReloaded of [false, true]) test(`a text that got more words in the low size makes room for them in the first one${isReloaded ? ", also when the collage was opened again" : ""}`, () => {
+  const first = [text("a", 0.2, 0.12), text("b", 0.4, 0.12), text("c", 0.8, 0.12)];
+  let opened = app(first);
+  const { texts } = opened.go(low);
+  if (isReloaded) opened = app(keptAndRead(texts), low);
+  opened.change("a", { words: "Come to the garden at three, and bring a chair" });
+  if (isReloaded) opened = app(keptAndRead(opened.texts()), low);
+  const there = opened.go(tall).texts;
+  expectApart(there, opened.canvas());
+  for (const { size } of there) expect(size).toBeCloseTo(0.12, 9);
+});
+
+test("a title that gets smaller to leave room for photos stays larger than the notes on them", () => {
+  const first = [{ ...text("title", 0.5, 0.12, "Grandpa turns eighty"), titleAt: "top" as const }, { ...text("note", 0.8, 0.05), width: 0.3 }];
+  const { go, drawn } = app(first);
+  const before = drawn();
+  expect(before[1]!.size).toBeLessThan(before[0]!.size);
+  const { texts, isCrowded } = go({ width: 3000, height: 800, unit: "px" });
+  const [title, note] = drawn();
+  expect(title!.size).toBeLessThan(0.05);
+  expect(note!.size / title!.size).toBeCloseTo(before[1]!.size / before[0]!.size, 1);
+  expect(isCrowded).toBe(false);
+  expect(go(tall).texts).toEqual(first);
+  expect(texts[1]!.madeSmaller!.first).toMatchObject({ size: 0.05, width: 0.3 });
 });
 
 test("a size that wasn't the first one also gives back what was there, with a text that came later", () => {

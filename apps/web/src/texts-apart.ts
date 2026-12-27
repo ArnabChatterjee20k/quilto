@@ -51,6 +51,16 @@ function coveredPart(one: Area, other: Area): number {
 /** By eye, two places are the same. In pixels of the canvas, as a share of its width. */
 const SAME_PLACE = 0.001;
 
+/** A title gets smaller on its own, to leave room for photos. The other texts follow where one would be larger than it now and wasn't before. */
+function partBelowTitles(texts: readonly CollageText[], before: readonly CollageText[]): number {
+  const sizeBefore = new Map(before.map(({ id, size }) => [id, size]));
+  const [titles, others] = [texts.filter(({ titleAt }) => titleAt), texts.filter(({ titleAt }) => !titleAt)];
+  return Math.min(1, ...titles.flatMap((title) => others.map((one) => {
+    const [large, small] = [sizeBefore.get(title.id) ?? 0, sizeBefore.get(one.id) ?? Infinity];
+    return small <= large && one.size > title.size ? ((small / large) * title.size) / one.size : 1;
+  })));
+}
+
 /** What the titles leave free, from top to bottom. */
 function betweenTitles(titles: readonly { readonly titleAt?: CollageText["titleAt"]; readonly area: Area }[], canvas: CanvasSize): readonly [number, number] {
   return [
@@ -88,7 +98,10 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
     stored: texts[i]!, area: areaIn(textFrame(drawn, canvas)), isTitle: drawn.titleAt !== undefined, isFree: unmovedText(texts[i]!) !== undefined && drawn.angle === 0,
   }));
   const hadNoRoom = wereSpread(textsOf(before), canvasBefore);
+  // More words can have brought it onto another where there was little room. Nobody put it there.
+  const grown = new Set(before.texts.filter(({ madeSmaller }) => madeSmaller?.isChanged).map(({ id }) => id));
   const isPutThere = (one: Placed, other: Placed) => {
+    if (grown.has(one.stored.id) || grown.has(other.stored.id)) return false;
     const [a, b] = [areasBefore.get(one.stored.id), areasBefore.get(other.stored.id)];
     return !hadNoRoom && !(one.isFree && other.isFree) && a !== undefined && b !== undefined && liesOn(a, b);
   };
@@ -130,7 +143,9 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
     return own === 1 ? one : { ...one, part: own, area: areaOf(x, y, (one.area.right - one.area.left) * own, (one.area.bottom - one.area.top) * own, 0) };
   });
   const areBack = otherCanvas.areTextsBack(texts, canvas); // Then all stay as they were in this size.
-  let [part, tried, areas] = [1, all as readonly Placed[], areBack ? new Map<Placed, Area>() : roomFor(all)];
+  let part = areBack ? 1 : partBelowTitles(textsOf(after), textsOf(before));
+  let tried: readonly Placed[] = part < 1 ? smaller(part) : all;
+  let areas = areBack ? new Map<Placed, Area>() : roomFor(tried);
   while (!areas && tried.some(({ stored, part: own = 1 }) => own > partOf(stored, 0))) areas = roomFor((tried = smaller((part *= SMALLER))));
   const isCrowded = areBack ? wereSpread(textsOf(after), canvas) : !areas;
   if (!areas) {

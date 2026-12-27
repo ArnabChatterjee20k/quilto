@@ -175,7 +175,10 @@ describe("the collage's title", () => {
     const madeSmaller = { part: 0.5, first, order: 3 };
     const smaller: CollageText = { ...caption, madeSmaller };
     expect(parseTexts([smaller])).toEqual({ texts: [smaller], problems: [] });
-    expect(changeText([smaller], "b", { size: 0.2, words: "Tom" })[0]!.madeSmaller).toEqual(madeSmaller);
+    expect(changeText([smaller], "b", { size: 0.2 })[0]!.madeSmaller).toEqual(madeSmaller);
+    const [changed] = changeText([smaller], "b", { words: "Tom and the dog" });
+    expect(changed!.madeSmaller).toEqual({ ...madeSmaller, isChanged: true });
+    expect(parseTexts([changed]).texts).toEqual([changed]);
     expect(changeText([smaller], "b", { x: smaller.x })[0]!.madeSmaller).toEqual(madeSmaller);
     expect(changeText([smaller], "b", { x: smaller.x / 2 })[0]!.madeSmaller).toEqual({ part: 0.5, order: 3 });
     expect(changeText([smaller], "b", { madeSmaller: undefined })[0]).not.toHaveProperty("madeSmaller");

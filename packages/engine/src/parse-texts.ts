@@ -72,9 +72,9 @@ function text(value: unknown, name: string): CollageText {
 /** Without it a text is only smaller than it could be, so what can't be read is left out. */
 function madeSmaller(value: unknown): Pick<CollageText, "madeSmaller"> {
   if (typeof value !== "object" || value === null) return {};
-  const { part, first, order } = value as { readonly part?: unknown; readonly first?: unknown; readonly order?: unknown };
+  const { part, first, order, isChanged } = value as Partial<Record<keyof MadeSmaller, unknown>>;
   if (!isBetween(part, 0, 1) || part === 0) return {};
-  return { madeSmaller: { part, ...firstPlace(first), ...(isBetween(order, 0, limits.texts) && { order }) } };
+  return { madeSmaller: { part, ...firstPlace(first), ...(isChanged === true && { isChanged }), ...(isBetween(order, 0, limits.texts) && { order }) } };
 }
 
 function firstPlace(value: unknown): Pick<MadeSmaller, "first"> {

@@ -53,6 +53,8 @@ export interface MadeSmaller {
   readonly part: number;
   /** Missing once a person has moved it. */
   readonly first?: FirstPlace;
+  /** Since then, it has got other words or letters, so it can need more room. */
+  readonly isChanged?: true;
   /** Where it was in the list, when smaller ones came in front. */
   readonly order?: number;
 }
@@ -162,9 +164,11 @@ export function changeText(
     ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }), ...(madeSmaller && !("madeSmaller" in changes) && { madeSmaller }),
   };
   let changed = withinLimits({ ...kept, ...asked, id: textId }, text);
-  if (madeSmaller?.first && !("madeSmaller" in changes) && (changed.x !== text.x || changed.y !== text.y)) {
-    const { first: _, ...others } = madeSmaller;
-    changed = { ...changed, madeSmaller: others };
+  if (madeSmaller?.first && !("madeSmaller" in changes)) {
+    const { first, ...others } = madeSmaller;
+    const isMoved = changed.x !== text.x || changed.y !== text.y;
+    const isChanged = changed.words !== text.words || changed.font !== text.font || changed.angle !== text.angle || changed.backing.kind !== text.backing.kind;
+    changed = { ...changed, madeSmaller: { ...others, ...(!isMoved && { first, ...(isChanged && { isChanged }) }) } };
   }
   return isSame(text, changed) ? texts : texts.with(index, changed);
 }
