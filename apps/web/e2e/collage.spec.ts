@@ -13,6 +13,7 @@ import { writtenNumber } from "../src/written-number.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { adjusting } from "./adjusting.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
@@ -5341,7 +5342,7 @@ test("a padlock is never beside the collage", async ({ page }) => {
 
 test("a turned photo in a paper frame is outlined where it shows, and follows the pointer while it is cropped", async ({ page }) => {
   await startWithOnePhoto(page);
-  await openSection(page, "Photo frame");
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   const ring = await boxOf(page, "#picked-ring");
   await dragHandle(page, "turn", { x: ring.height / 2 + 30, y: ring.height / 2 + 30 });
@@ -6748,7 +6749,7 @@ test("a photo in a frame shows its face, on screen and while it is cropped, and 
   await page.getByRole("radio", { name: "Grid" }).click();
   await openSection(page, "Size");
   await page.getByRole("radio", { name: "Banner 2:1" }).click();
-  await openSection(page, "Photo frame");
+  await openFrames(page, "Each photo");
   for (const [kind, color] of [["Border", "#1a1a1a"], ["Print", "#ffffff"]] as const) {
     await page.locator("#frame").getByRole("radio", { name: kind, exact: true }).click();
     await (await adjusting(page, "Border")).slider.press("End");
@@ -7124,11 +7125,6 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
 }
 
 async function openSection(page: Page, title: string): Promise<void> {
-  const tabs = page.locator("#panel-choice");
-  if (title === "Photo frame" && (await tabs.isVisible())) {
-    await tabs.getByRole("radio", { name: "Filters" }).click();
-    return page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" }).click();
-  }
   await showSettings(page);
   await page.locator("aside > details > summary", { hasText: title }).click();
 }

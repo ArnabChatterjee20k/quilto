@@ -7,6 +7,7 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { showBothFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
@@ -2932,6 +2933,7 @@ test.describe.serial("sliders", () => {
       const openAll = async () => {
         await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
         await nextFrame(page); // Only then a section shows what is in it.
+        await showBothFrames(page);
       };
       await openAll();
       await page.getByRole("radio", { name: background, exact: true }).click();
