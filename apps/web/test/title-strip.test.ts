@@ -391,6 +391,22 @@ it("has on every preset the color that Quilto would choose, with nothing or a sh
   expect(changed).toBeGreaterThan(0);
 });
 
+it("gives bare letters a soft edge only on a pattern that no color can be read on, and takes it away again", () => {
+  const white = solid("#ffffff");
+  const bare: CollageText = { ...title, color: INK, followsBackground: true, hasUsualColor: true };
+  const onto = (text: CollageText, background: Background, before: Background) => withTitlesFollowing({ texts: [text], background }, { texts: [text], background: before }).texts[0]!;
+  const backgrounds = collagePresets.map((preset) => [preset.id, lookOf(preset, { ids: ["a"], colors: [] }).background] as const);
+  const edged = backgrounds.filter(([, background]) => onto(bare, background, white).softEdge);
+  expect(edged.map(([id]) => id).sort()).toEqual(["checkerboard", "disco", "love-notes"]);
+  for (const [, checks] of edged) {
+    const there = onto(bare, checks, white);
+    expect(coloredText(there, checks).backing).toEqual({ kind: "none" }); // It stays what the person chose.
+    expect(onto(there, white, checks)).toEqual(bare);
+    expect(coloredText(bare, checks).softEdge).toBeUndefined(); // A kept collage looks as it did.
+    for (const other of [{ ...bare, followsBackground: false }, { ...bare, backing: { kind: "box", color: WHITE } }, { ...title, followsBackground: true, withShadow: true }] as CollageText[]) expect(onto(other, checks, white).softEdge).toBeUndefined();
+  }
+});
+
 it("keeps a color of the person's own, and one of a look that can be read", () => {
   const white = solid("#ffffff"), red = solid("#b3202a");
   for (const text of [{ ...title, color: INK, followsBackground: false }, { ...title, color: colorOf("#fff3e6"), followsBackground: true, hasUsualColor: true }] as CollageText[])
