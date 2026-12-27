@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { changeText, isSame, maxUndoSteps, textFonts, textLimits } from "@quilto/engine";
+import { changeText, isSame, maxUndoSteps, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, EditStep, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -7,6 +7,7 @@ import { textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
+import { createFontChoice } from "./font-choice.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
@@ -16,7 +17,7 @@ import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } 
 import { createTextLookRow } from "./text-look-row.ts";
 import { clearFrom, hasChosenColor, lookNameOf, lookOn } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
-import { fontShapes, hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms, isTooSmallToRead } from "./title-strip.ts";
 import { asUnmovedAs } from "./unmoved-texts.ts";
@@ -89,7 +90,7 @@ export function createTextPanel(
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
   const loadForButtons = (retries: boolean) => {
-    if (section.open) loadShownFonts(retries);
+    if (section.open) loadFonts(fontChoice.shown, retries);
   };
   // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
   onOpenOrClose(section, () => {
@@ -100,7 +101,7 @@ export function createTextPanel(
     showLooks();
   });
   addEventListener("online", () => loadForButtons(true));
-  showFontsIn(font);
+  const fontChoice = createFontChoice(font, () => loadForButtons(true));
 
   function startTyping(instead = false): void {
     showPanel("text");
@@ -220,7 +221,7 @@ export function createTextPanel(
   const missingNote = element("font-missing");
   function showMissingFont({ id, font, words }: CollageText): void {
     const isMissing = isFontMissing([{ font: awaitedFonts.get(id)?.name ?? font, words }]);
-    const areSomeMissing = isMissing || (section.open && isFontMissing(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS }))));
+    const areSomeMissing = isMissing || (section.open && isFontMissing(fontChoice.shown.map((font) => ({ font, words: LETTERS_ON_BUTTONS }))));
     const note = isMissing ? "This font needs a connection the first time. Until then, it looks different." : areSomeMissing ? "Some fonts need a connection the first time. Until then, they look different." : "";
     if (missingNote.textContent !== note) missingNote.textContent = note;
     missingNote.hidden = note === "";
@@ -361,8 +362,7 @@ export function createTextPanel(
       }));
     if (!text) return;
     if (words.value !== text.words) words.value = text.words;
-    const shownFont = awaitedFonts.get(text.id)?.name ?? text.font;
-    if (font.value !== shownFont) font.value = shownFont;
+    fontChoice.show(awaitedFonts.get(text.id)?.name ?? text.font);
     showLooks();
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
@@ -409,29 +409,9 @@ export function createTextPanel(
   };
 }
 
-/** The fonts to choose from, each shown in its own letters. */
-export function showFontsIn(control: SegmentedControl, fonts: readonly TextFont[] = textFonts): void {
-  for (const name of fonts) {
-    const item = document.createElement("ui-segmented-control-item");
-    item.value = name;
-    item.textContent = "Aa";
-    item.ariaLabel = item.title = fontShapes[name].name;
-    showInFont(item, name);
-    control.append(item);
-  }
-}
-
-/** In all fonts letters look about as large. */
-export function showInFont({ style }: HTMLElement, font: TextFont): void {
-  const { fallback, weight, size } = fontShapes[font];
-  style.fontFamily = `quilto-${font}, ${fallback}`;
-  style.fontWeight = `${weight}`;
-  style.fontSize = `${size * 22}px`;
-}
-
 /** Until then, and if it fails, the buttons show the device's fonts. */
-export function loadShownFonts(retries: boolean, words = ""): void {
-  void loadTextFonts(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
+export function loadFonts(fonts: readonly TextFont[], retries: boolean, words = ""): void {
+  void loadTextFonts(fonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
 }
 
 /** The value next to the closed section's title. */

@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { openRow } from "./export-rows.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -64,7 +65,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await page.locator("#sticker-group").getByText("Everyday").tap(); // Its drawings have a file of their own.
   await page.getByRole("button", { name: "Add smile", exact: true }).tap();
   await page.locator("#panel-choice [value=settings]").tap();
-  await page.locator("#collage-frame-section > summary").tap();
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "Ticket", exact: true }).tap(); // So does its drawing.
   for (let i = 0; i < 2; i++) { // Each picture has a worker of its own.
     const picture = await save(page, "Save image");

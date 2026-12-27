@@ -13,12 +13,14 @@ import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { openRow } from "./export-rows.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { kept } from "./kept.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -30,11 +32,17 @@ const photos: readonly PhotoSpec[] = [
 /** Upright. */
 const sizes = photos.map(({ width, height, orientation }) => (orientation === 6 ? { width: height, height: width } : { width, height }));
 
+/** Once the filters are open, Firefox on GitHub's Macs, which draws without a graphics card, answers no click for more than two minutes. The other browsers do these tests. */
+const MINUTES_FOR_FILTERS = "Without a graphics card, Firefox takes minutes for the filters (#1334)";
 let pageErrors: Error[];
 /** Firefox draws without a graphics card on GitHub's Macs, so a collage takes it many seconds. */
 let mostWait: number;
+/** There, the previews of the presets take longer than all else together, after each change again. A row that isn't in sight doesn't draw them. */
+let hasPreviews: boolean;
 test.beforeEach(async ({ page, browserName }) => {
-  mostWait = browserName === "firefox" ? 60_000 : 20_000;
+  mostWait = browserName === "firefox" ? 120_000 : 20_000;
+  hasPreviews = true;
+  if (browserName === "firefox") page.setDefaultTimeout(mostWait); // It can stand still for a minute while the filters are drawn.
   if (browserName === "firefox") test.slow();
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
@@ -74,52 +82,59 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
 // A pattern has many more edges.
 test("a collage saved with a preset is what is on screen", async ({ page }) => {
   test.setTimeout(6 * mostWait); // Five pictures.
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.008], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
+      await showGroupOf(page, name);
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#preset-name")).toHaveText(name);
       await expectSavedAsShown(page, edges);
     });
 });
 
-test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page }) => {
-  test.slow();
+test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+  test.setTimeout(6 * mostWait);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await previewsDrawn(page); // The page can stand still until then (#409).
   await setAdjusted(page, "Shadow", "End", 1);
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
-  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: mostWait });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: mostWait });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 20_000 });
-  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
-  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
-  await page.locator("[data-photo=done]").click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: mostWait });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: mostWait });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: mostWait });
+  await page.locator("[data-photo=done]").click({ timeout: mostWait });
   await expectSavedAsShown(page, 0.002);
 });
 
-test("effects are in the saved picture as on the screen", async ({ page }) => {
-  test.slow();
+test("effects are in the saved picture as on the screen", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+  test.setTimeout(6 * mostWait);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await previewsDrawn(page); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
-    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: mostWait });
     await expectSavedAsShown(page, 0.01);
   });
 });
 
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
-  test.slow();
+  test.setTimeout(6 * mostWait);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await previewsDrawn(page); // The page can stand still until then (#409).
+  await openFrames(page, "Each photo");
   for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
-    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
+    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: mostWait });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
   });
@@ -131,7 +146,7 @@ for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or 
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
     // What is behind a picture's end makes each file another one.
     await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 }); // The page can stand still until then (#409).
+    await previewsDrawn(page); // The page can stand still until then (#409).
     const shape = page.getByRole("radio", { name: "Shape", exact: true });
     if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
     await shape.click({ timeout: 20_000 });
@@ -140,13 +155,13 @@ for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or 
       await page.getByLabel("Your number or letters").fill(words);
       await expect(page.locator("#change-letters")).toContainText(words, { timeout: 20_000 });
     }
-    await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+    await openFrames(page, "Each photo");
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
     await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
   });
 
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
-  test.setTimeout(90_000); // All previews are drawn first.
+  test.setTimeout(6 * mostWait); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -156,6 +171,7 @@ test("previews show turned photos in paper frames, a large photo in the middle a
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
   for (const name of ["Snapshots", "Centerpiece", "Backdrop"])
     await test.step(name, async () => {
+      await showGroupOf(page, name);
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#photo-toolbar")).toBeHidden();
       await drawn(page);
@@ -211,7 +227,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
   await page.getByRole("radio", { name: "Grid" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
 
@@ -348,7 +364,8 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(240_000); // Eight pictures.
+    test.setTimeout(12 * mostWait); // Eight pictures.
+    await withoutPreviews(page);
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
@@ -382,9 +399,9 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await saveAs("Your image");
     await page.locator("#pattern-on-top > summary").click();
     for (const name of ["Graffiti", "Leaves"]) {
-      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: mostWait }); // While all of them are drawn for the first time.
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
-      await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
+      await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20); // It has been built.
       await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
     }
   });
@@ -402,9 +419,10 @@ test("a surface is saved as it is on screen", async ({ page }) => {
 });
 
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(6 * mostWait);
   page.setDefaultTimeout(20_000);
   const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)` })));
+  await withoutPreviews(page);
   await choose(page, some.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
   const open = (section: string) => page.locator("aside > details > summary", { hasText: section }).first().click();
   if (!(await page.locator("#layout").isVisible())) await open("Layout");
@@ -415,8 +433,8 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
   await page.getByRole("option", { name: "Ink" }).click();
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
-  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20);
-  await page.locator("#collage-frame-section > summary").click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20);
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
   await expect(page.locator("#collage-frame")).toBeVisible();
   // The pattern goes with the background, so it is also around the window.
@@ -426,8 +444,9 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
 });
 
 test("a pattern on a glow is on the screen and in the saved picture", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(6 * mostWait);
   page.setDefaultTimeout(20_000);
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 600, height: 400, color: "#d02020" }, { name: "b.jpg", width: 600, height: 400, color: "#2050d0" }]));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "Glow", exact: true }).click();
@@ -437,7 +456,7 @@ test("a pattern on a glow is on the screen and in the saved picture", async ({ p
   const alone = await colorsAtTop(page);
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
-  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(alone * 1.5);
+  await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(alone * 1.5);
   await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
   await expectSavedAsShown(page);
 });
@@ -1241,7 +1260,9 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await exportPicture(page, "PNG", "Quick share");
 });
 
-test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+  test.setTimeout(6 * mostWait);
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
   const asBefore = await beforePictureWorker(page, `{
@@ -1257,12 +1278,13 @@ test("canceling stops all workers that change the colors of a poster, and the ne
     await page.waitForTimeout(1000);
     return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
   };
+  await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: mostWait });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
-  await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
+  await expect.poll(workersAlive, { timeout: mostWait }).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(workersAlive).toBe(0);
   await asBefore();
@@ -1270,7 +1292,9 @@ test("canceling stops all workers that change the colors of a poster, and the ne
 });
 
 for (const [when, script] of [["at its start", `throw new Error("on purpose");`], ["with its first rows", `onmessage = () => { throw new Error("on purpose"); };`]] as const)
-  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
+    test.setTimeout(6 * mostWait);
     await beforePictureWorker(page, `{
       const { Worker } = self;
       self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); new BroadcastChannel("started").postMessage(1); } };
@@ -1279,9 +1303,10 @@ for (const [when, script] of [["at its start", `throw new Error("on purpose");`]
       const counted = Object.assign(window, { started: 0 });
       new BroadcastChannel("started").onmessage = () => counted.started++;
     });
+    await withoutPreviews(page);
     await choose(page, await generatePhotos(page, photos));
     await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
+    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: mostWait });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
     expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);
@@ -2649,6 +2674,17 @@ test("on a phone everything fits", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
 });
 
+/** What doesn't look at the previews takes about half as long without them in Firefox on GitHub's Macs (#1334). All stays in its place. */
+async function withoutPreviews(page: Page): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== "firefox") return;
+  hasPreviews = false;
+  await page.locator("#preset-strip").evaluate((strip) => void (strip.checkVisibility = () => false));
+}
+
+async function previewsDrawn(page: Page): Promise<void> {
+  if (hasPreviews) await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: Math.max(30_000, mostWait) });
+}
+
 /** Until the previews are drawn, the photos are sharp and a background picture has had time to arrive. */
 async function drawn(page: Page): Promise<void> {
   await page.mouse.move(2, 2);
@@ -2658,7 +2694,7 @@ async function drawn(page: Page): Promise<void> {
   await page.mouse.up(); // After a press, the app looks again whether a photo could be sharper.
   await Promise.all([
     page.waitForTimeout(700),
-    expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: mostWait }),
+    previewsDrawn(page),
     page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: mostWait }),
   ]);
 }
@@ -2759,7 +2795,7 @@ async function nextFrames(page: Page): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: mostWait });
 }
 
 async function setAdjusted(page: Page, name: Parameters<typeof adjusting>[1], key: string, times: number): Promise<void> {
