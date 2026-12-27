@@ -77,6 +77,7 @@
           <p id="notes-page"></p>
           <p id="print-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
+          <button type="button" id="choose-paper" hidden>Choose a paper size</button>
           <button type="button" id="blur-background" hidden>Blur the background</button>
           <p id="faces-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-cut-faces" hidden>See who is missing</button>
@@ -575,8 +576,11 @@
       <div id="preset-controls">
         <h2 id="presets-title">Presets</h2>
         <span id="preset-name"></span>
-        <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
-        <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
+        <button type="button" id="keep" aria-expanded="false" aria-controls="keep-choices"><span>Keep</span><svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1.5 1.5 4.5 4.5 4.5-4.5" /></svg></button>
+        <div id="keep-choices">
+          <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
+          <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
+        </div>
         <button type="button" id="shuffle">Shuffle</button>
         <ui-segmented-control id="preset-groups" aria-label="Kind of presets" default-value="All"></ui-segmented-control>
         <select id="preset-group" aria-label="Kind of presets"></select>
@@ -1119,6 +1123,7 @@
             <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
             <ui-segmented-control-item value="glow">Glow</ui-segmented-control-item>
             <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
+            <ui-segmented-control-item value="surface">Surface</ui-segmented-control-item>
             <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
             <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
             <ui-segmented-control-item value="photo">Photo</ui-segmented-control-item>
@@ -1265,6 +1270,15 @@
                 </ui-slider-control>
               </ui-slider>
               <ui-slider id="background-shape-size" min="4" max="100" default-value="50">
+                <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-surface-size" min="30" max="300" default-value="100">
                 <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
                 <ui-slider-control>
                   <ui-slider-track>

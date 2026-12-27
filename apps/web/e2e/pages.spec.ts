@@ -224,6 +224,36 @@ test("only another open page is no change: the collage file still has it all, an
   expect(again.suggestedFilename()).toBe(picture.suggestedFilename());
 });
 
+test("Make again finds the page that was saved after it was moved, and isn't there once it is gone", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.addInitScript(() => (navigator.canShare = () => true));
+  await start(page, [2, 3, 4]);
+  await spread(page, 3);
+  await pagesOf(page).nth(2).click();
+  await page.locator("#export").click();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  const [news, again] = [page.locator("#saving-result-text"), page.locator("#remake-picture")];
+  await expect(news).toContainText("The picture of page 3 of 3 is now in Downloads");
+  await pagesOf(page).nth(2).focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
+  expect(await labelsOf(page)).toEqual(["4 photos", "2 photos", "3 photos"]);
+  await expect(news).toHaveText("Saved, but your collage has changed since");
+  await pagesOf(page).nth(2).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), again.click()]);
+  expect(download.suggestedFilename()).toMatch(/^1 /);
+  await expect(news).toContainText("The picture of page 1 of 3 is now in Downloads");
+  await expect(pagesOf(page).nth(0)).toHaveAttribute("aria-current", "page");
+  await page.locator("#remove-page").click();
+  await expect(pagesOf(page)).toHaveCount(2);
+  await expect(news).toHaveText("Saved, but your collage has changed since");
+  await expect(again).toBeHidden(); // The page beside it has its photos now, and is another one.
+  await expect(news).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(pagesOf(page)).toHaveCount(3);
+  await expect(again).toBeVisible();
+});
+
 test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
   test.setTimeout(240_000);
   await start(page, [3, 2]);
@@ -309,6 +339,41 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
     await expect(note).toBeHidden();
     await expect.poll(async () => (await collage.boundingBox())!.height).toBeGreaterThan(area.height + 40); // In the next frame.
   });
+
+test("the small things of a preset go from a closed page with the surface they lay on, and stay while it does", async ({ page }) => {
+  test.slow();
+  await start(page, [2, 2]);
+  await spread(page, 2);
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  const things = page.locator("#sticker-summary");
+  await preset("Wooden desk").click();
+  await expect(things).toHaveText("2 stickers");
+  await pagesOf(page).nth(1).click();
+  await expect(things).toHaveText("None");
+  await preset("Wooden desk").click();
+  await pagesOf(page).nth(0).click();
+  await expect(things).toHaveText("2 stickers");
+  await pagesOf(page).nth(1).click();
+  await preset("Gallery").click();
+  await expect(things).toHaveText("None");
+  await pagesOf(page).nth(0).click();
+  await expect(things).toHaveText("None"); // No pencil on plain white.
+  await page.locator("#undo").click();
+  await expect(things).toHaveText("2 stickers"); // Undo opens the page that the preset was for.
+  await pagesOf(page).nth(0).click();
+  await expect(things).toHaveText("2 stickers");
+  // The same when only the background changes. What was moved is the person's own.
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-list button").first().click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("details:has(> summary #background-summary) > summary").click();
+  await page.getByRole("radio", { name: "Gradient", exact: true }).click();
+  await page.locator("#background-choices label").first().click();
+  await expect(things).toHaveText("Pencil");
+  await pagesOf(page).nth(1).click();
+  await expect(things).toHaveText("None");
+});
 
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {
   await start(page, [2, 1, 1, 1, 1, 1, 1, 1], { width: 390, height: 844 });

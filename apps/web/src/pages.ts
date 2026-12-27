@@ -115,7 +115,7 @@ function withPhotosOf(page: CollageChoices, from: Page, photoIds: readonly strin
 function layoutFor(layout: CollageChoices["layout"], hasPhotos: boolean): CollageChoices["layout"] {
   if (layout.kind === "photomosaic") return startingChoices.layout;
   if (layout.kind === "shape") {
-    const { order: _, ...shape } = layout;
+    const { order: _, rowsFor: __, ...shape } = layout;
     return shape;
   }
   const { fit: _, wide: __, ...others } = layout as typeof layout & { readonly fit?: unknown; readonly wide?: unknown }; // The room around the old photos, and which of them were wide.
@@ -129,6 +129,6 @@ function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
   return ownOf({
     ...withSpacesFor(choices, photoIds), layout: layoutFor(layoutAnew({ ...choices, isFreeform: false }), photoIds.length > 0),
     isFreeform: false, arrangement: null, keepLayout: keepLayout && !keepsLayoutForFreeform, keepsLayoutForFreeform: false,
-    lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [],
+    lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [], pageId: crypto.randomUUID(),
   });
 }

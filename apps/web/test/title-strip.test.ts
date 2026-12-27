@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { isSame, textLimits } from "@quilto/engine";
+import { collagePresets, isSame, lookOf, textLimits } from "@quilto/engine";
 import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
 import { colorOf, colorsOf, contrast, INK, patternChoices, READABLE_CONTRAST, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes, startingChoices } from "../src/collage-choices.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { SHADOW_OPACITY, textFrame, wordFrames } from "../src/text-drawing.ts";
 import { lookNameOf, textLooks } from "../src/text-looks.ts";
-import { asTitle, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip, withTitlesFollowing } from "../src/title-strip.ts";
+import { asTitle, clearLook, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip, withTitlesFollowing } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -298,6 +298,15 @@ it("a change to colors, stickers or a title of the same height leaves the photos
     expect(arePlacedAlike(before, { ...before, ...other } as unknown as typeof before), JSON.stringify(other)).toBe(false);
 });
 
+describe("a title over the page of a notebook", () => {
+  const page: Background = { kind: "surface", surface: "notebook", centimeter: 60, angle: 0, color: [0.88, 0.87, 0.84, 1], grain: 0 };
+  it("has an edge in the color of the page, because a dark desk shows beside that", () => {
+    expect(clearLook(page)).toMatchObject({ backing: { kind: "outline", color: page.color } });
+    expect(clearLook({ ...page, surface: "marble" }).backing).toEqual({ kind: "none" });
+    expect(clearLook({ ...page, color: [0.1, 0.1, 0.2, 1] })).toMatchObject({ color: [1, 1, 1, 1], backing: { kind: "shadow" } });
+  });
+});
+
 describe("what somebody chose behind a text", () => {
   it.each<CollageText["backing"]>([{ kind: "box", color: WHITE }, { kind: "box", color: INK }, { kind: "outline", color: WHITE }, textLooks.magazine.on("photo").backing])("stays at each place, %j", (backing) => {
     for (const color of [INK, WHITE]) for (const ground of [solid("#ffffff"), solid("#101418")]) for (const { font } of [title, textLooks.magazine.on("photo")]) {
@@ -367,4 +376,32 @@ describe("a text with nothing behind it by choice", () => {
       for (const ground of grounds.map(solid)) expect(coloredText({ ...tapped, ...asTitle(tapped, "top", ground) }, ground).color).toEqual(bare.color);
     });
   }
+});
+
+it("has on every preset the color that Quilto would choose, with nothing or a shadow behind it by choice", () => {
+  const white = solid("#ffffff");
+  let changed = 0;
+  for (const preset of collagePresets) for (const kind of ["none", "shadow"] as const) for (const color of [INK, WHITE]) {
+    const { id } = preset, { background } = lookOf(preset, { ids: ["a"], colors: [] });
+    if (isSame(background, white)) continue;
+    const faint = isSame(color, INK) ? WHITE : INK;
+    const text: CollageText = { ...title, color, backing: kind === "none" ? { kind } : { kind, color: [faint[0], faint[1], faint[2], SHADOW_OPACITY] }, followsBackground: true, hasUsualColor: true };
+    const [next] = withTitlesFollowing({ texts: [text], background }, { texts: [text], background: white }).texts;
+    const [shown, untouched] = [coloredText(next!, background), coloredText({ ...title, color, followsBackground: true, withShadow: true }, background)];
+    if (id === "love-notes" && kind === "none" && isSame(color, INK)) {
+      expect(shown.color).toEqual(INK); // White would be lost in the hearts.
+      continue;
+    }
+    expect([id, kind, shown.color]).toEqual([id, kind, untouched.color]);
+    const behind = isSame(untouched.color, WHITE) ? INK : WHITE;
+    expect(shown.backing, id).toEqual(kind === "none" ? { kind } : { kind, color: [behind[0], behind[1], behind[2], SHADOW_OPACITY] });
+    if (!isSame(coloredText(text, background).color, shown.color)) changed++; // As it was in a kept collage, and stays there.
+  }
+  expect(changed).toBeGreaterThan(0);
+});
+
+it("keeps a color of the person's own, and one of a look that can be read", () => {
+  const white = solid("#ffffff"), red = solid("#b3202a");
+  for (const text of [{ ...title, color: INK, followsBackground: false }, { ...title, color: colorOf("#fff3e6"), followsBackground: true, hasUsualColor: true }] as CollageText[])
+    expect(withTitlesFollowing({ texts: [text], background: red }, { texts: [text], background: white }).texts[0]).toBe(text);
 });

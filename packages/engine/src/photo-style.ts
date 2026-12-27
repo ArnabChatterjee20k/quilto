@@ -22,6 +22,11 @@ export interface PhotoShadow {
   readonly softness: number;
   /** How far down the shadow lies. */
   readonly distance: number;
+  /**
+   * As of a print that lies on something, under a lamp at the upper left: also dark and close where the paper touches, to the lower right,
+   * and farther away at one of the lower corners, which curls up a little. The more the tile is turned, the more it does.
+   */
+  readonly lying?: true;
 }
 
 /**
@@ -219,12 +224,14 @@ export function photoInTile(
   return [tileX + (tileWidth - width) / 2 + fromMiddle.x, tileY + (tileHeight - height) / 2 + fromMiddle.y, width, height];
 }
 
-/** The shadow of one tile. */
-export function photoShadow(tileWidth: number, tileHeight: number, shadow: PhotoShadow): { deviation: number; distance: number } {
-  return {
-    deviation: shareOf(tileWidth, tileHeight, shadow.softness, MOST.softness) / 2,
-    distance: shareOf(tileWidth, tileHeight, shadow.distance, MOST.distance),
-  };
+/** At most, where the corner curls up. */
+export const LYING = { softer: 1.45, farther: 2.7 } as const;
+
+/** The shadow of one tile. `reach` is how far from the tile anything of it can be seen. */
+export function photoShadow(tileWidth: number, tileHeight: number, shadow: PhotoShadow): { deviation: number; distance: number; reach: number } {
+  const deviation = shareOf(tileWidth, tileHeight, shadow.softness, MOST.softness) / 2;
+  const distance = shareOf(tileWidth, tileHeight, shadow.distance, MOST.distance);
+  return { deviation, distance, reach: shadow.lying ? deviation * 4 * LYING.softer + distance * LYING.farther : deviation * 4 + distance };
 }
 
 /** What a frame is made of. */

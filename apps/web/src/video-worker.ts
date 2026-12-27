@@ -1,4 +1,4 @@
-import { FLOATS_PER_TINT } from "@quilto/engine";
+import { FLOATS_PER_TINT, wholeCanvas } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
 import { openPictureParts } from "./opened-parts.ts";
 import type { PictureParts } from "./opened-parts.ts";
@@ -13,7 +13,7 @@ import { savingMemory } from "./saving-memory.ts";
 import { smallerBy } from "./smaller-decoding.ts";
 import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { collageAt, createVideoPictures, inDrawingOrder, movingCollage, numbersInDrawingOrder, viewFor } from "./video-frame.ts";
+import { collageAt, createVideoPictures, FIRST_ZOOM, inDrawingOrder, movingCollage, numbersInDrawingOrder, viewFor } from "./video-frame.ts";
 import type { VideoPictures } from "./video-frame.ts";
 import { CLOSEST_AT, movement } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
@@ -138,7 +138,7 @@ interface Drawing {
 
 /** Draws with the screen's renderer, which has all photos on the graphics card. `size` is the largest that will be asked for. */
 async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, { shade, fontFiles: _fonts, stickersUrl: _stickers, patternsUrl: _patterns, ...otherParts }: PictureParts, closest: number): Promise<Drawing> {
-  const { collage, photos, placements, angles, crops, adjustments, matches, effects, tints, backgroundPhoto } = picture;
+  const { collage, photos, placements, angles, crops, adjustments, matches, effects, tints, backgroundPhoto, surfaceSheet } = picture;
   mustBeEmpty(otherParts);
   mustBeEmpty(notDrawnYet(picture));
   const { background, canvas } = collage;
@@ -170,8 +170,9 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: background.kind === "photo" ? background.photoId : background.imageId, bitmap: copy, width, height });
     copy.close();
   }
+  if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, wholeCanvas(collage));
   renderer.resize(size.width, size.height, 1);
-  renderer.setView(viewFor(collage, size, { zoom: 1.05, fixed: middle }));
+  renderer.setView(viewFor(collage, size, { zoom: FIRST_ZOOM, fixed: middle }));
   await giveSharperCopies((part) => tell({ progress: READING_SHARE / 2 + (READING_SHARE / 2) * part }));
   if ("kind" in background && background.kind === "glow") await renderer.prepareGlow();
   tellGoingOn();
@@ -185,7 +186,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   let [now, pictures]: [PictureSize, VideoPictures | undefined] = [size, undefined];
   /** Slow zoom begins closer than the copies are made for, and each moment shows other parts. */
   const needsCloserCopies = closest > 1.1;
-  let zoomBefore = 1.05;
+  let zoomBefore = FIRST_ZOOM;
   const drawPhotos = async (still: VideoStill | undefined) => {
     renderer.setView(viewFor(collage, now, still ?? { zoom: 1, fixed: middle }));
     if (still) {
@@ -265,7 +266,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
-  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, stops: _23, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
+  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, stops: _24, placements: _6, crops: _7, backgroundPhoto: _8, surfaceSheet: _23, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
   captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _22, captionSides: _18, faces: _19, ...others
 }: Picture) => others;
 
