@@ -63,8 +63,8 @@ test("on a laptop, one choice after the other can be tried without the tiles mov
     if (!(await section.evaluate((details: HTMLDetailsElement) => details.open))) await section.locator("> summary").click();
     if (group) await page.getByRole("radio", { name: group }).click();
     const tiles = page.locator(`${choices} [role=radio]:visible`), line = page.locator(setting);
-    await tiles.nth(1).scrollIntoViewIfNeeded();
-    if (choices === "#photo-effects") await section.evaluate((section) => (section.scrollTop += document.querySelector("#photo-effects")!.getBoundingClientRect().top - section.getBoundingClientRect().top - 60));
+    // As far down as somebody is who looks through them.
+    await section.evaluate((section, tiles) => (section.scrollTop += tiles!.getBoundingClientRect().top - section.getBoundingClientRect().top - 60), await page.locator(choices).elementHandle());
     // Those that can be pressed as the section is now, with room for the line.
     const bottom = await section.evaluate((section) => section.getBoundingClientRect().bottom);
     const count = await tiles.evaluateAll((all, bottom) => all.filter((tile) => tile.getBoundingClientRect().bottom < bottom - 60).length, bottom);

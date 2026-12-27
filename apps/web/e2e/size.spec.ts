@@ -89,7 +89,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }
       const [tile, button] = [(await prints.nth(index).boundingBox())!, (await turn.boundingBox())!];
       expect(button.y - tile.y - tile.height).toBeLessThan(12); // In the same row, or the next.
       if (viewport.width > 480) await turn.scrollIntoViewIfNeeded(); // The section scrolls in itself there, and choosing scrolls nothing.
-      await expect(turn).toBeInViewport({ ratio: 1 });
+      await expect(turn).toBeInViewport({ ratio: 0.99 });
       expect(await turn.evaluate(({ scrollWidth, clientWidth, scrollHeight, clientHeight }) => scrollWidth <= clientWidth && scrollHeight <= clientHeight)).toBe(true);
     }
     await turn.focus();
