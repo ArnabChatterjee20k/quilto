@@ -744,21 +744,19 @@ test("photos swapped by hand after Show everybody stay there in the next preset,
   expect(await orderWith(page, "Centerpiece")).not.toBe(everybodyShown); // It swaps photos for everybody again.
 });
 
-test("after Dismiss, a preset swaps no photos, also when everybody was wanted before", async ({ page }) => {
+test("after Dismiss, a preset swaps no photos", async ({ page }) => {
   await start(page, "Beehive");
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
-  await note(page).getByRole("button", { name: "Show everybody" }).click();
-  await expect(note(page)).toContainText("The Rows layout shows everybody.");
   await note(page).getByRole("button", { name: "Dismiss" }).click();
   const dismissed = await photoOrder(page);
   expect(await orderWith(page, "Snapshots")).toBe(dismissed);
 });
 
 test("with Keep layout on, a preset moves no photo, also in Freeform and when everybody is wanted", async ({ page }) => {
-  await start(page, "Beehive");
+  await start(page, "Snapshots");
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
-  await note(page).getByRole("button", { name: "Show everybody" }).click(); // Nothing can be swapped here.
-  await expect(note(page)).toContainText("The Rows layout shows everybody.");
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page)).toBeHidden();
   await page.locator("aside > details > summary", { hasText: "Layout" }).click();
   await page.getByRole("radio", { name: "Scatter", exact: true }).click(); // Here it can, but only presets do it by themselves.
   await page.locator("#keep-layout").click();
@@ -791,7 +789,7 @@ test("Show everybody lets stickers that nobody has moved follow in the same step
   await page.waitForTimeout(KEPT_AFTER_MS);
   const before = await photoOrder(page, "stickers");
   await note(page).getByRole("button", { name: "Show everybody" }).click();
-  await expect(note(page)).toContainText("1 photo doesn’t show everybody. It is locked. The Rows layout shows everybody.");
+  await expect(note(page)).toContainText("1 photo doesn’t show everybody. It is locked. It is whole in Rows.");
   await page.waitForTimeout(KEPT_AFTER_MS);
   expect(await photoOrder(page, "stickers")).not.toBe(before);
   await expect(undo(page)).toHaveAttribute("title", "Undo: Show everybody");
@@ -805,9 +803,8 @@ test("Show everybody lets stickers that nobody has moved follow in the same step
 
 test("where no place is better, the note names a layout that shows everybody, and Export leads to the photos too", async ({ page }) => {
   await start(page, "Beehive");
-  await expect(note(page)).toContainText("3 photos", FACE_WAIT); // Every face is found.
-  await note(page).getByRole("button", { name: "Show everybody" }).click();
-  await expect(note(page)).toContainText("3 photos don’t show everybody. The Rows layout shows everybody.");
+  await expect(note(page)).toContainText("3 photos don’t show everybody. All 3 are whole in Rows.", FACE_WAIT);
+  await expect(note(page).getByRole("button", { name: "Use Rows" })).toBeVisible();
   await expect(note(page).getByRole("button", { name: "Show everybody" })).toBeHidden();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
 
@@ -836,21 +833,19 @@ test("one press takes the layout that shows everybody, and locked photos are nam
   await expect(page.locator("#status")).toContainText("Photo 2 of 12");
   await page.locator("#photo-toolbar").getByRole("button", { name: "Lock" }).click();
   await page.keyboard.press("Escape");
-  await note(page).getByRole("button", { name: "Show everybody" }).click();
-  await expect(note(page)).toContainText("3 photos don’t show everybody. 1 of them is locked. The Rows layout shows everybody.");
+  await expect(note(page)).toContainText("3 photos don’t show everybody. 1 of them is locked. All 3 are whole in Rows.");
   await note(page).getByRole("button", { name: "Use Rows" }).click();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Rows layout");
   await expect(note(page)).toBeHidden();
   await page.waitForTimeout(600); // The next look at the photos.
   await expect(note(page)).toBeHidden();
   await undo(page).click();
-  await expect(note(page)).toContainText("The Rows layout shows everybody.");
+  await expect(note(page)).toContainText("All 3 are whole in Rows.");
 });
 
 test("the first press on Use Rows counts after a new sticker too", async ({ page }) => {
   await start(page, "Beehive");
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
-  await note(page).getByRole("button", { name: "Show everybody" }).click();
   await expect(note(page).getByRole("button", { name: "Use Rows" })).toBeVisible();
   await page.locator("#sticker-section > summary").click();
   await page.getByRole("button", { name: "Add star", exact: true }).click();
@@ -858,6 +853,26 @@ test("the first press on Use Rows counts after a new sticker too", async ({ page
   await page.waitForTimeout(600); // The next look at the photos.
   await note(page).getByRole("button", { name: "Use Rows" }).click();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Rows layout");
+  await expect(note(page)).toBeHidden();
+});
+
+test("a dismissed note stays away in every preset and after a reload, until another layout is chosen", async ({ page }) => {
+  await start(page, "Beehive");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(note(page)).toBeHidden();
+  await kept(page);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  await page.waitForTimeout(4000); // Longer than looking at them takes.
+  await expect(note(page)).toBeHidden();
+  await choosePreset(page, "Snapshots");
+  await page.waitForTimeout(1500);
+  await expect(note(page)).toBeHidden();
+  await page.getByRole("radio", { name: "Honeycomb", exact: true }).click();
+  await expect(note(page)).toContainText("show everybody.");
+  await undo(page).click();
+  await page.waitForTimeout(1500);
   await expect(note(page)).toBeHidden();
 });
 

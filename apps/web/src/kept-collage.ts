@@ -282,6 +282,7 @@ const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "page
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
   layout,
+  isMissingFine: yesOrNo,
   hasRoomBelowFaces: yesOrNo,
   pageId: () => startingChoices.pageId,
   isFreeform: yesOrNo,
