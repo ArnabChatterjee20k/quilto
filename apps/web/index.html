@@ -61,7 +61,10 @@
             <ui-segmented-control-item value="all">All pages</ui-segmented-control-item>
             <ui-segmented-control-item value="this">This page</ui-segmented-control-item>
           </ui-segmented-control>
-          <p id="export-pages-note" aria-live="polite"></p>
+          <div id="pages-place">
+            <p id="export-pages-note" aria-live="polite"></p>
+            <button type="button" id="save-another-way" class="quiet accent" hidden></button>
+          </div>
           <p id="edges-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="open-cut-page" hidden></button>
           <details id="export-file" class="folded" open>

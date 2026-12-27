@@ -1190,7 +1190,7 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
 }, announce, () => {
   askBeforeLosing();
   if (facesAreDue) requestFrame();
-}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
+}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, openAllPages() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
 
 /** Somebody is missing from them. In the collage's order. */
 function findCutPhotos(): readonly string[] {
@@ -1442,6 +1442,8 @@ let whyMissing: Missing = "slow";
 const missingParts = new Map<string, readonly string[]>();
 /** The kept collage isn't shown before a part is there. */
 let isCollageWaiting = false;
+/** The storage has answered, but what it has waits for a part. Also when the page went on without it. */
+let isHeldBack = false;
 const inWords = new Intl.ListFormat("en");
 const PARTS_MISSING: Readonly<Record<Missing, string>> = {
   slow: "are still loading.", missing: "couldn’t be loaded. Check your connection.", failed: "couldn’t be started.", updated: "are missing until the page is loaded again.",
@@ -1569,6 +1571,7 @@ const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform
 const keepingNotes = createKeepingNotes(keepFocus);
 const { leave, noteChange: noteWhatIsLost } = createLeaving({
   async whenKept() {
+    if (isHeldBack) return; // Nothing is kept before the collage is open, and what was opened so far is stored. Photos that were chosen meanwhile are asked about.
     await keeping.whenKept(isMoreComing);
     await keepPictureOfCollage();
     await keeping.whenKept(isMoreComing);
@@ -1619,12 +1622,16 @@ const openCollageFile = createCollageFileChoosing(() => askForTools(noteTools).t
 function untilShowable({ pages }: CollageChoices): Promise<unknown> | undefined {
   const parts = [...(pages && !areToolsReady ? [askForTools(noteTools)] : [])];
   if (parts.length === 0) return undefined;
+  isHeldBack = true;
   const noteWaiting = (isWaiting: boolean) => {
     isCollageWaiting = isWaiting;
     if (!partMissing.hidden) sayPartMissing(whyMissing); // It can have been about the part alone.
   };
   if (document.body.hasAttribute("data-opening")) noteWaiting(true); // Else the page began without it.
-  return Promise.all(parts).then(() => isCollageWaiting && noteWaiting(false));
+  return Promise.all(parts).then(() => {
+    isHeldBack = false;
+    if (isCollageWaiting) noteWaiting(false);
+  });
 }
 
 /** Opens the collage of the last visit. */

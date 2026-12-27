@@ -566,7 +566,7 @@ test("after loading, the open page is in sight in the strip, and Export says at 
   await expect(openPage(page)).toHaveText("8");
   await expect(pagesOf(page).nth(7)).toBeInViewport({ ratio: 1 });
   await page.locator("#export").click();
-  await expect(page.locator("#save-picture")).toHaveText("Save 9 images…", { timeout: 1500 });
+  await expect(page.locator("#save-picture")).toHaveText("Save all 9 pages", { timeout: 1500 });
 });
 
 test("another size leaves no text on another on any page, and one Undo takes all of it back", async ({ page }) => {

@@ -2635,8 +2635,10 @@ for (const [width, height] of [[320, 568], [568, 320]] as const) {
     await nextFrames(page);
     const noteTop = () => page.locator("#jpeg-note").evaluate((note) => note.getBoundingClientRect().top);
     const before = await noteTop();
-    await expect(page.locator("#export-kind")).toBeHidden();
-    await expect(page.locator("#export-kind")).toBeVisible();
+    const video = page.locator("#export-kind").getByRole("radio", { name: "Video" });
+    await expect(video).toBeVisible();
+    await expect(video).toBeDisabled();
+    await expect(video).toBeEnabled();
     expect(await noteTop()).toBe(before);
     await expectSeen("#jpeg-note");
 
