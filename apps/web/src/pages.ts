@@ -18,7 +18,7 @@ export const pageCount = ({ pages }: CollageChoices): number => (pages ? pages.b
 /** The choices for one page, with what it shares. */
 export function choicesOfPage(choices: CollageChoices, index: number): CollageChoices {
   const all = pagesOf(choices);
-  const alone = index === openPageIndex(choices) ? { ...choices, pages: null } : inLookOf(choices, all[index]!);
+  const alone = index === openPageIndex(choices) ? { ...choices, pages: null, aside: null } : inLookOf(choices, all[index]!);
   const edges = edgesAt(all, index);
   return {
     ...alone, ...((edges.left || edges.right) && { edges }),
@@ -27,7 +27,7 @@ export function choicesOfPage(choices: CollageChoices, index: number): CollageCh
 }
 
 export function withPages(shared: CollageChoices, all: readonly Page[], open: number): CollageChoices {
-  return { ...inLookOf(shared, all[open]!), pages: all.length > 1 ? { before: all.slice(0, open), after: all.slice(open + 1) } : null };
+  return { ...inLookOf(shared, all[open]!), pages: all.length > 1 ? { before: all.slice(0, open), after: all.slice(open + 1) } : null, aside: shared.pages && all.length > 1 ? shared.aside : null };
 }
 
 /** No change for the person, so this is no step to undo. `places` are where the photos of the page that was open are. */

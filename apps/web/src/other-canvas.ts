@@ -44,8 +44,8 @@ interface Origin extends Place {
 }
 
 export interface OtherCanvas {
-  /** The texts, the stickers and what was placed by hand, for a collage in another size, and the pages that aren't open. */
-  move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement" | "pages">;
+  /** The texts, the stickers and what was placed by hand, for a collage in another size, and the pages that aren't open, or wait. */
+  move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement" | "pages" | "aside">;
   /** Whether this size gave it back the place that it once had here, among the same photos. */
   isBack(sticker: CollageSticker, choices: CollageChoices): boolean;
   /** Whether this size gave all of these exactly the places and sizes that they once had here, and they still have the same words and letters. */
@@ -136,10 +136,11 @@ export function createOtherCanvas(
       const among = amongIn(before);
       const texts = movedTexts(before, size, among);
       const pages = before.pages && { before: before.pages.before.map((page) => movedPage(page, before, size)), after: before.pages.after.map((page) => movedPage(page, before, size)) };
+      const aside = before.aside && before.aside.map((page) => movedPage(page, before, size));
       const find = (thing: CollageSticker) => knownThings.get(keyOf(thing, from));
       const note = (moved: CollageSticker, origin: Origin, places: readonly KnownPlace[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
       const arrangement = freeform ? freeform.arrangementIn(before, { ...before, size, texts }) : before.arrangement;
-      if (stickers.length === 0) return { texts, stickers, arrangement, pages };
+      if (stickers.length === 0) return { texts, stickers, arrangement, pages, aside };
 
       const titleOf = (choices: CollageChoices) => {
         const title = textsOf(choices).find(({ titleAt }) => titleAt);
@@ -166,7 +167,7 @@ export function createOtherCanvas(
         note(moved, origin, places);
         if (origin.beside) placed.push(stickerFrame(moved, canvas));
       }
-      return { texts, stickers, arrangement, pages };
+      return { texts, stickers, arrangement, pages, aside };
     },
   };
 }

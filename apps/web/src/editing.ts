@@ -238,7 +238,7 @@ function withAllTitlesFollowing(choices: CollageChoices, before: CollageChoices)
 
 /** With other texts on the pages that aren't open. The same choices if all texts stay. */
 function withOtherPages(choices: CollageChoices, textsOn: (page: Page) => readonly CollageText[]): CollageChoices {
-  if (!choices.pages) return choices;
+  if (!choices.pages && !choices.aside) return choices;
   let isSameTexts = true;
   const changed = (some: readonly Page[]) => some.map((page) => {
     const texts = textsOn(page);
@@ -246,8 +246,9 @@ function withOtherPages(choices: CollageChoices, textsOn: (page: Page) => readon
     isSameTexts = false;
     return { ...page, texts };
   });
-  const pages = { before: changed(choices.pages.before), after: changed(choices.pages.after) };
-  return isSameTexts ? choices : { ...choices, pages };
+  const pages = choices.pages && { before: changed(choices.pages.before), after: changed(choices.pages.after) };
+  const aside = choices.aside && changed(choices.aside);
+  return isSameTexts ? choices : { ...choices, pages, aside };
 }
 
 /** Where photos were when their page was open last is nothing that a step did. */
@@ -277,7 +278,7 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   const unseen: CollageChoices = {
     ...other,
     lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId, fromLook: one.fromLook,
-    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals,
+    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals, aside: one.aside,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
