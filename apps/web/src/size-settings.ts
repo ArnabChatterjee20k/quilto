@@ -77,7 +77,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
     showFields(name === "own");
-    else requestAnimationFrame(() => turn.parentElement === sides || showBelow(turn.previousElementSibling!, turn));
+    if (name !== "own") requestAnimationFrame(() => turn.parentElement === sides || showBelow(turn.previousElementSibling!, turn));
     if (name === "own") putTurn(undefined); // It makes the fields taller, so before they are scrolled to.
     if (name === "own") for (const part of [sides, unit]) part.scrollIntoView({ block: "nearest" }); // The unit is the more important one.
   });
