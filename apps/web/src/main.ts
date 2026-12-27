@@ -2437,6 +2437,12 @@ function drawCollageFrame(): void {
   }
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
   matchedPhotos.follow(allPhotoIds(), editing.choices.matching);
+  // With the first photos, the browser lays out the whole editor, which takes as long as placing a thousand of them. So each has a frame.
+  if (layoutChanged && !isComingBack && document.body.hasAttribute("data-empty") && photosNow().length > 0) {
+    keepFocus(showScreen);
+    requestFrame();
+    return;
+  }
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
