@@ -1488,7 +1488,8 @@ const collageList = createCollageList({
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state, keeping.inFile);
-  if (state.kind === "not kept" || (state.kind === "kept" && state.hasNoRoom)) makeRoomForPhotos();
+  // Writing fails without room, too. A storage that doesn't answer is something else.
+  if (state.kind === "not kept" ? !state.waiting && !state.neverOpened : state.kind === "kept" && state.hasNoRoom) makeRoomForPhotos();
   if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
     saysWhenKept = false;
     announce(keepingNotes.showKept());

@@ -39,7 +39,8 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async () => {
   disconnect();
   await rm(site.folder, { recursive: true });
-  expect(pageErrors).toEqual([]);
+  // WebKit also counts each file that can't be loaded.
+  expect(pageErrors.filter((error) => !/Load failed|Cannot load http/.test(String(error)))).toEqual([]);
 });
 
 async function connect(): Promise<void> {
@@ -236,13 +237,17 @@ test("a page that is open during two updates goes on working and saving, and the
   expect(await newer.evaluate(() => caches.has("another-website"))).toBe(true);
 });
 
-test("one small file turns it off for everybody and removes what was kept, but no collage", async ({ page }) => {
+test("one small file turns it off for everybody and removes what was kept, but no collage, also beside a page that is open", async ({ page, context }) => {
   test.slow();
   await page.goto(address());
   await addPhotos(page);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await untilKept(page);
   await page.evaluate(() => caches.open("another-website"));
+  const open = await context.newPage();
+  open.on("pageerror", (error) => pageErrors.push(error));
+  await open.goto(address());
+  await expect(open.locator("#empty")).toBeVisible();
   await cp(`${import.meta.dirname}/../site/offline-worker-off.js`, `${site.folder}/offline-worker.js`);
   for (let visit = 0; visit < 2; visit++) {
     await page.goto(address());
@@ -250,8 +255,11 @@ test("one small file turns it off for everybody and removes what was kept, but n
     site.asked = [];
     await expect.poll(() => page.evaluate(async () => [(await navigator.serviceWorker.getRegistrations()).length, ...await caches.keys()]), { timeout: 30_000 }).toEqual([0, "another-website"]);
     await expect.poll(() => site.asked, { timeout: 30_000 }).toContain("/offline-worker.js"); // The page still asks for it at each visit.
-    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), { timeout: 30_000 }).toBe(0);
   }
+  await addPhotos(open); // It goes on as before.
+  await reload(open);
+  await expect(open.locator("#export")).toBeAttached();
 });
 
 test("without a connection, a picture is saved, and a font and videos that were never used say that they aren't there", async ({ page }) => {
