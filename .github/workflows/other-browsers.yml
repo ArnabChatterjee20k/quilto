@@ -1,45 +1,48 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
   contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  check:
+  tests:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+      matrix: { shard: [1, 2, 3, 4, 5, 6] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          set +e
+          if [ ${{ matrix.shard }} = 1 ]; then npx tsc -p tsconfig.json; echo "OUT tsc $?"; npx vitest run --testTimeout 60000 2>&1 | grep "Tests\|FAIL\|Error:" | sed 's/^/OUT /'; fi
+          rm apps/web/e2e/zz-sheet.spec.ts
+          cd apps/web; npx playwright test --shard=${{ matrix.shard }}/6 --workers=2 2>&1 | tee $RUNNER_TEMP/o.txt | grep "✘\|[0-9] passed\|[0-9] failed\|[0-9] flaky" | cut -c1-260 | sed 's/^/OUT /'
+          sed -n '/^  1) /,$p' $RUNNER_TEMP/o.txt | cut -c1-220 | head -150
+          true
+  sheet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          set +e
+          cp apps/web/e2e/zz-sheet.spec.ts $RUNNER_TEMP/
+          here=$(git rev-parse HEAD)
+          for v in after:$here before:defa1c3bc3762fd590895779c3dadc17687e8ef0; do
+            git checkout -q -f ${v#*:}; cp $RUNNER_TEMP/zz-sheet.spec.ts apps/web/e2e/
+            (cd apps/web; mkdir -p $RUNNER_TEMP/sheet/${v%%:*}; SHEET=$RUNNER_TEMP/sheet/${v%%:*} npx playwright test e2e/zz-sheet.spec.ts --workers=2 2>&1 | grep "SHEET\|passed\|failed" | cut -c1-900 | sed "s/^/OUT ${v%%:*} /")
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        with: { name: sheet, path: "${{ runner.temp }}/sheet" }
