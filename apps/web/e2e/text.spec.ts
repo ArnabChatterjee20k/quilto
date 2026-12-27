@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
@@ -2333,7 +2334,7 @@ for (const byHand of [false, true])
       if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
       await page.locator("#size").getByRole("radio", { name }).click();
     };
-    await resize("Photo 3:2"); // Alone, it opened upright.
+    await inPhotoSize(page);
     await expect(async () => {
       await named("Gallery").click();
       await named("Birthday").click();
@@ -2484,8 +2485,7 @@ test("a title makes the only photo lower and narrower, so the head stays whole, 
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   const preset = page.locator("#preset-strip").getByRole("radio", { name: "Birthday", exact: true });
   const wide = async () => parseFloat((await photoFrame(page))[1]!) / (await edge(page)).width;
-  if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
-  await page.locator("#size").getByRole("radio", { name: "Photo 3:2" }).click(); // Alone, it opened upright.
+  await inPhotoSize(page);
   await expect(async () => {
     await page.locator("#preset-strip").getByRole("radio", { name: "Gallery", exact: true }).click();
     await preset.click();

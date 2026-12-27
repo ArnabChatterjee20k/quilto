@@ -15,6 +15,7 @@ import { adjusting } from "./adjusting.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -6229,8 +6230,7 @@ test.describe("on a phone", () => {
 
 test("a photo is moved and zoomed inside its frame, each time as one undo step", async ({ page }) => {
   await startWithTallPhotos(page, 1, 1200);
-  await openSection(page, "Size");
-  await page.getByRole("radio", { name: "Photo 3:2" }).click(); // Alone, it opened in its own shape.
+  await inPhotoSize(page);
   await page.locator("#collage").focus();
   const undo = page.getByRole("button", { name: "Undo" });
   const zoom = page.getByRole("slider", { name: "Photo zoom" });
@@ -6728,6 +6728,7 @@ test("a photo doesn't move to its face while it is being cropped", async ({ page
   const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
+  await inPhotoSize(page);
   await asked;
   await page.locator("#collage").focus();
   const { frame, whole } = await startCropping(page);
@@ -6767,6 +6768,7 @@ for (const [way, key, focus] of [["the slider", "ArrowRight", "#crop-toolbar inp
 test("the slider takes a zoom back without leaving a crop", async ({ page }) => {
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
+  await inPhotoSize(page);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   const ring = await boxOf(page, "#picked-ring");

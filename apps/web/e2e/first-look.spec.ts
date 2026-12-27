@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { photosWithFaces } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 
 const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
@@ -39,8 +41,7 @@ test("a photo alone chooses the size once, which is no step, and photos that com
 
 test("a size that somebody chose stays, also after a reload", async ({ page }) => {
   await add(page, [upright]);
-  await page.locator("#size-section > summary").click();
-  await page.locator("#size").getByRole("radio", { name: "Photo 3:2" }).click();
+  await inPhotoSize(page);
   await expect(size(page)).toHaveText("Photo 3:2");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
@@ -104,7 +105,7 @@ for (const hasFitting of [true, false]) test(hasFitting ? "one picture made of a
   await group(page, "For you").click();
   const idea = page.locator("#preset-strip button", { hasText: "One picture made of all" });
   await expect(idea).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(3000); // All faces.
+  await expect.poll(() => photosWithFaces(page), { timeout: 90_000 }).toBe(hasFitting ? 2 : 1);
   await idea.click();
   await expect(page.locator("#mosaic-note")).toBeHidden({ timeout: 60_000 });
   const note = page.locator("#turn-note");
