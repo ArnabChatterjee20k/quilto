@@ -83,9 +83,12 @@ describe("a kept collage with several pages", () => {
       const both = { ...other, layout: { kind: "scatter", prints: "heap" } } as typeof other;
       expect(formatFor(both)).toBe(PUT_DOWN_FORMAT);
       expect(PUT_DOWN_FORMAT).toBeGreaterThan(34);
+      expect(formatFor({ ...other, isBackgroundAcross: true })).toBe(OVER_CUT_FORMAT);
       const read35 = read({ ...keptAs(both), format: PUT_DOWN_FORMAT }).choices;
       expect([choicesOfPage(read35, open).layout, choicesOfPage(read35, 1).texts]).toEqual([both.layout, [smaller]]);
     }
+    // The versions that know the later patterns came before the ways to put prints down.
+    expect(formatFor({ ...startingChoices, layout: { kind: "scatter", prints: "heap" }, patternOnTop: { pattern: "LATER" } } as never)).toBe(PUT_DOWN_FORMAT);
     expect(formatFor({ ...startingChoices, texts: [text("t1")] })).toBe(KEPT_FORMAT);
     for (const texts of ["many", [null]]) expect(formatFor({ ...startingChoices, texts } as never)).toBe(KEPT_FORMAT);
   });

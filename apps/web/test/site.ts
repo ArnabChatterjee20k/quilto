@@ -65,7 +65,9 @@ try {
   const license = await page.request.get(new URL("licenses/yunet.txt", address).href);
   if (!license.ok()) problems.push("the license of the face finder is missing");
 
-  await page.waitForFunction(async () => Boolean(await caches.match(location.href)), null, { timeout: 60_000 });
+  // Not with waitForFunction, for which the promise itself would be an answer.
+  const isKept = () => page.evaluate(async () => Boolean(await caches.match(location.href)));
+  for (const end = Date.now() + 60_000; !(await isKept()) && Date.now() < end;) await page.waitForTimeout(250);
   // Other websites of the owner have the same address.
   const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(({ scope }) => scope));
   if (scopes.join(" ") !== address) problems.push(`without a connection, it answers for ${scopes.join(" ")}`);

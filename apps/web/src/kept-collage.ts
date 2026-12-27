@@ -123,10 +123,9 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   const everyPage: readonly (Partial<Page> | null | undefined)[] = [choices, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some : []))];
   // Layout, stickers and texts are each page's own. All pages share the background and how photos look.
-  if (patternOnTop && isLaterPattern(patternOnTop.pattern)) return LATER_PATTERNS_ON_TOP_FORMAT;
-  if (everyPage.some((page) => Array.isArray(page?.texts) && page.texts.some((text: Partial<CollageText> | null) => text?.madeSmaller))) return SMALLER_TEXTS_FORMAT;
-  const layouts = everyPage.map((page) => page?.layout);
   if (everyPage.some((page) => page?.layout?.kind === "scatter" && page.layout.prints && page.layout.prints !== true)) return PUT_DOWN_FORMAT;
+  if (patternOnTop && isLaterPattern(patternOnTop.pattern)) return LATER_PATTERNS_ON_TOP_FORMAT;
+  const layouts = everyPage.map((page) => page?.layout);
   if (pages && (choices?.isBackgroundAcross || everyPage.some((page) => page?.goesOver))) return OVER_CUT_FORMAT;
   if (everyPage.some((page) => Array.isArray(page?.texts) && page.texts.some((text: Partial<CollageText> | null) => text?.madeSmaller))) return SMALLER_TEXTS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;

@@ -618,11 +618,11 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     await nextFrame();
     window.drawnFrames = [];
     for (let i = 0; i < steps; i++) {
-      const turn = (i / steps) * 2 * Math.PI;
-      const step = movement === "panning"
-        ? { deltaX: 20 * Math.cos(turn), deltaY: 20 * Math.sin(turn) } // Around in a circle.
-        : { deltaY: i < steps / 2 ? -5 : 5, ctrlKey: true }; // About 20 times closer, and back.
-      canvas.dispatchEvent(new WheelEvent("wheel", { ...step, ...middle, bubbles: true, cancelable: true }));
+      canvas.dispatchEvent(movement === "panning"
+        // Around in a square, by keys: the wheel leaves a collage that fits where it is.
+        ? new KeyboardEvent("keydown", { key: ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"][i % 4]!, bubbles: true, cancelable: true })
+        // About 20 times closer, and back.
+        : new WheelEvent("wheel", { deltaY: i < steps / 2 ? -5 : 5, ctrlKey: true, ...middle, bubbles: true, cancelable: true }));
       await nextFrame();
     }
     await nextFrame();
