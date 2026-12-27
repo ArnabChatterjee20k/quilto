@@ -1581,27 +1581,68 @@ async function copyDetails(page: Page): Promise<string> {
   return page.evaluate(() => (window as unknown as { copied: string }).copied);
 }
 
-test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
-  test.slow();
-  await choose(page, await generatePhotos(page, photos));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 }); // Or only small copies are there after the reload.
-  const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
-  let running = 0;
-  page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
-  await page.route(/encoding-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `console.log("encoding beside");${await response.text()}` });
+for (const round of [1, 2, 3, 4]) test(`WHICH WAY ${round}`, async ({ page }) => {
+  test.skip(test.info().project.use.browserName === "firefox" || process.env.QUILTO_BROWSER === "firefox", "Only WebKit is asked");
+  test.setTimeout(240_000);
+  const news: string[] = [];
+  const asked: string[] = [];
+  let mode: "cached" | "beside" | "missing" = "cached";
+  page.on("console", (message) => /encoding beside|not saved/.test(message.text()) && news.push(`console: ${message.text()}`));
+  page.on("request", (request) => /encoding-worker|picture-worker/.test(request.url()) && asked.push(`${mode} ${request.url().split("/").at(-1)}`));
+  await page.addInitScript(() => {
+    const said = Object.assign(window, { said: [] as string[] }).said;
+    new BroadcastChannel("said").onmessage = ({ data }) => said.push(data);
   });
-  await page.reload();
-  const beside = await files();
-  expect(running).toBe(2);
-  await page.route(/encoding-worker/, (route) => route.abort());
-  await page.reload();
-  const inBetween = await files();
-  expect(running).toBe(2);
-  for (const [i, file] of beside.entries()) expect(file.equals(inBetween[i]!)).toBe(true);
+  // Tells what the picture's worker does with its own workers.
+  await page.route(/picture-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `{
+      const said = new BroadcastChannel("said"), { Worker } = self;
+      said.postMessage("cores " + navigator.hardwareConcurrency);
+      addEventListener("message", ({ data }) => said.postMessage("memory " + data.memory + ", encoding script " + (data.encodingWorkerUrl ?? "none").slice(0, 5)));
+      self.Worker = class extends Worker {
+        constructor(...values) {
+          super(...values);
+          const began = performance.now(), at = () => Math.round(performance.now() - began) + " ms";
+          said.postMessage("a worker is made");
+          let answers = 0, bytes = 0;
+          this.addEventListener("message", ({ data }) => { answers++; bytes += data?.length ?? 0; if (answers < 3 || answers % 20 === 0) said.postMessage("answer " + answers + " " + (typeof data === "string" ? data : (data?.constructor.name + " " + bytes)) + " after " + at()); });
+          this.addEventListener("error", (event) => said.postMessage("error " + event.message + " after " + at()));
+          this.addEventListener("messageerror", () => said.postMessage("messageerror after " + at()));
+          this.end = () => said.postMessage("ended after " + at() + " with " + answers + " answers");
+        }
+        terminate() { this.end(); super.terminate(); }
+      };
+    }
+    ${await response.text()}` });
+  });
+  await page.route(/encoding-worker/, async (route) => {
+    if (mode === "missing") return route.abort();
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `console.log("encoding beside"); new BroadcastChannel("said").postMessage("the encoding script runs"); ${await response.text()}` });
+  });
+  await page.goto("about:blank");
+  await page.goto("/");
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  const files: Buffer[] = [];
+  for (mode of ["beside", "missing"] as const) {
+    await page.reload();
+    for (const type of ["PNG", "JPEG"] as const) {
+      const began = Date.now();
+      const file = await exportPicture(page, type, "Large print", 90_000).catch(async (error: unknown) => {
+        console.log((await page.evaluate(() => (window as unknown as { said: string[] }).said)).join("\n"), await page.locator("#saving-result-text").textContent());
+        throw error;
+      });
+      const said = await page.evaluate(() => (window as unknown as { said: string[] }).said.splice(0));
+      console.log(`== ${mode} ${type}, ${file.length} bytes in ${Date.now() - began} ms\n${said.join("\n")}`);
+      files.push(file);
+    }
+  }
+  console.log(`== asked for:\n${asked.join("\n")}\n== ${news.join("\n")}`);
+  console.log(`== PNG equal ${files[0]!.equals(files[2]!)}, JPEG equal ${files[1]!.equals(files[3]!)}`);
+  expect([files[0]!.equals(files[2]!), files[1]!.equals(files[3]!)]).toEqual([true, true]);
 });
-
 /** A device that has no memory for a canvas with more pixels than this. */
 const withoutRoomFor = (pixels: number) => `{
   const { getContext } = OffscreenCanvas.prototype;

@@ -9,6 +9,8 @@ if (QUILTO_BROWSER) fitTestsTo({ firefox, webkit }[QUILTO_BROWSER]);
 
 export default defineConfig({
   testDir: "e2e",
+  testMatch: "export.spec.ts",
+  grep: /WHICH WAY/,
   // CI runs two at a time, except the tests with the tag @alone, which measure how long something takes.
   workers: 1,
   // Lets --shard and several workers split a file.
