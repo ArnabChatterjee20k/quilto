@@ -267,6 +267,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
   layout,
+  isMissingFine: yesOrNo,
   hasRoomBelowFaces: yesOrNo,
   pageId: () => startingChoices.pageId,
   isFreeform: yesOrNo,

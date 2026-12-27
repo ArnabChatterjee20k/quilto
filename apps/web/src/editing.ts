@@ -276,7 +276,7 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
   const unseen: CollageChoices = {
     ...other,
-    lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId, fromLook: one.fromLook,
+    lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, isMissingFine: one.isMissingFine, presetId: one.presetId, fromLook: one.fromLook,
     spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
@@ -312,6 +312,8 @@ export function canRedo({ redoSteps, gesture, current }: EditHistory<CollageChoi
 
 /** The undo step of two photos that the person let trade places. */
 export const SWAP_PHOTOS = "Swap photos";
+/** The undo step after which more photos show everybody. */
+export const SHOW_EVERYBODY = "Show everybody";
 
 /** The photos that the person swapped, as far as it can be undone. Shuffle and presets swap some too, which nobody chose. */
 export function photosSwappedByHand({ current, undoSteps }: Pick<EditHistory<CollageChoices>, "current" | "undoSteps">): Set<string> {

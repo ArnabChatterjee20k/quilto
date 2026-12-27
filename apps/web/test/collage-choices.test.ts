@@ -311,6 +311,13 @@ describe("photoReplaced", () => {
     expect(photoReplaced({ ...choices, ownAdjustments }, "b", "new", 1).ownAdjustments).toEqual({ c: noAdjustments });
   });
 
+  it("asks again about people who are cut off once photos are removed or replaced, but not when one is lost", () => {
+    const fine = { ...choices, isMissingFine: true };
+    expect(photoReplaced(fine, "b", "new", 1).isMissingFine).toBe(false);
+    expect(withoutPhotos(fine, new Set(["b"])).isMissingFine).toBe(false);
+    expect(withoutPhotos(fine, new Set(["b"]), "lost").isMissingFine).toBe(true);
+  });
+
   it("matches the photos to the middle of all once the one they matched is gone", () => {
     const matched = { ...choices, matching: { strength: 60, photoId: "b" } };
     for (const after of [photoReplaced(matched, "b", "new", 1), withoutPhotos(matched, new Set(["b"]))]) expect(after.matching).toEqual({ strength: 60, photoId: null });
