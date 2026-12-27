@@ -23,7 +23,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - if: matrix.part < 7
-        run: rm apps/web/e2e/zz-replay.spec.ts && npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}/6 --workers=2 --grep-invert=@alone
+        run: rm apps/web/e2e/zz-replay.spec.ts && npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}/6 --workers=2 --grep-invert=@alone --reporter=github,list
       - if: matrix.part == 7
         run: npx tsc -p tsconfig.json && npx vitest run
       - if: matrix.part == 8

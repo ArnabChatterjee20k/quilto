@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { placeLayout, recordEdit, startHistory, undo } from "@quilto/engine";
-import type { FaceBox, Photo } from "@quilto/engine";
+import { areaForPhotos } from "@quilto/engine";
+import type { CollageText, FaceBox, Photo } from "@quilto/engine";
 import { captionsIn } from "../src/captions.ts";
 import { collageFrom, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { canGoOver, captionOnPage, cropAtEdge, edgesOf, photoIdsOnPage, placedWithEdges, shareFor } from "../src/over-cut.ts";
+import { photosCuttingFaces } from "../src/cut-faces.ts";
 import { choicesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage, withPhotoOver } from "../src/pages.ts";
 
 const photos = new Map(Array.from({ length: 12 }, (_, i): [string, Photo] => [`photo-${i}`, { id: `photo-${i}`, width: i % 2 ? 1000 : 1500, height: i % 2 ? 1500 : 1000 }]));
@@ -59,9 +61,56 @@ describe("a photo that goes over from one page to the next", () => {
     }
   });
 
-  it("leaves a page with nothing else alone", () => {
+  it("doesn't go on from a page that has nothing else, or to one that would have only its own such photo", () => {
     const alone = over({ ...three(), photoIds: ["photo-0"] }, "photo-0");
+    expect(edgesOf(alone)).toEqual({});
     expect([...placed(choicesOfPage(alone, 0)).keys()]).toEqual(["photo-0"]);
+    const choices = withPageOpen(twice(), 1);
+    expect(edgesOfAll({ ...choices, photoIds: ["photo-4"] })).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+    expect(edgesOfAll({ ...choices, photoIds: ["photo-4", "photo-5"] })).toEqual([[undefined, "photo-0"], ["photo-0", "photo-4"], ["photo-4", undefined]]);
+  });
+
+  it("doesn't count people as missing who are seen on the other page, and tells of cut ones on its own page", () => {
+    const choices = over(three(), "photo-0");
+    const cutOn = (index: number, faces: readonly FaceBox[]) => {
+      const page = choicesOfPage(choices, index);
+      const { photoIds, placements, angles } = placedWithEdges(photoIdsOnPage(page).map((id) => photos.get(id)!), page, (others) => placeLayout(others, collageFrom(page, others.length)));
+      const all = photoIds.map((id) => photos.get(id)!);
+      return photosCuttingFaces({ collage: collageFrom(page, 4), photos: all, placements, angles, crops: all.map(({ id }) => (id === "photo-0" ? { zoom: 1, faces } : undefined)) }).map((i) => photoIds[i]);
+    };
+    const faceAt = (x: number): FaceBox[] => [{ x, y: 0.4, width: 0.1, height: 0.15 }];
+    expect([cutOn(0, faceAt(0.52)), cutOn(1, faceAt(0.38))]).toEqual([[], []]);
+    const farApart = [...faceAt(0), ...faceAt(0.9)];
+    expect([cutOn(0, farApart), cutOn(1, farApart)]).toEqual([["photo-0"], []]);
+  });
+
+  describe("with titles", () => {
+    const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20, fontBoundingBoxAscent: 97, fontBoundingBoxDescent: 25 }) };
+    beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
+    afterAll(() => void vi.unstubAllGlobals());
+    const title = (titleAt: "top" | "bottom", size = 0.07): CollageText => ({
+      id: titleAt, words: "Our summer in Norway", x: 0.5, y: 0.5, width: 0.9, size, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" }, titleAt, followsBackground: true,
+    });
+
+    it("leaves those of both pages free, equally high on both", () => {
+      const choices = over(three(), "photo-0"), pages = (first: CollageText[], next: CollageText[]) => {
+        const { pages } = choices;
+        return { ...choices, texts: first, pages: { ...pages!, after: [{ ...pages!.after[0]!, texts: next }, pages!.after[1]!] } };
+      };
+      for (const [first, next] of [[[title("top")], []], [[], [title("top")]], [[title("top"), title("bottom", 0.04)], [title("top", 0.12)]], [[title("bottom")], [title("top")]]] as [CollageText[], CollageText[]][]) {
+        const both = [0, 1].map((i) => {
+          const page = choicesOfPage(pages(first, next), i);
+          return { at: placed(page).get("photo-0")!, free: areaForPhotos(collageFrom(page, 4)) };
+        });
+        expect(both[0]!.at.slice(1)).toEqual(both[1]!.at.slice(1));
+        for (const { at: [, y, , height], free } of both) {
+          expect(y).toBeGreaterThan(free.y - 0.01);
+          expect(y + height).toBeLessThan(free.y + free.height + 0.01);
+        }
+        expect(both[0]!.at[1]).toBeCloseTo(Math.max(...both.map(({ free }) => free.y)), 2);
+      }
+      expect(shareFor(1, pages([title("top")], []))).toBeLessThan(shareFor(1, choices));
+    });
   });
 
   it("stays on its page in other layouts and with a collage frame, and goes over again afterwards", () => {

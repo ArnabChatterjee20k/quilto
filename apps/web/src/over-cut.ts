@@ -1,8 +1,9 @@
 import { pageAmongOf, showsAcross } from "./background-across.ts";
 import { cropBesideFaces, overCutShare, photoArea, placeOverCut } from "@quilto/engine";
-import type { Collage, FaceBox, Photo, PhotoAdjustments, PhotoCrop, TilePlacements } from "@quilto/engine";
-import { insideOf, marginFor, pixelsOf } from "./collage-choices.ts";
+import type { Collage, CollageText, FaceBox, Photo, PhotoAdjustments, PhotoCrop, RoomForTitles, TilePlacements } from "@quilto/engine";
+import { insideOf, marginFor, pixelsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
+import { heightOfStrip } from "./title-strip.ts";
 
 /** A photo that goes on at an edge of a page. */
 export interface PhotoAtEdge {
@@ -13,6 +14,13 @@ export interface PhotoAtEdge {
   readonly crop: PhotoCrop | undefined;
   readonly adjustments: PhotoAdjustments | undefined;
   readonly caption: CollageChoices["captions"][string] | undefined;
+  /** The titles of both pages, if there are any. It leaves them free on both, or its halves would have different heights. */
+  readonly titles?: readonly TitlesOfPage[];
+}
+
+interface TitlesOfPage {
+  readonly texts: readonly CollageText[];
+  readonly margin: number;
 }
 
 /** On the left the photo of the page before, and on the right one of the page itself. */
@@ -21,7 +29,7 @@ export interface Edges {
   readonly right?: PhotoAtEdge;
 }
 
-type OfPage = Pick<Page, "goesOver" | "photoIds" | "isFreeform" | "layout" | "margin" | "crops" | "ownAdjustments" | "captions">;
+type OfPage = Pick<Page, "goesOver" | "photoIds" | "isFreeform" | "layout" | "margin" | "crops" | "ownAdjustments" | "captions" | "texts">;
 
 /** Layouts that fill the page to its edges. The others make a figure in its middle, or places of another outline. */
 const withEdges: ReadonlySet<string> = new Set(["grid", "justified", "masonry", "mosaic", "feature"]);
@@ -32,8 +40,19 @@ const MOST_WITH_TWO = 0.31;
 export const hasEdges = ({ isFreeform, layout }: Pick<Page, "isFreeform" | "layout">): boolean =>
   !isFreeform && withEdges.has(layout.kind) && !(layout.kind === "grid" && layout.strips); // Strips run into the edges themselves.
 
-const goesOn = (page: OfPage | undefined, next: OfPage | undefined): boolean =>
-  Boolean(page?.goesOver && next?.photoIds.length && hasEdges(page) && hasEdges(next) && page.photoIds.includes(page.goesOver.photoId));
+/** Whether a page has photos of its own besides `goingId`. Without one, most of the page would be empty. */
+export const hasOthers = ({ photoIds }: Pick<Page, "photoIds">, goingId: string | undefined): boolean => photoIds.some((id) => id !== goingId);
+
+const goesOn = (page: OfPage | undefined, next: OfPage | undefined): boolean => {
+  if (!page?.goesOver || !next || !hasEdges(page) || !hasEdges(next)) return false;
+  const { photoId } = page.goesOver;
+  return page.photoIds.includes(photoId) && hasOthers(page, photoId) && hasOthers(next, next.goesOver?.photoId);
+};
+
+function titlesOf(pages: readonly OfPage[]): Pick<PhotoAtEdge, "titles"> {
+  const titles = pages.map(({ texts, margin }) => ({ texts: texts.filter(({ titleAt }) => titleAt), margin })).filter(({ texts }) => texts.length > 0);
+  return titles.length > 0 ? { titles } : {};
+}
 
 /** What is at the edges of the page at `index`. Both pages of a photo find the same for it. */
 export function edgesAt(pages: readonly OfPage[], index: number): Edges {
@@ -43,7 +62,7 @@ export function edgesAt(pages: readonly OfPage[], index: number): Edges {
     const { goesOver, margin, crops, ownAdjustments, captions } = pages[at]!;
     const { photoId, share } = goesOver!;
     const hasTwo = goesFrom(at - 1) || goesFrom(at + 1);
-    return { photoId, share: hasTwo ? Math.min(share, MOST_WITH_TWO) : share, margin, crop: crops[photoId], adjustments: ownAdjustments[photoId], caption: captions[photoId] };
+    return { photoId, share: hasTwo ? Math.min(share, MOST_WITH_TWO) : share, margin, crop: crops[photoId], adjustments: ownAdjustments[photoId], caption: captions[photoId], ...titlesOf([pages[at]!, pages[at + 1]!]) };
   };
   const [left, right] = [from(index - 1), from(index)];
   return { ...(left && { left }), ...(right && { right }) };
@@ -67,7 +86,18 @@ export function photoIdsOnPage(choices: CollageChoices): readonly string[] {
   return left ? [...choices.photoIds, left.photoId] : choices.photoIds;
 }
 
-const placeOf = (choices: CollageChoices, { share, margin }: PhotoAtEdge) => placeOverCut(share, insideOf(choices), pixelsOf(choices, marginFor({ ...choices, margin })));
+const placeOf = (choices: CollageChoices, { share, margin, titles }: PhotoAtEdge) =>
+  placeOverCut(share, insideOf(choices), pixelsOf(choices, marginFor({ ...choices, margin })), roomForTitles(choices, titles));
+
+function roomForTitles(choices: CollageChoices, titles: readonly TitlesOfPage[] | undefined): RoomForTitles | undefined {
+  if (!titles) return undefined;
+  const rooms = titles.map(({ texts, margin }) => {
+    const { room } = titlesIn({ ...choices, texts, margin })!;
+    const reach = (side: "top" | "bottom") => heightOfStrip(room, side) > 0 ? pixelsOf(choices, marginFor({ ...choices, margin })) + heightOfStrip(room, side) : 0;
+    return { top: reach("top"), bottom: reach("bottom") };
+  });
+  return { top: Math.max(...rooms.map(({ top }) => top)), bottom: Math.max(...rooms.map(({ bottom }) => bottom)) };
+}
 
 /** What layouts leave free for them, see `Collage`. */
 export function sideRoomOf(choices: CollageChoices): Pick<Collage, "sideRoom"> {
@@ -119,7 +149,11 @@ export function cropAtEdge(photo: Photo, crop: PhotoCrop | undefined, choices: C
 }
 
 /** How much of each page a photo with this width over height takes. */
-export const shareFor = (shape: number, choices: CollageChoices): number => overCutShare(shape, insideOf(choices), pixelsOf(choices, marginFor(choices)));
+export function shareFor(shape: number, choices: CollageChoices): number {
+  const next = choices.pages?.after[0];
+  const { titles } = titlesOf(next ? [choices, next] : [choices]);
+  return overCutShare(shape, insideOf(choices), pixelsOf(choices, marginFor(choices)), roomForTitles(choices, titles));
+}
 
 /** What is known of each photo. */
 export interface KnownPhotos {
