@@ -1307,6 +1307,7 @@ const noteOpened = listenForBack([
   dialogClosedBy("leave-dialog", "#stay"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
+for (const type of ["pointerdown", "keydown"]) canvas.addEventListener(type, showNewPlaces, { capture: true });
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
@@ -2144,7 +2145,8 @@ function isZoomedIn(): boolean {
 function idAt(point: Point): string | undefined {
   const index = indexAt(point);
   const id = index === undefined ? undefined : drawn.ids[index];
-  return id === edgesOf(editing.choices).left?.photoId ? undefined : id; // That one is picked on its own page.
+  // One that comes over is picked on its own page. While photos are laid in a shape, those of the page before can still be there.
+  return id !== undefined && editing.choices.photoIds.includes(id) ? id : undefined;
 }
 
 /** How far outside of the shape that cuts all photos a point is, in pixels of the screen. */
@@ -2358,6 +2360,11 @@ function makeRoomForTitle(): void {
   if (layoutChanged) return;
   picking.stopCropping(); // Its frame is about to be somewhere else.
   layoutChanged = true;
+}
+
+/** Right after another page or preset was chosen, a press or a key is for what is there now, and not for what the last frame drew. */
+function showNewPlaces(): void {
+  if (layoutChanged && isCollageDue && !isDragging() && !isShapeDue()) drawCollageFrame();
 }
 
 function drawCollageFrame(): void {

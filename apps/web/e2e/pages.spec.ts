@@ -661,6 +661,34 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   await expect(goOn).toBeHidden();
 });
 
+test("keys and presses right after another page or preset are for what is there then, and never for the page before", async ({ page }) => {
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  // The page itself does it all, so that no frame comes in between.
+  const inOneGo = (press: string, keys: readonly string[], at?: { readonly x: number; readonly y: number }) => page.evaluate(({ press, keys, at }) => {
+    const canvas = document.querySelector<HTMLElement>("#collage")!;
+    canvas.setPointerCapture = () => {}; // Such a pointer doesn't exist.
+    document.querySelector<HTMLElement>(press)!.click();
+    canvas.focus();
+    for (const key of keys) canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    if (at) for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(new PointerEvent(type, { clientX: left + at.x * width, clientY: top + at.y * height, pointerId: 77, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerdown" ? 1 : 0, bubbles: true, cancelable: true }));
+  }, { press, keys, at });
+  await inOneGo("#page-strip li:nth-child(2) button", ["Delete", "Enter", "Delete"]);
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 2, 1 of 4 photos");
+  await inOneGo("#page-strip li:nth-child(1) button", ["Delete"]);
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 3 of 4 photos");
+
+  await inOneGo("#page-strip li:nth-child(2) button", [], { x: 0.5, y: 0.45 });
+  await expect(page.locator("#status")).toHaveText("Photo 1 of 1: day-1-1.jpg");
+  await nextFrame(page);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await inOneGo("#page-strip li:nth-child(1) button", [], { x: 0.5, y: 0.45 });
+  await expect(page.locator("#status")).toHaveText(/^Photo \d of 3: day-/);
+  await nextFrame(page);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+});
+
 /** Of two photos beside each other. */
 async function pickRight(page: Page): Promise<void> {
   const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
