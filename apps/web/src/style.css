@@ -353,6 +353,10 @@ ui-dialog-content:not([data-video]) > #video-choices {
   border: 0;
 }
 
+#export-kind[inert] {
+  visibility: hidden;
+}
+
 #video-choices {
   display: grid;
   gap: 14px;

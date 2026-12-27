@@ -2593,6 +2593,27 @@ for (const [width, height] of [[320, 568], [568, 320]] as const) {
     await nextFrames(page);
     expect(await dialog.evaluate((content) => content.scrollTop)).toBe(0);
 
+    // The first time after loading the page, the browser says only later that it can make videos.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await page.addInitScript(() => {
+      const isConfigSupported = VideoEncoder.isConfigSupported.bind(VideoEncoder);
+      VideoEncoder.isConfigSupported = async (config) => {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        return isConfigSupported(config);
+      };
+    });
+    await page.reload();
+    await expect(exportButton).toBeEnabled();
+    await exportButton.click();
+    await expectSeen("#jpeg-note");
+    await nextFrames(page);
+    const noteTop = () => page.locator("#jpeg-note").evaluate((note) => note.getBoundingClientRect().top);
+    const before = await noteTop();
+    await expect(page.locator("#export-kind")).toBeHidden();
+    await expect(page.locator("#export-kind")).toBeVisible();
+    expect(await noteTop()).toBe(before);
+    await expectSeen("#jpeg-note");
+
     // What somebody opens is in sight too, and it's there with Video.
     for (const kind of ["Video", "Picture"]) {
       await page.locator("#export-kind").getByRole("radio", { name: kind }).click();
