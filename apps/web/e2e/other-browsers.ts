@@ -26,6 +26,21 @@ export function fitTestsTo(browserType: BrowserType): void {
       }
       // The tests read the choices as a file, but in WebKit they are bytes.
       await context.addInitScript(() => Object.assign(Uint8Array.prototype, { text: async function (this: Uint8Array) { return new TextDecoder().decode(this); } }));
+      context.on("page", (page: Page) => page.on("console", (line) => line.text().startsWith("DIAG") && console.log(line.text().slice(0, 400))));
+      await context.addInitScript(() => {
+        const say = (...all: unknown[]) => console.log("DIAG " + Math.round(performance.now()) + " " + all.map((one) => (typeof one === "string" ? one : JSON.stringify(one))).join(" "));
+        for (const kind of ["openchange", "ui-openchange"]) addEventListener(kind, (event) => { const e = event as CustomEvent; say(kind, (e.target as Element).id, { value: e.detail?.value, reason: e.detail?.reason, by: e.detail?.event?.type, active: document.activeElement?.id }); }, true);
+        for (const kind of ["pointerdown", "blur", "focus"]) addEventListener(kind, (event) => say(kind, (event.target as Element).id || (event.target as Element).nodeName || "window"), true);
+        const { postMessage } = Worker.prototype;
+        const names = new WeakMap<Worker, true>();
+        Worker.prototype.postMessage = function (this: Worker, message: { task?: string; request?: { task?: string } }, ...rest: never[]) {
+          if (!names.has(this)) { names.set(this, true); this.addEventListener("message", ({ data }: MessageEvent) => { if (data?.state) say("STATE", data.state); }); }
+          if (message?.task) say("task", message.task);
+          postMessage.call(this, message, ...rest);
+        };
+        let before = "";
+        setInterval(() => { const now = [...document.querySelectorAll<HTMLElement>("#stage > .message, #keeping")].filter((one) => one.offsetParent).map((one) => `${one.id}: ${one.innerText.replace(/\n/g, " / ")}`).join(" || "); if (now !== before) say("SHOWN", (before = now)); }, 100);
+      });
       context.newCDPSession = async () => {
         test.skip(true, "Only Chromium can be told to do this");
         throw new Error("It goes on after a skip");
