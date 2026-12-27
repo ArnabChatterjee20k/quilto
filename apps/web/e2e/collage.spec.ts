@@ -667,7 +667,7 @@ test.describe("on a phone", () => {
 
     // Also with a message that was left open before, whichever it is.
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+    for (const left of ["everybody-note", "sorting-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
       await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
       await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
       await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
@@ -707,6 +707,8 @@ test.describe("on a phone", () => {
   });
 
   test("the number of photos stays in view beside the zoom buttons, and the header fits", async ({ page }) => {
+    await page.addStyleTag({ content: "#sorting-note { display: none; }" }); // Any message takes the place of the number, and some of these photos are dark.
+    await page.evaluate(() => document.querySelector("#sorting-note")!.classList.remove("message"));
     await choose(page, await solidPhotos(page, Array(24).fill([60, 60])));
     await importFinished(page, "24 photos");
     const count = page.locator("#photo-count");

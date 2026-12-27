@@ -25,9 +25,10 @@ export interface KeptCopy {
   readonly width: number;
   readonly height: number;
   readonly faces?: readonly FaceBox[];
+  readonly sharpness?: number;
 }
 
-/** For how the faces were found, the width, the number of faces and the height, with 2 bytes each. The faces follow, then the thumbnail. */
+/** For how the faces were found and how sharp the photo is, the width, the number of faces and the height, with 2 bytes each. The faces follow, then the thumbnail. */
 const START_BYTES = 8;
 const MOST_PIXELS = 65_535;
 /** Four numbers. */
@@ -87,11 +88,11 @@ function removeAll(store: SmallCopyStore): Promise<void> {
   return removed;
 }
 
-export function packCopy({ small, width, height, faces }: KeptCopy): Uint8Array<ArrayBuffer> {
+export function packCopy({ small, width, height, faces, sharpness }: KeptCopy): Uint8Array<ArrayBuffer> {
   if (Math.max(width, height) > MOST_PIXELS) return new Uint8Array(); // As if there was none.
   const packed = new Uint8Array(START_BYTES + (faces?.length ?? 0) * FACE_BYTES + small.length);
   const view = new DataView(packed.buffer);
-  [faces ? FACES_VERSION : 0, width, faces?.length ?? 0, height].forEach((number, i) => view.setUint16(i * 2, number));
+  [(faces ? FACES_VERSION : 0) | (sharpness === undefined ? 0 : (Math.round(sharpness * 100) + 1) << 8), width, faces?.length ?? 0, height].forEach((number, i) => view.setUint16(i * 2, number));
   faces?.flatMap((face) => [face.x, face.y, face.width, face.height]).forEach((number, i) => view.setFloat64(START_BYTES + i * 8, number));
   packed.set(small, packed.length - small.length);
   return packed;
@@ -101,11 +102,12 @@ export function packCopy({ small, width, height, faces }: KeptCopy): Uint8Array<
 export function unpackCopy(packed: ArrayBuffer): KeptCopy | undefined {
   if (packed.byteLength <= START_BYTES) return undefined;
   const view = new DataView(packed);
-  const [version, width, faceCount, height] = [0, 2, 4, 6].map((at) => view.getUint16(at)) as [number, number, number, number];
+  const [found, width, faceCount, height] = [0, 2, 4, 6].map((at) => view.getUint16(at)) as [number, number, number, number];
   const smallAt = START_BYTES + faceCount * FACE_BYTES;
   if (width === 0 || height === 0 || packed.byteLength <= smallAt) return undefined;
-  const faces = version === FACES_VERSION ? Array.from({ length: faceCount }, (_, i) => faceAt(view, START_BYTES + i * FACE_BYTES)) : [undefined];
-  return { small: new Uint8Array(packed, smallAt), width, height, ...(faces.every((face) => face !== undefined) && { faces }) };
+  const faces = (found & 0xff) === FACES_VERSION ? Array.from({ length: faceCount }, (_, i) => faceAt(view, START_BYTES + i * FACE_BYTES)) : [undefined];
+  const sharpness = ((found >> 8) - 1) / 100; // Zero says that nobody has measured it.
+  return { small: new Uint8Array(packed, smallAt), width, height, ...(faces.every((face) => face !== undefined) && { faces }), ...(sharpness >= 0 && sharpness <= 1 && { sharpness }) };
 }
 
 function faceAt(view: DataView, start: number): FaceBox | undefined {

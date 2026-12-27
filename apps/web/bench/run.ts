@@ -48,6 +48,12 @@ const FRAMES_PER_SECOND_TARGET = 60;
  */
 const MOST_FRAME_COST = 0.68;
 const MOST_LAYOUT_COST = 21;
+/**
+ * The calculating of the reference varies more than the layouts do: it took 6.5 ms on an EPYC 7763 and 3.8 on a 9V45, where the
+ * same layouts as ever then cost 23 times as much. All layouts together took 80 to 110 ms in five runs, so only what is over
+ * both limits has become slower.
+ */
+const MOST_LAYOUT_MS = 115;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
@@ -245,7 +251,7 @@ try {
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
     ...(softwareGraphics && !ownFolder && !options["pixel-ratio"] && { // What they were measured with.
       [`A frame costs at most ${MOST_FRAME_COST} times the reference: ${results.cost.frame}`]: results.cost.frame <= MOST_FRAME_COST ? "met" : "not met",
-      [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference: ${results.cost.layoutChanges}`]: results.cost.layoutChanges <= MOST_LAYOUT_COST ? "met" : "not met",
+      [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference or ${MOST_LAYOUT_MS} ms: ${results.cost.layoutChanges}, ${results.usualLayoutChangesMs} ms`]: results.cost.layoutChanges <= MOST_LAYOUT_COST || results.usualLayoutChangesMs <= MOST_LAYOUT_MS ? "met" : "not met",
     }),
   };
 } finally {
