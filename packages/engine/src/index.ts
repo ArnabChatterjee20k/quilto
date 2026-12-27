@@ -29,8 +29,8 @@ export { glowPresets, gradientPresets, meshPresets, suggestedPresetIds } from ".
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
 export { collagePresets, lookOf, presetGroups, presetsIn, presetsInOrder, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
-export { suggestPresets } from "./suggested-presets.ts";
-export type { PhotoFacts, SuggestedPreset, SuggestionReason } from "./suggested-presets.ts";
+export { ideasFor, SUGGESTED_AT_ONCE, suggestPresets } from "./suggested-presets.ts";
+export type { Idea, PhotoFacts, SuggestedPreset, SuggestionReason } from "./suggested-presets.ts";
 export { arrangementOf, shuffledLook, shuffledPhotos } from "./shuffle.ts";
 export type { KeptParts, Random } from "./shuffle.ts";
 export { alikePhotos, NEARLY_SAME } from "./alike-photos.ts";

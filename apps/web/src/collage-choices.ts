@@ -124,15 +124,16 @@ export interface CollageChoices {
   readonly fromLook: readonly PartFromLook[];
 }
 
-export const partsFromLook = ["lightAndShadow", "adjustments", "matching"] as const;
+export const partsFromLook = ["lightAndShadow", "adjustments", "matching", "collageFrame"] as const;
 export type PartFromLook = (typeof partsFromLook)[number];
 
-/** What another look takes away of the saved one before it. */
-export function withoutFormerLook({ fromLook }: CollageChoices): Partial<CollageChoices> {
-  const { lightAndShadow, adjustments, matching } = startingChoices;
+/** What another look takes away of the one before it. What the person chose stays, and with Keep background the frame, too. */
+export function withoutFormerLook({ fromLook, keepBackground }: Pick<CollageChoices, "fromLook" | "keepBackground">): Partial<CollageChoices> {
+  const { lightAndShadow, adjustments, matching, collageFrame } = startingChoices;
+  const hasFrame = fromLook.includes("collageFrame");
   return {
-    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }),
-    fromLook: startingChoices.fromLook,
+    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }), ...(hasFrame && !keepBackground && { collageFrame }),
+    fromLook: hasFrame && keepBackground ? ["collageFrame"] : startingChoices.fromLook,
   };
 }
 
