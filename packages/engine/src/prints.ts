@@ -43,7 +43,7 @@ const MOST_LARGER = 1.32;
 /** Where a row has room beside its prints, those that are lower than the others grow by up to this. */
 const MOST_GROWN = 1.35;
 /** One row fills a wide canvas better than two with nothing beside them, also when its prints are a little smaller. */
-const ONE_ROW_COUNTS = 1.2;
+const ONE_ROW_COUNTS = 1.03;
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 /** Every number gets another one from 0 to 1, spread evenly. */

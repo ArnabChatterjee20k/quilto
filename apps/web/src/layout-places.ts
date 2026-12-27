@@ -69,7 +69,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
   }
 
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
-    if (!opened || !isMadeFor(opened.places, photos, choices)) return undefined;
+    if (!opened || !isMadeFor(opened.places, photos, choices) || !isSame(pageUnder(choices), pageUnder(opened.choices))) return undefined;
     if (!photos.every(({ id }) => opened!.photoIds.has(id) || Object.hasOwn(choices.replacedShapes, id))) return undefined; // Another collage, after these were removed.
     if (isSame(goneBy(choices), goneBy(opened.choices))) {
       opened.isOlder ??= !isAsPlaced(opened.places, placed(photos, choices));
@@ -131,7 +131,7 @@ const pageUnder = ({ layout, background }: CollageChoices) =>
 
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room, pageUnder(choices)];
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {

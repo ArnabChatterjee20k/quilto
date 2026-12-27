@@ -67,6 +67,17 @@ describe("layout places", () => {
     }
   });
 
+  it("moves prints that are stuck in a notebook with its paper, also in a collage with older places, and not for another color", async () => {
+    const page = (centimeter: number, red = 1) => ({ kind: "surface", surface: "notebook", centimeter, angle: 0, color: [red, 1, 1, 1], grain: 0 }) as const;
+    const stuckIn: CollageChoices = { ...choices, layout: { kind: "scatter", prints: "stuck in" }, background: page(50) };
+    const places = createLayoutPlaces().toKeep(inPlaces(stuckIn), stuckIn)!, moved = { ...places, placements: places.placements.map((each, i) => (i % 4 === 1 ? each + 9 : each)) };
+    const { placed } = await openAgain(stuckIn, moved);
+    expect(placed().placements).toEqual(Float32Array.from(moved.placements));
+    expect(placed({ ...stuckIn, background: page(50, 0.5) }).placements).toEqual(Float32Array.from(moved.placements));
+    const larger = { ...stuckIn, background: page(25) }, leftmost = ({ placements }: TilePlacements) => Math.min(...placements.filter((_, i) => i % 4 === 0));
+    expect(leftmost(placed(larger))).toBeGreaterThan(leftmost(placed()) + 100);
+  });
+
   it("keeps the old places through changes that move no photo, and after undoing one that does", async () => {
     const { opened, placed } = await openAgain(choices, olderPlaces);
     for (const change of [

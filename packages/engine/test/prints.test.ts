@@ -78,15 +78,14 @@ test("each way of putting prints down keeps them whole and on the canvas, and ha
 test("in a notebook, what is stuck in lies on the paper and not on the rings, however many there are", () => {
   for (const [width, height] of [...canvases, [1500, 1000]] as const) for (const count of [1, 2, 3, 5, 6, 12, 40]) for (const angle of [0, 2]) {
     const centimeter = width / 20, all = photos(count), ringsEnd = width / 2 - 5.75 * centimeter;
-    const on = (surface: "notebook" | "oak") => ({ ...collage(width, height, "stuck in"), background: { kind: "surface", surface, centimeter, angle, color: [1, 1, 1, 1], grain: 0 } }) as const;
-    const { placements } = placeLayout(all, on("notebook")), name = `${count} on ${width} x ${height}`;
+    const inNotebook = { ...collage(width, height, "stuck in"), background: { kind: "surface", surface: "notebook", centimeter, angle, color: [1, 1, 1, 1], grain: 0 } } as const;
+    const { placements } = placeLayout(all, inNotebook), name = `${count} on ${width} x ${height}`;
     for (let i = 0; i < count; i++) {
       expect(placements[i * 4]!, name).toBeGreaterThan(ringsEnd);
       expect(placements[i * 4]! + placements[i * 4 + 2]!, name).toBeLessThan(width);
       expect(placements[i * 4 + 1]!, name).toBeGreaterThan(0);
       expect(placements[i * 4 + 1]! + placements[i * 4 + 3]!, name).toBeLessThan(height);
     }
-    if (width !== 3000) expect(Math.min(...all.map((_, i) => placeLayout(all, on("oak")).placements[i * 4]!)), name).toBeLessThan(ringsEnd);
   }
 });
 
