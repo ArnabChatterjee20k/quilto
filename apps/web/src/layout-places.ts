@@ -1,6 +1,6 @@
 import { isSame, placeLayoutInSteps } from "@quilto/engine";
 import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
-import { insideOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
+import { insideOf, paperUnder, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
@@ -62,7 +62,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
   }
 
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
-    if (!opened || !isMadeFor(opened.places, photos, choices) || !isSame(pageUnder(choices), pageUnder(opened.choices))) return undefined;
+    if (!opened || !isMadeFor(opened.places, photos, choices)) return undefined;
     if (!photos.every(({ id }) => opened!.photoIds.has(id) || Object.hasOwn(choices.replacedShapes, id))) return undefined; // Another collage, after these were removed.
     if (isSame(goneBy(choices), goneBy(opened.choices))) {
       opened.isOlder ??= !isAsPlaced(opened.places, placed(photos, choices));
@@ -92,14 +92,14 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
     toKeep(photos, choices) {
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
       const common = () => {
-        const titleRoom = titlesIn(choices)?.room;
-        return { canvas: insideOf(choices), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
+        const titleRoom = titlesIn(choices)?.room, paper = paperUnder(choices);
+        return { canvas: insideOf(choices), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }), ...(paper && { paper }) };
       };
       if (photomosaicIn(choices)) {
         const mosaic = photos.length < choices.photoIds.length ? undefined : mosaics?.toKeep(photos, choices);
         return mosaic && { ...common(), shapes: [], placements: [], mosaic };
       }
-      if (photos.length < choices.photoIds.length) return opened && isSame(goneBy(choices), goneBy(opened.choices)) ? opened.places : undefined;
+      if (photos.length < choices.photoIds.length) return opened && isSame(goneBy(choices), goneBy(opened.choices)) && isSame(opened.places.paper, paperUnder(choices)) ? opened.places : undefined;
       const kept = openedPlacesOf(photos, choices);
       if (kept) return kept;
       const { placements, angles } = placed(photos, choices);
@@ -117,10 +117,6 @@ const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / 
 const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.length === others.length
   && some.every((photo, i) => photo === others[i] || (photo.id === others[i]!.id && photo.width === others[i]!.width && photo.height === others[i]!.height && photo.placeShape === others[i]!.placeShape));
 
-/** What prints are stuck in lies beside the rings, so it changes where they are. */
-const pageUnder = ({ layout, background }: CollageChoices) =>
-  layout.kind === "scatter" && layout.prints === "stuck in" && background.kind === "surface" && background.surface === "notebook" ? [background.centimeter, background.angle] : undefined;
-
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
   return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room];
@@ -130,7 +126,7 @@ function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: Collag
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
     && isSameRoom(places.titleRoom, titlesIn(choices)?.room)
-    && isSame([places.canvas, places.layout], [insideOf(choices), drawnLayout(choices)])
+    && isSame([places.canvas, places.layout, places.paper], [insideOf(choices), drawnLayout(choices), paperUnder(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }
 

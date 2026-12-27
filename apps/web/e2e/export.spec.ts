@@ -410,6 +410,14 @@ test("prints are saved as they were put down, in each way, also after a reload",
     await isReady();
     await expectSavedAsShown(page, 0.004, 60_000);
   }
+  // Photos that are stuck in go with the paper, on screen too.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Journal page", exact: true }).click();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-angle").fill("6");
+  await isReady();
+  await expectSavedAsShown(page, 0.004, 60_000);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Wooden desk", exact: true }).click();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
   await page.reload();
   await expect(page.locator("#preset-strip").getByRole("radio", { name: "Wooden desk", exact: true })).toBeChecked({ timeout: 60_000 });
