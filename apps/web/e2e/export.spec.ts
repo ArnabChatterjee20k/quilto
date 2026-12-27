@@ -1207,6 +1207,12 @@ test("a message that nothing was saved stays until the photos are gone", async (
   await expect(message).toBeHidden();
 });
 
+/** The one worker that draws surfaces, also for the previews of presets, isn't the export's: it goes after a minute without work. */
+async function expectNoWorkersOfExports(page: Page): Promise<void> {
+  const names = () => Promise.all(page.workers().filter((worker) => worker.url().startsWith("blob:")).map((worker) => worker.evaluate(() => self.name).catch(() => "ending")));
+  await expect.poll(async () => (await names()).filter((name, i, all) => name !== "surface-worker" || all.indexOf(name) !== i)).toEqual([]); // Firefox takes a moment to end one.
+}
+
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
@@ -1218,7 +1224,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await expect(page.locator("#saving")).toBeHidden();
   await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   await expect.poll(() => storedPictures(page)).toBe(0);
-  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
+  await expectNoWorkersOfExports(page);
   expect(downloads).toBe(0);
   for (const _ of ["the canceled one", "the next one"]) letDraw();
   await exportPicture(page, "PNG", "Quick share");
@@ -1802,8 +1808,7 @@ test("several exports keep no worker, and their files go after a minute", async 
   }
   expect(await storedPictures(page)).toBe(5);
   // All surfaces share one, which stays. It is there as soon as one of their presets is in sight.
-  const namesOfWorkers = () => Promise.all(page.workers().filter((worker) => worker.url().startsWith("blob:")).map((worker) => worker.evaluate(() => self.name).catch(() => "ending")));
-  await expect.poll(async () => (await namesOfWorkers()).filter((name, i, all) => name !== "surface-worker" || all.indexOf(name) !== i)).toEqual([]); // Firefox takes a moment to end one.
+  await expectNoWorkersOfExports(page);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
   await page.clock.runFor(61_000);

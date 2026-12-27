@@ -4,6 +4,13 @@ import { hasWebGL } from "./picture-tiles.ts";
 
 export interface SurfaceRequest extends SheetRequest {
   readonly id: number;
+  /** Wants to hear that it goes on, to tell slow from stuck. */
+  readonly wantsNews?: boolean;
+}
+/** Every now and then, before the answer. */
+export interface SurfaceNews {
+  readonly id: number;
+  readonly isGoingOn: true;
 }
 export interface SurfaceAnswer {
   readonly id: number;
@@ -11,10 +18,10 @@ export interface SurfaceAnswer {
   readonly sheet: SurfaceSheet | "impossible" | undefined;
   readonly problem?: string;
 }
-/** Told while something is drawn, so that whoever waits can tell slow from stuck. */
-export const GOES_ON = "goes on";
 const NEWS_EVERY_MS = 1000;
 let toldAt = 0;
+/** Requests that want news and have no answer yet. */
+const wantNews = new Set<number>();
 
 interface Drawing {
   readonly sheet: Promise<SurfaceSheet | "impossible" | undefined>;
@@ -40,6 +47,7 @@ const areaOf = ({ background: { surface, centimeter, angle }, canvas: { width, h
 
 addEventListener("message", async ({ data: request }: MessageEvent<SurfaceRequest>) => {
   const { id } = request;
+  if (request.wantsNews) wantNews.add(id);
   try {
     const sheet = await sheetFor(request);
     // Several can wait for one drawing.
@@ -47,6 +55,8 @@ addEventListener("message", async ({ data: request }: MessageEvent<SurfaceReques
     postMessage({ id, sheet: answer } satisfies SurfaceAnswer, { transfer: answer && typeof answer === "object" ? [answer.pixels.buffer] : [] });
   } catch (error) {
     postMessage({ id, sheet: undefined, problem: String(error) } satisfies SurfaceAnswer);
+  } finally {
+    wantNews.delete(id);
   }
 });
 
@@ -64,7 +74,7 @@ async function sheetFor(request: SurfaceRequest): Promise<SurfaceSheet | "imposs
     const started: Drawing = { isNeeded: false, sheet: drawn(request, () => {
       if (performance.now() - toldAt > NEWS_EVERY_MS) {
         toldAt = performance.now();
-        postMessage(GOES_ON);
+        for (const id of wantNews) postMessage({ id, isGoingOn: true } satisfies SurfaceNews);
       }
       return !started.isNeeded && onScreen !== key;
     }).finally(() => drawings.delete(key)) };
