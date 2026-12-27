@@ -2167,13 +2167,18 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
-#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #turn-note, #edge-note, #sorting-note, #photo-round),
+#stage:not([data-one-message]):has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #turn-note, #edge-note, #sorting-note, #photo-round),
 #stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
 }
 
 /* It keeps its room meanwhile, so that the collage doesn't move when it comes. */
 #stage[data-photos-coming-back] #kept-note {
+  visibility: hidden;
+}
+
+/* It keeps its room, so that the collage changes its size only once. */
+.message[data-waits] {
   visibility: hidden;
 }
 
@@ -2259,7 +2264,7 @@ ui-progress-indicator {
   display: none;
 }
 
-#stage:has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
+#stage:not([data-one-message]):has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
   bottom: var(--room-for-messages);
 }
 

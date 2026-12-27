@@ -143,6 +143,8 @@ import { partBesidePhotos } from "./unreadable-texts.ts";
 import { isMac, listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
+/** Pixels below the collage on a phone, enough for a message of one line or the buttons of a photo. */
+const PHONE_MESSAGES_ROOM = 72;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
 const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
 const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
@@ -1692,17 +1694,33 @@ const savingMessages = [element("saving"), element("saving-result")];
 /** Without the one about adding photos, which comes and goes: the collage would jump right after its first frame. */
 const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar], #import-progress)")].filter((message) => !savingMessages.includes(message));
 const isWithSaving = (message: HTMLElement) => message === newVersion && newVersion.hasAttribute("data-is-new");
+/** What the person just did. On a phone the last of these is alone, and the others keep their room and wait. */
+const answers = [...savingMessages, newVersion, element("removed"), element("own-look-message"), skipped];
+let answersByTime: HTMLElement[] = [];
+const letOthersWait = () => {
+  const isAsked = (message: HTMLElement) => !message.hidden && (![newVersion, skipped].includes(message) || message.hasAttribute("data-is-new"));
+  const before = answersByTime.filter(isAsked);
+  answersByTime = [...before, ...answers.filter((message) => isAsked(message) && !before.includes(message))];
+  const last = isNarrow() ? answersByTime.findLast(isShown) : undefined;
+  keepFocus(() => {
+    for (const message of [...savingMessages, ...otherMessages, element("import-progress")]) message.toggleAttribute("data-waits", last !== undefined && message !== last);
+  });
+};
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
-  const height = Math.max(...[...savingMessages, ...otherMessages.filter(isWithSaving)].map((message) => message.offsetHeight)); // 0 while hidden.
-  const roundHeight = element("photo-round").offsetHeight;
+  letOthersWait();
+  const isAlone = isNarrow() && !whatIsPicked();
+  stage.toggleAttribute("data-one-message", isAlone);
+  let height = isAlone ? 0 : Math.max(...[...savingMessages, ...otherMessages.filter(isWithSaving)].map((message) => message.offsetHeight)); // 0 while hidden.
+  let roundHeight = isAlone ? 0 : element("photo-round").offsetHeight;
+  if (isNarrow()) [height, roundHeight] = [Math.max(height, roundHeight), 0]; // One of them waits.
   savingRoomChanged ||= height !== savingRowHeight || roundHeight !== roundNoteHeight;
   savingRowHeight = height;
   roundNoteHeight = roundHeight;
   // However many lines they have. The way through photos has room of its own. Above the buttons of what is picked there is no more room to make.
-  const others = whatIsPicked() ? [] : otherMessages.filter((message) => !isWithSaving(message) && message.id !== "photo-round" && isShown(message));
+  const others = isAlone ? [...savingMessages, ...otherMessages].filter(isShown) : whatIsPicked() ? [] : otherMessages.filter((message) => !isWithSaving(message) && message.id !== "photo-round" && isShown(message));
   otherMessagesTop = Math.max(0, ...others.map((message) => stage.clientHeight - message.offsetTop));
-  stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
+  stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 && !isNarrow() ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
 /** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
@@ -1710,7 +1728,7 @@ const mosaicFailed = element("mosaic-failed");
 const letMosaicMessageWait = () => {
   if (mosaicFailed.hidden || !isShown(mosaicFailed)) return; // `hidden` first: the other works out the style of the whole page, in every step of a drag.
   const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
-  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
+  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && !message.hasAttribute("data-waits") && message.offsetTop < bottom));
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
@@ -1720,7 +1738,7 @@ listenForPress((nowPressed) => {
   makeRoomForMessages();
   if (viewBeforeTyping) requestFrame();
 });
-for (const message of [...savingMessages, ...otherMessages]) messageSizes.observe(message);
+for (const message of [...savingMessages, ...otherMessages, ...stage.querySelectorAll(":scope > [role=toolbar]")]) messageSizes.observe(message);
 for (const id of ["text-words", "sticker-words"]) for (const type of ["focus", "blur"]) element(id).addEventListener(type, requestFrame);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
@@ -2315,9 +2333,21 @@ function showNewLook(): void {
  * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
  */
 function fittedView(rowsHeight = heightOfRows()): View {
-  const free = freeArea(roomForMessages(), rowsHeight);
-  const { scale, offsetX, offsetY } = fitView(wholeCanvas(collageNow()), free, 0);
-  return fromWhole({ scale, offsetX: offsetX + free.x, offsetY: offsetY + free.y });
+  const whole = wholeCanvas(collageNow()), room = roomForMessages();
+  const fitted = (messagesHeight: number, rowsHeight: number) => {
+    const free = freeArea(messagesHeight, rowsHeight);
+    const { scale, offsetX, offsetY } = fitView(whole, free, 0);
+    return { scale, offsetX: offsetX + free.x, offsetY: offsetY + free.y };
+  };
+  if (isNarrow() && room + rowsHeight > PHONE_MESSAGES_ROOM) { // Messages that don't reach the collage leave it where it is.
+    const usual = fitted(PHONE_MESSAGES_ROOM, 0);
+    if (usual.offsetY + whole.height * usual.scale <= stageSize().height - room - rowsHeight) return fromWhole(usual);
+  }
+  return fromWhole(fitted(room, rowsHeight));
+}
+
+function isNarrow(): boolean {
+  return stageSize().width < 600;
 }
 
 /** The view is of what a frame has inside. This is of the frame and all around it. */
@@ -2354,9 +2384,8 @@ function heightOfRows(): number {
 /** For the photo toolbar and all other messages. */
 function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
-  const { width, height } = stageSize();
   // On a phone some messages take several lines.
-  return width < 600 ? Math.max(72, Math.min(otherMessagesTop + 8, height / 2)) : 88;
+  return isNarrow() ? Math.max(PHONE_MESSAGES_ROOM, Math.min(otherMessagesTop + 8, stageSize().height / 2)) : 88;
 }
 
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */
