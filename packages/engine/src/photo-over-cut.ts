@@ -1,10 +1,8 @@
 import { clamp } from "./arrangement.ts";
 import type { CanvasSize, FaceBox, Photo, PhotoCrop } from "./collage.ts";
 import { coverCrop, usablePhotoZoom } from "./photo-crop.ts";
-import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
+import { overCutLimits, usableCanvasSide, usableMargin } from "./canvas-side.ts";
 
-/** How much of each page such a photo takes. With one at each side, there is still room between them. */
-export const overCutLimits = { min: 0.2, max: 0.4 };
 /** As much room beside a face as part of its width, so that the cut goes past ears and hair too. */
 const BESIDE_FACE = 0.25;
 /** So much is zoomed in at most for it. */

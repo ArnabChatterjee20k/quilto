@@ -11,7 +11,7 @@ import type { KeptPlaces } from "./kept-collage.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createPhotomosaics } from "./photomosaics.ts";
 import type { MosaicPhotos } from "./photomosaics.ts";
-import { adjustmentsOnPage, isJoined, photoIdsOnPage } from "./over-cut.ts";
+import { adjustmentsOnPage, isJoined, photoIdsOnPage } from "./page-edges.ts";
 import type { PhotoToDraw, Picture } from "./picture.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadTextFonts } from "./text-fonts.ts";

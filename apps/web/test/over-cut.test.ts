@@ -5,9 +5,11 @@ import type { CollageText, FaceBox, Photo } from "@quilto/engine";
 import { captionsIn } from "../src/captions.ts";
 import { collageFrom, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { captionOnPage, cropAtEdge, edgesOf, isFaceCut, pageOfCutFace, photoIdsOnPage, placedWithEdges, shareFor } from "../src/over-cut.ts";
+import { cropAtEdge, isFaceCut, pageOfCutFace, shareFor } from "../src/over-cut.ts";
+import { captionOnPage, edgesOf, photoIdsOnPage, placedWithEdges } from "../src/page-edges.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
-import { choicesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withoutPhotoOver, withPhotoOnPage, withPhotoOver } from "../src/pages.ts";
+import { spreadByDate, withPageAdded, withPageMoved, withoutPage, withoutPhotoOver, withPhotoOnPage, withPhotoOver } from "../src/page-changes.ts";
+import { choicesOfPage, withPageOpen } from "../src/pages.ts";
 
 const photos = new Map(Array.from({ length: 12 }, (_, i): [string, Photo] => [`photo-${i}`, { id: `photo-${i}`, width: i % 2 ? 1000 : 1500, height: i % 2 ? 1500 : 1000 }]));
 const dayOf = (id: string) => Math.floor(Number(id.slice(6)) / 4) * 86_400_000;

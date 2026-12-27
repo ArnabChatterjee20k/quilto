@@ -887,7 +887,7 @@
           <p id="size-hint" role="status"></p>
           <div id="pages" role="group" aria-labelledby="pages-title">
             <h2 id="pages-title">Pages</h2>
-            <ui-slider id="page-count" min="2" max="10" default-value="2">
+            <ui-slider id="page-count" min="2" max="10" default-value="2" disabled>
               <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
                 <ui-slider-track>
@@ -898,7 +898,7 @@
             </ui-slider>
             <p id="page-plan" aria-live="polite"></p>
             <div class="page-buttons">
-              <button type="button" id="spread-photos"></button>
+              <button type="button" id="spread-photos" disabled>Spread over pages</button>
               <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
               <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
             </div>

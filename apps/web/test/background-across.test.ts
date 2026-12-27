@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { isJoined } from "../src/over-cut.ts";
-import { choicesOfPage, spreadByDate, withPageMoved, withPageOpen, withoutPage } from "../src/pages.ts";
+import { isJoined } from "../src/page-edges.ts";
+import { spreadByDate, withPageMoved, withoutPage } from "../src/page-changes.ts";
+import { choicesOfPage, withPageOpen } from "../src/pages.ts";
 
 const gradient: CollageChoices["background"] = {
   kind: "linear-gradient", angle: 90, grain: 0, stops: [{ position: 0, color: [1, 0, 0, 1] }, { position: 1, color: [0, 0, 1, 1] }],

@@ -2,7 +2,7 @@ import { isSame, placeLayoutInSteps } from "@quilto/engine";
 import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
 import { insideOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { edgesOf, placedWithEdges, sideRoomOf, withoutEdges } from "./over-cut.ts";
+import { edgesOf, placedWithEdges, sideRoomOf, withoutEdges } from "./page-edges.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
 

@@ -4,7 +4,8 @@ import type { CollageText } from "@quilto/engine";
 import { clearedIfEmpty, photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
-import { choicesOfPage, openPageIndex, pageCount, pagesToFill, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withPagesFilled, withoutPage, withPhotoOnPage } from "../src/pages.ts";
+import { pagesToFill, spreadByDate, withPageAdded, withPageMoved, withPagesFilled, withoutPage, withPhotoOnPage } from "../src/page-changes.ts";
+import { choicesOfPage, openPageIndex, pageCount, withPageOpen } from "../src/pages.ts";
 
 const DAY = 86_400_000;
 const BLUE = { kind: "solid", color: [0.1, 0.2, 0.5, 1], grain: 0 } as const;

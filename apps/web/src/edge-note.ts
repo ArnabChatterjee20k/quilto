@@ -8,6 +8,8 @@ export interface PhotoOverEdge {
   readonly isOpenPage: boolean;
   /** No crop keeps the edge off its faces. */
   readonly isFaceCut: boolean;
+  /** From 1, when only the other page shows a cut face, and this one looks right. */
+  readonly onlyOnPage?: number;
 }
 
 /** What the note is about. */
@@ -39,7 +41,7 @@ export function createEdgeNote(photos: PhotosOverEdges, onShown: () => void, kee
     const wasShown = shown;
     shown = next;
     if (next) {
-      const says = next.isOpenPage ? "The edge cuts a face." : `The edge cuts a face in the photo from page ${next.page}.`;
+      const says = next.onlyOnPage ? `The edge cuts a face on page ${next.onlyOnPage}.` : next.isOpenPage ? "The edge cuts a face." : `The edge cuts a face in the photo from page ${next.page}.`;
       if (note.hidden || text.textContent !== says) announce(says);
       text.textContent = says;
     }

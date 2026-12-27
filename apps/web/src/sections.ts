@@ -1,9 +1,7 @@
 import "./own-start.ts"; // As in main.ts. So it is in the same file as the controls that both use, and comes before them.
 /** What is only for Export, All photos and sorting out, in one file that comes right after the start. See `later`. */
 export { createAllPhotos } from "./all-photos.ts";
-export { createEdgeNote } from "./edge-note.ts";
 export { createExporting } from "./exporting.ts";
-export { createPagePictures } from "./page-pictures.ts";
 export { createPeopleComparison } from "./people-comparison.ts";
 export { textsForAll } from "./picture-name.ts";
 export { canMakeVideo } from "./save-video.ts";

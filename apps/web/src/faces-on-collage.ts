@@ -2,7 +2,7 @@ import { cornerRadiusOf, photoArea, photoInTile, stripUnder, wholePhotoPlacement
 import type { Collage, FaceBox, Photo, PhotoCrop, Placements } from "@quilto/engine";
 import { collageFrom } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { cropAtEdge, edgesOf } from "./over-cut.ts";
+import { edgesOf, overCut } from "./page-edges.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 
@@ -65,5 +65,5 @@ export function cropIn(page: CollageChoices, photoId: string, faces: readonly Fa
   const { left, right } = edgesOf(page);
   const edge = left?.photoId === photoId ? left : right?.photoId === photoId ? right : undefined;
   const crop = (edge ? edge.crop : page.crops[photoId]) ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: page.hasRoomBelowFaces } : undefined);
-  return (edge && photo && cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop) ?? crop;
+  return (edge && photo && overCut().cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop) ?? crop;
 }

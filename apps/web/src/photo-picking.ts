@@ -1,5 +1,5 @@
 import { largeCount, mostLarge } from "@quilto/engine";
-import { edgesOf } from "./over-cut.ts";
+import { edgesOf } from "./page-edges.ts";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";

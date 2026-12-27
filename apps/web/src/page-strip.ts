@@ -1,12 +1,13 @@
 import { isSame } from "@quilto/engine";
 import { pageAmongOf } from "./background-across.ts";
-import { edgesOf, hasOthers, hasEdges } from "./over-cut.ts";
+import { edgesOf, hasOthers, hasEdges } from "./page-edges.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, withPageMoved, withPhotoOnPage, withPhotoOver } from "./pages.ts";
+import { withPageMoved, withPhotoOnPage, withPhotoOver } from "./page-changes.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount } from "./pages.ts";
 
 /** The undo step. */
 export const KEEP_ON_PAGE = "Keep photo on its page";
