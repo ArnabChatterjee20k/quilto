@@ -8,6 +8,7 @@ import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { setText } from "./set-text.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
+import { sightOf } from "./settings.ts";
 import { isTyping } from "./text-panel.ts";
 import { drawingNow, drawingOf, forgetAsked } from "./word-drawings.ts";
 
@@ -206,7 +207,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   });
   /** On a wide screen the settings are beside the presets, and often show it. */
   function isInSight(part: HTMLElement): boolean {
-    const [{ top, bottom }, around] = [part.getBoundingClientRect(), part.closest("aside")!.getBoundingClientRect()];
+    const [{ top, bottom }, around] = [part.getBoundingClientRect(), sightOf(part)];
     return part.checkVisibility() && top >= around.top && bottom <= around.bottom;
   }
   function putBack(): void {

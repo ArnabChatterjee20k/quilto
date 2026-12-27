@@ -4620,6 +4620,66 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
   background: var(--panel);
 }
 
+/* On a computer the names of all sections stay in sight, and the open one scrolls in itself. */
+@media (width >= 880px) and (height > 520px) {
+  aside {
+    display: flex;
+    flex-direction: column;
+  }
+
+  aside,
+  aside > details[open] {
+    scroll-padding-top: max(54px, 2.5rem); /* The name of the open one stays above it. */
+  }
+
+  aside > * {
+    flex: none;
+  }
+
+  aside > details[open] > summary {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    background: var(--panel);
+  }
+
+  @media (height < 960px) {
+    aside > details > summary {
+      min-height: max(40px, 2.5rem);
+    }
+  }
+
+  /* With larger letters it needs a higher window, or too little of the open one would be left. */
+  @media (height >= 42.5rem) {
+    aside > details[open] {
+      flex: 0 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    /* They take no room from the sections. Where those fill the panel, it scrolls to them. */
+    #panel-notes {
+      height: 0;
+    }
+  }
+}
+
+/* In a low window the kinds of presets are one button, and all about them is in one line, so that the collage gets most of the height. */
+@media (width >= 880px) and (520px < height < 660px) {
+  #preset-groups {
+    display: none;
+  }
+
+  #preset-group {
+    display: block;
+  }
+
+  #presets {
+    --preview-height: 60px;
+  }
+}
+
 /* The settings go under the canvas, except on a phone held sideways */
 @media (width < 480px), (width < 880px) and (height > 520px) {
   body {
@@ -4658,7 +4718,7 @@ body[data-keyboard] {
   & #layout-section .controls > :not(#shape),
   & #shape > :not(#shape-writing),
   & :is(#photo-toolbar, #text-toolbar, #photo-round, #zoom, #collage-facts),
-  & aside > p,
+  & #panel-notes,
   & aside > details:not(:focus-within),
   & :is(#text-section, #sticker-section) > summary,
   & :is(#text-section, #sticker-section) .controls > :not(#text-controls, #caption-part, #sticker-controls),
@@ -4926,7 +4986,7 @@ body[data-keyboard] {
 
 /* Presets or settings, so that the collage stays large enough to judge a look by */
 /* size-settings.ts knows this width, too. */
-@media (width < 480px), (width < 600px) and (height > 520px) {
+@media (width < 480px), (width < 880px) and (height > 520px) {
   body:not([data-empty]) {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
   }
@@ -4973,6 +5033,18 @@ body[data-keyboard] {
 
   #frames-section > .controls {
     padding-top: 0;
+  }
+
+  /* A tablet or half of a computer's screen is wide enough to need less height. */
+  @media (width >= 600px) {
+    aside,
+    :is([data-panel="filters"], [data-panel="settings"]) aside {
+      height: max(round(30dvh, 1px), 190px);
+    }
+
+    aside ui-color-picker-swatches {
+      max-width: 330px;
+    }
   }
 
   /* In one line, so that Effects is in sight below it. */
@@ -5072,7 +5144,7 @@ body[data-keyboard] {
 }
 
 /* The groups take a line there, so the rest is closer together. */
-@media (width < 680px) and (height > 520px) {
+@media (width < 880px) and (height > 520px) {
   #presets {
     gap: 0;
     padding: 2px 0 0;
@@ -5474,6 +5546,19 @@ body[data-keyboard] {
 
   .swatch-group:has(#suggested-backgrounds) h2 {
     display: none;
+  }
+}
+
+/* The question above its buttons, which don't fit beside it. */
+@container (37.5rem <= width < 62.5rem) {
+  :is(#everybody-note, #covering-note):not([hidden]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 10px 6px 2px 14px;
+
+    & > span {
+      flex: 1 0 100%;
+    }
   }
 }
 

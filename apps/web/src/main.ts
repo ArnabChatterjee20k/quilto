@@ -1285,7 +1285,12 @@ const noteOpened = listenForBack([
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
-phone.addEventListener("change", noteOpened);
+phone.addEventListener("change", () => {
+  // What somebody has open beside the collage stays in sight below it. The layouts are open from the start.
+  const open = document.querySelector("aside > details[open]")?.id ?? "", isShown = (document.body.dataset.panel ?? "presets") !== "presets";
+  if (phone.matches && (isShown || (open && open !== "layout-section") || document.activeElement?.closest("aside"))) showPanel(panelOf[open] ?? "settings");
+  noteOpened();
+});
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
@@ -2272,6 +2277,8 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+/** These sections have a panel of their own on narrow screens. */
+const panelOf: Readonly<Record<string, string>> = { "photo-colors-section": "filters", "text-section": "text", "sticker-section": "stickers" };
 /** The open one of the settings before another panel. */
 let sectionBefore: HTMLDetailsElement | undefined;
 
@@ -2281,7 +2288,7 @@ function showPanel(name: string): void {
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
   const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
-  const isAlone = ["text-section", "sticker-section", "photo-colors-section"].includes(open?.id ?? ""); // These have a panel of their own.
+  const isAlone = open && open.id in panelOf;
   if (!isAlone) sectionBefore = open;
   if (name === "filters") element<HTMLDetailsElement>("photo-colors-section").open = true;
   else if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
@@ -2295,6 +2302,7 @@ function showSection(panel: string, id: string, rowId?: string): void {
   showPanel(panel);
   const section = element<HTMLDetailsElement>(id);
   section.open = true;
+  section.scrollTop = 0; // Where it scrolls in itself.
   section.parentElement!.scrollTop += section.getBoundingClientRect().top - section.parentElement!.getBoundingClientRect().top;
   if (rowId) {
     const control = element(rowId).querySelector<HTMLElement>("input")!;

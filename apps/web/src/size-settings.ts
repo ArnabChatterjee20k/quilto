@@ -21,7 +21,7 @@ export interface SizeSettings {
 }
 
 /** Where the settings are below the collage, as in style.css. */
-export const phone = matchMedia("(width < 480px), (width < 600px) and (height > 520px)");
+export const phone = matchMedia("(width < 480px), (width < 880px) and (height > 520px)");
 
 /** Of the longer side of a size on its tile. */
 const SHAPE_PX = 40;

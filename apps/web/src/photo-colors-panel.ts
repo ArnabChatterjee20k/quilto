@@ -9,7 +9,7 @@ import { readable } from "./kept-originals.ts";
 import { smallCopyOf } from "./photo-sample.ts";
 import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
-import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
+import { sayAdjusted, scrollInRow, showFromTop, showWithin, sightOf, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { phone } from "./size-settings.ts";
 
@@ -55,6 +55,7 @@ export function createPhotoColorsPanel(
   const seeOriginal = section.querySelector<HTMLButtonElement>("#see-original")!;
   const effectsPart = section.querySelector<HTMLDetailsElement>("#photo-effects-part")!, fineTune = section.querySelector<HTMLDetailsElement>("#photo-adjustments")!;
   effectsPart.open = !phone.matches; // Where there is room, all of them are in sight.
+  phone.addEventListener("change", () => !phone.matches && (effectsPart.open = true));
   const note = section.querySelector<HTMLElement>("#own-colors-note")!;
   const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
   const tiles = [original, ...photoFilters].map((look) => {
@@ -254,7 +255,7 @@ export function createPhotoColorsPanel(
   /** Only once there is something to compare. What is pressed below it stays where it is. */
   function showCompare(isSame: boolean): void {
     if (seeOriginal.hidden === isSame) return;
-    const panel = section.closest("aside")!, top = () => fineTune.getBoundingClientRect().top;
+    const { panel } = sightOf(fineTune), top = () => fineTune.getBoundingClientRect().top;
     const before = fineTune.open && fineTune.contains(document.activeElement) ? top() : undefined;
     seeOriginal.hidden = isSame;
     if (before !== undefined) panel.scrollTop += top() - before;

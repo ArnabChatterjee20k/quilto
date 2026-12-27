@@ -6,7 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { cutByShape, formedPhotoId } from "./photomosaics.ts";
 import { setText } from "./set-text.ts";
-import { showWithin, slider } from "./settings.ts";
+import { showWithin, sightOf, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
 /** Photos offered at once. */
@@ -88,11 +88,10 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
 
   /** On a phone the photos to choose from are below the layouts. Scrolls only as far as the layouts, or what `stays` is, stay in sight. */
   function scrollToOffered(stays: Element = panel.closest("details")!.querySelector("#layout")!): void {
-    const settings = panel.closest("aside")!;
-    const around = settings.getBoundingClientRect();
+    const around = sightOf(panel);
     const missing = (offerToTurn.hidden ? choicesArea : offerToTurn).getBoundingClientRect().bottom + ROOM_BELOW - around.bottom;
     const most = stays.getBoundingClientRect().top - ROOM_ABOVE - around.top;
-    settings.scrollTop += Math.max(0, Math.min(missing, most));
+    around.panel.scrollTop += Math.max(0, Math.min(missing, most));
   }
 
   /** The picked photo is first and marked, but forms the mosaic only once it is chosen here. Taking photos away leaves the others where they are. */
