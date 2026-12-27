@@ -9,7 +9,7 @@ import { USUAL_LINE, cellAt, heightInWindow, indexAt, indexBeside, isOnLook, isO
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { smallPictureOf } from "./small-picture.ts";
-import { doubtText, groupsWith, kindsText, suggestedIn } from "./sorting-out.ts";
+import { doubtAmong, doubtText, groupsWith, kindsText, suggestedIn } from "./sorting-out.ts";
 import type { SortGroup } from "./sorting-out.ts";
 
 /** What it needs to know about the page. */
@@ -145,6 +145,8 @@ export function createAllPhotos(
   /** One above each group, at the right. */
   const groupButtons: HTMLButtonElement[] = [];
   let bestIds: ReadonlySet<string> = new Set();
+  /** Those, and the first one of what is left where the best is gone. */
+  let bestIdsNow: ReadonlySet<string> = new Set();
   /** The suggestions that the person didn't want, whichever photos are alike later. */
   const unticked = new Set<string>();
   /** Where the list was before it showed only these. */
@@ -214,6 +216,7 @@ export function createAllPhotos(
     if (orderNote.children[1]!.textContent !== middle) [start, middle].forEach((text, i) => (orderNote.children[i]!.textContent = text!));
     noteWhatIsThere();
     groups = sorting && groupsWith(new Set(allInOrder.map(({ id }) => id)), sorting.groups);
+    bestIdsNow = new Set(groups?.flatMap(({ kind, photoIds }) => (kind === "alike" ? [photoIds.find((id) => bestIds.has(id)) ?? photoIds[0]!] : [])));
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
     const isNoneListed = groups ? groups.length === 0 : onlyIds !== undefined && !allInOrder.some(isListed);
     // The person looked through the ticked ones, so it doesn't go on with others.
@@ -324,17 +327,14 @@ export function createAllPhotos(
       const photoIds = listedGroups.find(({ photoIds }) => group.photoIds.includes(photoIds[0]!))?.photoIds;
       if (group.doubt !== "faces to come" || !photoIds || listed.areFacesToCome(photoIds)) return group;
       hasChanged = true;
-      const parts = listed.sortOut(photoIds).filter(({ kind }) => kind === "alike"), [now] = parts, { doubt: _, doubtfulIds: __, ...settled } = group;
-      if (now?.photoIds.length === photoIds.length && !photoIds.some((id) => ticked.has(id))) {
-        bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), now.photoIds[0]!]);
-        for (const id of toTickIn(now)) ticked.add(id);
-      } else if (parts.length > 1 && !photoIds.some((id) => ticked.has(id))) {
-        // With and without somebody. Each has a best one.
-        bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), ...parts.map((part) => part.photoIds[0]!)]);
-        for (const id of parts.flatMap(toTickIn)) ticked.add(id);
-        return parts;
-      }
-      return now?.doubt ? { ...settled, doubt: now.doubt, doubtfulIds: now.doubtfulIds! } : settled;
+      const parts = listed.sortOut(photoIds).filter(({ kind }) => kind === "alike"), { doubt: _, doubtfulIds: __, ...settled } = group;
+      const best = photoIds.find((id) => bestIds.has(id)) ?? photoIds[0]!;
+      if (photoIds.some((id) => ticked.has(id)) || parts.length === 0) return { ...settled, ...doubtAmong(photoIds, best, parts) };
+      bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), ...parts.map((part) => part.photoIds[0]!)]);
+      for (const id of parts.flatMap(toTickIn)) ticked.add(id);
+      const [now] = parts;
+      if (now!.photoIds.length < photoIds.length) return parts; // With and without somebody. A single one with others in it isn't alike any more.
+      return { ...settled, ...(now!.doubt && { doubt: now!.doubt, doubtfulIds: now!.doubtfulIds! }) };
     });
     if (hasChanged) placeAnew();
   }
@@ -434,7 +434,7 @@ export function createAllPhotos(
   function groupText(id: string): string | undefined {
     const group = groups?.find(({ photoIds }) => photoIds.includes(id));
     if (group?.kind !== "alike") return group && headings[group.kind].toLowerCase();
-    const place = bestIds.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
+    const place = bestIdsNow.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
     return group.doubt && id === group.photoIds[0] ? `${place}. ${doubtText(group, isTicked)}` : place;
   }
 
@@ -597,7 +597,7 @@ export function createAllPhotos(
   }
 
   /** What the button of a group ticks: all that may go. What the person did something with stays out of it, as the best one does. */
-  const tickableIn = ({ kind, photoIds }: SortGroup) => photoIds.filter((id) => !(kind === "alike" && bestIds.has(id)) && !listed.isChosen(id));
+  const tickableIn = ({ kind, photoIds }: SortGroup) => photoIds.filter((id) => !(kind === "alike" && bestIdsNow.has(id)) && !listed.isChosen(id));
 
   /** Tab leads from a photo to the button of its group only, or there would be hundreds before the ones below. */
   function placeGroupButtons(): void {
@@ -988,6 +988,7 @@ export function createAllPhotos(
     const to = key === "Home" ? 0 : key === "End" ? photos.length - 1 : across ? current + across : down && indexBeside(list, current, down);
     if (to !== undefined) {
       steady = undefined;
+      if ((event.target as HTMLElement).classList.contains("tick-group")) scroller.focus({ preventScroll: true }); // Else Space would still tick its group.
       const isAtHome = usesKeys || key === "Home" || key === "End" || (currentId !== undefined && ticked.has(currentId));
       if (!isAtHome || (!usesKeys && !photos[to])) startKeys();
       else if (event.shiftKey && photos[to]) {
@@ -1161,7 +1162,7 @@ export function createAllPhotos(
         if (isTicked) drawFrame(context, placement, accent);
         drawTick(context, placement, isTicked, accent);
         if (hasTouch && !isSmall) drawLookButton(context, arrows, placement);
-        if (groups && bestIds.has(id)) drawBest(context, placement, hasTouch && !isSmall);
+        if (groups && bestIdsNow.has(id)) drawBest(context, placement, hasTouch && !isSmall);
         // Below the tick if there is no room beside it.
         const lockTop = placement[2] < TICK_SIZE * 2 + 16 ? placement[3] - TICK_SIZE - 6 : 6;
         if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + lockTop, TICK_SIZE);

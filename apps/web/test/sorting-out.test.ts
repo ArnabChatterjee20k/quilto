@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FaceBox } from "@quilto/engine";
-import { doubtText, groupsWith, kindsText, sortOut, sortText } from "../src/sorting-out.ts";
+import { doubtAmong, doubtText, groupsWith, kindsText, sortOut, sortText } from "../src/sorting-out.ts";
 import type { MeasuredPhotos, SortGroup } from "../src/sorting-out.ts";
 
 interface Known {
@@ -167,4 +167,13 @@ test("a group says that nothing is ticked only while nothing in it is", () => {
   expect(text({ ...all, doubt: "faces to come" })).toBe("Still comparing, nothing is ticked yet");
   expect(text({ ...all, doubt: "faces to come" }, "b")).toBe("Still comparing");
   expect(text({ kind: "blurry", photoIds: ["a"] })).toBeUndefined();
+});
+
+test("photos that stay together after others were found in some keep a doubt that names those", () => {
+  const views: SortGroup = { kind: "alike", photoIds: ["a", "b", "c"] };
+  expect(doubtAmong(["a", "b", "c", "anna"], "a", [views])).toEqual({ doubt: "different people", doubtfulIds: ["anna"] });
+  expect(doubtAmong(["a", "b", "c", "anna"], "anna", [views])).toEqual({ doubt: "different people", doubtfulIds: ["a", "b", "c"] });
+  expect(doubtAmong(["a", "b", "c"], "a", [views])).toEqual({});
+  expect(doubtAmong(["a", "b", "c"], "a", [{ ...views, doubt: "faces unknown", doubtfulIds: ["c"] }])).toEqual({ doubt: "faces unknown", doubtfulIds: ["c"] });
+  expect(doubtAmong(["a", "b"], "a", [])).toEqual({ doubt: "different people", doubtfulIds: ["b"] });
 });

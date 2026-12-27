@@ -197,6 +197,13 @@ export function kindsText(groups: readonly SortGroup[]): string {
 export const suggestedIn = ({ kind, photoIds, doubtfulIds }: SortGroup, isChosen: (photoId: string) => boolean): readonly string[] =>
   kind === "alike" ? photoIds.slice(1).filter((id) => !doubtfulIds?.includes(id) && !isChosen(id)) : [];
 
+/** Of photos that stay together because the person has ticked some of them, though they turned out to be these `parts`. The others can show somebody whom the best one's part doesn't. */
+export function doubtAmong(photoIds: readonly string[], best: string, parts: readonly SortGroup[]): Pick<SortGroup, "doubt" | "doubtfulIds"> {
+  const own = parts.find((part) => part.photoIds.includes(best)), others = photoIds.filter((id) => id !== best && !own?.photoIds.includes(id));
+  if (others.length > 0) return { doubt: "different people", doubtfulIds: [...others, ...(own?.doubtfulIds ?? [])] };
+  return own?.doubt ? { doubt: own.doubt, doubtfulIds: own.doubtfulIds! } : {};
+}
+
 /** What stands beside a group, and what that has to do with its ticks as they are now. */
 export function doubtText({ doubt, doubtfulIds, photoIds }: SortGroup, isTicked: (photoId: string) => boolean): string | undefined {
   if (!doubt || !photoIds.some(isTicked)) return doubt && doubts[doubt] + nothingTicked[doubt];

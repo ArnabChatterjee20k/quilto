@@ -261,6 +261,50 @@ test("one line and one list are for the photos of all pages, and removing them i
   await expect(status(page)).toHaveText("5 photos, in 3 groups");
 });
 
+test("once the best one is gone, one of those left stays out of the group's button", async ({ page }) => {
+  await add(page, (await photosToSort(page)).slice(0, 3)); // All alike.
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await page.getByRole("button", { name: "Untick all" }).click();
+  await page.keyboard.press("Home");
+  await expect(status(page)).toContainText("the best of 3 alike");
+  await page.keyboard.press("Space");
+  await page.locator("#remove-ticked").click();
+  await expect(count(page)).toHaveText("2 photos");
+  await page.getByRole("button", { name: "Tick all but the best" }).click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+});
+
+test("after an arrow key on a group's button, Space ticks the photo that was read out", async ({ page }) => {
+  await add(page, await photosToSort(page));
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Tick all, very dark" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(status(page)).toContainText("soft-0.jpg, blurry");
+  await page.keyboard.press("Space");
+  await expect(status(page)).toContainText("Ticked: soft-0.jpg");
+});
+
+test("one photo of somebody leaves the group of the same view when its face is found while that is open", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page), size = { width: 1200, height: 800, color: "#e0b020" };
+  await add(page, await generatePhotos(page, [
+    ...[0, 0.003, 0.006, 0.009].map((x, i): PhotoSpec => ({ ...size, name: `view-${i}.jpg`, scene: { place: 1, x } })),
+    { ...size, name: "anna.jpg", scene: { place: 1 }, faces: [[0.5, 0.4, 0.05]] },
+  ]));
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(list(page)).toHaveAttribute("aria-label", /^5 photos/);
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  bringFaceFinder();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 3 photos", LATER); // As when the groups are opened afterwards.
+  await expect(list(page)).toHaveAttribute("aria-label", /^4 photos/);
+});
+
 test("nothing is ticked until faces are found, nor where the people are others", async ({ page }) => {
   test.slow();
   const bringFaceFinder = await holdFaceFinder(page);
