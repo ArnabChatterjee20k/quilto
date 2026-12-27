@@ -52,6 +52,7 @@ import type { AllPhotos } from "./all-photos.ts";
 import type { Exporting } from "./exporting.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
 import type { SectionsState } from "./later-sections.ts";
+import { keepForLater } from "./without-connection.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
@@ -143,6 +144,8 @@ const SAY_CLOSING_AFTER_MS = 1000;
 const PREPARE_AFTER_MS = 100;
 /** After photos have arrived. */
 const LOAD_PARTS_AFTER_MS = 1000;
+/** The first visit must not be slower for it, so its photos come before. */
+const KEEP_FILES_AFTER_MS = 5000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -1454,6 +1457,7 @@ const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 loadSections(comeBack, noteSections);
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
+void Promise.allSettled([comeBack, sectionsReady]).then(() => setTimeout(keepForLater, KEEP_FILES_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.

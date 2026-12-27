@@ -1,6 +1,6 @@
 /**
  * Tries the built site where it will be, in a folder of a server: node test/site.ts [folder with the built site]
- * Adds photos, saves the picture and comes back, looks for the icons and the link preview, and what the home screen needs.
+ * Adds photos, saves the picture and comes back, also without a connection, looks for the icons and the link preview, and what the home screen needs.
  * Exits with 1 when something is missing or a photo is sent anywhere.
  */
 import { resolve } from "node:path";
@@ -64,6 +64,11 @@ try {
 
   const license = await page.request.get(new URL("licenses/yunet.txt", address).href);
   if (!license.ok()) problems.push("the license of the face finder is missing");
+
+  await page.waitForFunction(async () => Boolean(await caches.match(location.href)), null, { timeout: 60_000 });
+  await server.close();
+  await page.reload();
+  await page.locator("#photo-count", { hasText: "4 photos" }).waitFor();
   if (problems.length === 0) console.log(`The site works at ${address}`);
 } catch (error) {
   problems.push(String(error)); // Often because of one of those before.

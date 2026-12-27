@@ -19,7 +19,7 @@ await build({ root, logLevel: "warn" });
 const server = await preview({ root, logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
 const url = server.resolvedUrls!.local[0]!;
 // A profile on disk, as people have.
-const openBrowser = () => chromium.launchPersistentContext(join(folder, "profile"), { args: ["--enable-unsafe-swiftshader"], viewport: { width: 1440, height: 900 } });
+const openBrowser = () => chromium.launchPersistentContext(join(folder, "profile"), { args: ["--enable-unsafe-swiftshader"], viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
 let browser = await openBrowser();
 try {
   let page = await browser.newPage();

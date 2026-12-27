@@ -1,0 +1,194 @@
+import { cp, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+test.use({ serviceWorkers: "allow" });
+
+const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".woff2": "font/woff2" };
+const isChromium = !process.env["QUILTO_BROWSER"];
+
+/** A website of its own, because the connection has to go for the browser itself, too. */
+let site: { folder: string; server: Server; port: number; answer: "all" | "no page" | "error"; asked: string[] };
+let pageErrors: Error[];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  const folder = await mkdtemp(join(tmpdir(), "quilto-site-"));
+  await cp(`${import.meta.dirname}/../dist`, folder, { recursive: true });
+  const server = createServer(async ({ url }, response) => {
+    const path = new URL(url!, "http://localhost").pathname;
+    site.asked.push(path);
+    if (path === "/" && site.answer === "no page") return; // Nothing comes, and nothing fails.
+    if (path === "/" && site.answer === "error") return void response.writeHead(503, { "content-type": "text/html" }).end("Unavailable");
+    const file = await readFile(site.folder + (path === "/" ? "/index.html" : path)).catch(() => undefined);
+    response.writeHead(file ? 200 : 404, { "content-type": types[path === "/" ? ".html" : extname(path)] ?? "application/octet-stream", "cache-control": "max-age=600" }).end(file);
+  });
+  site = { folder, server, port: 0, answer: "all", asked: [] };
+  await connect();
+});
+test.afterEach(async () => {
+  disconnect();
+  await rm(site.folder, { recursive: true });
+  expect(pageErrors).toEqual([]);
+});
+
+async function connect(): Promise<void> {
+  await new Promise<void>((resolve) => site.server.listen(site.port, resolve));
+  site.port = (site.server.address() as AddressInfo).port;
+}
+function disconnect(): void {
+  site.server.close();
+  site.server.closeAllConnections();
+}
+const address = () => `http://localhost:${site.port}/`;
+
+/** Its main script has another name, as after a change. */
+async function publishAnother(): Promise<void> {
+  const name = (await readdir(`${site.folder}/assets`)).find((name) => /^index-.*\.js$/.test(name))!;
+  await rename(`${site.folder}/assets/${name}`, `${site.folder}/assets/index-NEWERONE.js`);
+  const paths = (await readdir(site.folder, { recursive: true })).filter((path) => /\.(js|html)$/.test(path));
+  for (const path of paths) {
+    const text = await readFile(join(site.folder, path), "utf8");
+    if (text.includes(name)) await writeFile(join(site.folder, path), text.replaceAll(name, "index-NEWERONE.js"));
+  }
+}
+
+const mainScript = (page: Page) => page.evaluate(() => document.querySelector<HTMLScriptElement>("script[type=module][src]")!.src.split("/").pop()!);
+/** The main script of the page that opens without a connection. */
+const keptScript = (page: Page) => page.evaluate(async () => {
+  const answer = await caches.match(location.origin + "/");
+  return /assets\/(index-[^"]+\.js)/.exec(await answer?.text() ?? "")?.[1];
+});
+const keptNames = (page: Page) => page.evaluate(async () => (await (await caches.open("quilto-files")).keys()).map(({ url }) => url.split("/").pop()!));
+const untilKept = async (page: Page) => expect.poll(() => keptScript(page), { timeout: 60_000 }).toBe(await mainScript(page));
+
+async function addPhotos(page: Page): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color, face: [0.5, 0.5, 0.3] }))));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+}
+
+test("after one visit, the page opens and reloads without a connection, with the kept collage, and still saves", async ({ page, context }) => {
+  test.slow();
+  await page.goto(address());
+  await addPhotos(page);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await untilKept(page);
+  disconnect();
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+  await page.close();
+
+  const another = await context.newPage();
+  another.on("pageerror", (error) => pageErrors.push(error));
+  await another.goto(address());
+  await expect(another.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+  await expect(another.locator("#part-missing")).toBeHidden();
+  await another.locator("#export").click();
+  const [download] = await Promise.all([another.waitForEvent("download", { timeout: 30_000 }), another.locator("#save-picture").click()]);
+  expect(await download.failure()).toBeNull();
+  await expect(another.locator("#keeping")).toHaveText("Kept on this device");
+});
+
+test("a visit without photos is enough, and what was used of the rest is there too", async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await untilKept(page);
+  expect((await keptNames(page)).filter((name) => /^(video-worker|surface-worker)/.test(name))).toEqual([]); // It stays small.
+  await addPhotos(page);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
+  await expect.poll(async () => (await keptNames(page)).some((name) => name.startsWith("surface-worker")), { timeout: 30_000 }).toBe(true);
+  disconnect();
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+});
+
+test("a new version opens at once and takes the place of the one before, which goes", async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await untilKept(page);
+  const before = await mainScript(page);
+  disconnect();
+  await publishAnother();
+  await page.reload();
+  expect(await mainScript(page)).toBe(before);
+  await connect();
+  await page.reload();
+  expect(await mainScript(page)).toBe("index-NEWERONE.js");
+  await untilKept(page);
+  await expect.poll(() => keptNames(page)).not.toContain(before);
+  disconnect();
+  await page.reload();
+  expect(await mainScript(page)).toBe("index-NEWERONE.js");
+  await expect(page.locator("#empty")).toBeVisible();
+});
+
+test("a new version that isn't there completely leaves the one before for a visit without a connection", async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await untilKept(page);
+  const before = await mainScript(page);
+  await publishAnother();
+  const missing = (await readdir(`${site.folder}/assets`)).find((name) => name.startsWith("photomosaic-worker"))!;
+  await writeFile(`${site.folder}/offline-worker.js`, (await readFile(`${site.folder}/offline-worker.js`, "utf8")).replaceAll(missing, "photomosaic-worker-NEWERONE.js"));
+  site.asked = [];
+  await page.reload();
+  expect(await mainScript(page)).toBe("index-NEWERONE.js");
+  await expect.poll(() => site.asked, { timeout: 60_000 }).toContain("/assets/photomosaic-worker-NEWERONE.js");
+  await page.waitForTimeout(500);
+  expect(await keptScript(page)).toBe(before);
+  disconnect();
+  await page.reload();
+  expect(await mainScript(page)).toBe(before);
+  await expect(page.locator("#empty")).toBeVisible();
+});
+
+for (const answer of ["no page", "error"] as const) test(`when the website gives ${answer === "error" ? "an error" : "no answer"}, the kept page opens`, async ({ page }) => {
+  test.slow();
+  await page.goto(address());
+  await untilKept(page);
+  site.answer = answer;
+  await page.reload({ timeout: 20_000 });
+  await expect(page.locator("#empty")).toBeVisible();
+});
+
+test("without room for the files, or where the browser refuses, everything else works", async ({ page, context }) => {
+  test.slow();
+  if (isChromium) {
+    const session = await context.newCDPSession(page);
+    await session.send("Storage.overrideQuotaForOrigin", { origin: address().slice(0, -1), quotaSize: 600_000 });
+    await page.goto(address());
+    await expect.poll(() => site.asked.filter((path) => path === "/").length, { timeout: 60_000 }).toBe(2); // It tried.
+    await page.waitForTimeout(3000);
+    expect(await keptScript(page)).toBeUndefined();
+    await expect(page.locator("#empty")).toBeVisible();
+    await session.send("Storage.overrideQuotaForOrigin", { origin: address().slice(0, -1) });
+  }
+  const refused = await context.newPage();
+  refused.on("pageerror", (error) => pageErrors.push(error));
+  await refused.addInitScript(() => {
+    navigator.serviceWorker.register = () => Promise.resolve().then(() => {
+      Object.assign(window, { hasTried: true });
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    });
+  });
+  await refused.goto(address());
+  await refused.waitForFunction(() => "hasTried" in window, null, { timeout: 30_000 });
+  await addPhotos(refused);
+});
+
+test("the desktop app keeps no files, because it brings them along", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    window.saveFile = async () => undefined as never;
+  });
+  await page.goto(address());
+  await expect(page.locator("#export")).toBeVisible({ visible: false });
+  await page.waitForTimeout(9000);
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+});
