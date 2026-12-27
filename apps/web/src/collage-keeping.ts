@@ -38,6 +38,8 @@ const LAST_OPEN_ID = "last-open-collage";
 const LAST_IN_FRONT = "last-in-front";
 /** The same one, as long as it has photos. Only a message needs it. */
 const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
+/** The one that had several pages last. So the page can load what it needs for them at once, without waiting for the storage. */
+const LAST_WITH_PAGES_ID = "last-collage-with-pages";
 /** The copy that was just made. Only the page that starts for it says so. */
 const NEW_COPY_ID = "new-copy";
 /** What this page had added before it started again because another tab had changed the collage meanwhile. */
@@ -75,7 +77,7 @@ export interface PageThatStays {
    * nothing is opened or kept any more.
    */
   sayNotLoaded(): boolean;
-  /** A collage comes, and this is all that is known of it. The page can load what it needs side by side with it. */
+  /** A collage comes, and this is all that is known of it. The page can load what it needs side by side with it. Called with the start if a note says it, and again once the storage does. */
   loadAhead(coming: { readonly hasPages: boolean }): void;
   /** Resolves once all parts of the page are there that these choices can't be shown without. Undefined when they are. */
   untilShowable(choices: CollageChoices): Promise<unknown> | undefined;
@@ -322,6 +324,15 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     } catch {}
   }
 
+  function notePagesOf({ pages }: CollageChoices): void {
+    if (!ownId || inSecond) return;
+    try {
+      const isNoted = localStorage.getItem(LAST_WITH_PAGES_ID) === ownId;
+      if (pages && !isNoted) localStorage.setItem(LAST_WITH_PAGES_ID, ownId);
+      else if (!pages && isNoted) localStorage.removeItem(LAST_WITH_PAGES_ID);
+    } catch {}
+  }
+
   function forgetPhotosOf(id: string): void {
     try {
       if (localStorage.getItem(LAST_WITH_PHOTOS_ID) === id) localStorage.removeItem(LAST_WITH_PHOTOS_ID);
@@ -344,6 +355,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     ask({ task: "keep choices", ...sent });
     written = workerHas = unwritten;
     unwritten = undefined;
+    notePagesOf(written);
     // From these two, the worker always tells a new one.
     isStateOld = (state.kind === "empty" || state.kind === "kept");
   }
@@ -420,6 +432,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     if (id) rememberId(ownId = id);
     written = opened = workerHas = choices;
     isStored = choices !== undefined;
+    if (choices) notePagesOf(choices);
     if (choices) unwritten = undefined; // It would be written over the collage that was opened.
     sent = undefined;
     areSentStored = true;
@@ -694,7 +707,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       try {
         const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
         hasPhotosKept = withPhotosId !== null;
-        hasPhotosComing = hasPhotosKept && withPhotosId === (ids.wantedId ?? ids.lastOpenId);
+        const comingId = ids.wantedId ?? ids.lastOpenId;
+        hasPhotosComing = hasPhotosKept && withPhotosId === comingId;
+        if (comingId !== undefined && localStorage.getItem(LAST_WITH_PAGES_ID) === comingId) thisPage.loadAhead({ hasPages: true });
         wasInSecond = sessionStorage.getItem(placeOf(WANTED_ID, true)) !== null;
       } catch {}
       ask({ ...openRequest(ids), inSecond: false, hasSecond: hasNotedSecond(), isBack: false });

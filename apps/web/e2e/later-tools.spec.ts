@@ -24,8 +24,12 @@ test("a kept collage with several pages is asked for with its tools, and is firs
   await kept(page);
   const bring = await hold(page);
   const asked = page.waitForRequest(LATER);
+  await page.context().route(/\/assets\/keeping-worker-/, async (route) => {
+    await asked; // They come beside the storage, not after it has told what the collage is.
+    await route.continue();
+  });
   await page.reload();
-  await asked; // Before the collage is there, and without a press.
+  await asked;
   await expect(page.locator("#opening")).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(500);
   await expect(page.locator("#photo-count")).toBeHidden();
