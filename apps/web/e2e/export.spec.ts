@@ -28,6 +28,8 @@ const photos: readonly PhotoSpec[] = [
 /** Upright. */
 const sizes = photos.map(({ width, height, orientation }) => (orientation === 6 ? { width: height, height: width } : { width, height }));
 
+/** Once the filters are open, Firefox on GitHub's Macs, which draws without a graphics card, answers no click for more than two minutes. The other browsers do these tests. */
+const MINUTES_FOR_FILTERS = "Without a graphics card, Firefox takes minutes for the filters (#1334)";
 let pageErrors: Error[];
 /** Firefox draws without a graphics card on GitHub's Macs, so a collage takes it many seconds. */
 let mostWait: number;
@@ -86,7 +88,8 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
     });
 });
 
-test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page }) => {
+test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
   test.setTimeout(6 * mostWait);
   await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
@@ -106,7 +109,8 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await expectSavedAsShown(page, 0.002);
 });
 
-test("effects are in the saved picture as on the screen", async ({ page }) => {
+test("effects are in the saved picture as on the screen", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
   test.setTimeout(6 * mostWait);
   await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
@@ -1224,7 +1228,8 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await exportPicture(page, "PNG", "Quick share");
 });
 
-test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
   test.setTimeout(6 * mostWait);
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
@@ -1255,7 +1260,8 @@ test("canceling stops all workers that change the colors of a poster, and the ne
 });
 
 for (const [when, script] of [["at its start", `throw new Error("on purpose");`], ["with its first rows", `onmessage = () => { throw new Error("on purpose"); };`]] as const)
-  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", MINUTES_FOR_FILTERS);
     test.setTimeout(6 * mostWait);
     await beforePictureWorker(page, `{
       const { Worker } = self;
