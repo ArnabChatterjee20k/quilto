@@ -59,7 +59,7 @@ export interface Freeform {
    */
   arrangementIn(before: CollageChoices, after: CollageChoices): Arrangement | null;
   /** The photos that aren't where the layout had them that Freeform started from. All, when nobody knows that any more. */
-  readonly movedIds: ReadonlySet<string>;
+  movedIn(choices: CollageChoices): ReadonlySet<string>;
   /** What this one was made from in another size, or itself. */
   firstOf(arrangement: Arrangement | null): Arrangement | null;
   /** What to write down when photos come or go, so the others stay where they are. Null if nothing was changed by hand. */
@@ -145,19 +145,21 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
   const inside = (choices: CollageChoices, { width, height }: CanvasSize) => ({ ...choices, size: { width, height, unit: "px" as const }, collageFrame: null, margin: marginFor(choices) });
   const startedFrom = (first: Arrangement, choices: CollageChoices): CollageChoices => ({ ...choices, ...startingLayout(first, choices), arrangement: null });
 
-  let moved: { arrangement: Arrangement | null; photoIds: ReadonlySet<string> } = { arrangement: null, photoIds: new Set() };
-  function movedIds(): ReadonlySet<string> {
-    const { choices } = editing;
+  const moved = new WeakMap<Arrangement, ReadonlySet<string>>();
+  function movedIn(choices: CollageChoices): ReadonlySet<string> {
     const arrangement = choices.isFreeform ? firstOf(choices.arrangement) : null;
-    if (moved.arrangement === arrangement) return moved.photoIds;
-    const start = arrangement?.startedIn && inside(startedFrom(arrangement, choices), arrangement);
+    if (!arrangement) return new Set();
+    const known = moved.get(arrangement);
+    if (known) return known;
+    const start = arrangement.startedIn && inside(startedFrom(arrangement, choices), arrangement);
     const before = new Map(start && layOut(start, now.photosOf(start)).tiles.map((tile) => [tile.photoId, tile]));
     const isWhereItWas = (tile: Tile) => {
       const old = before.get(tile.photoId);
       return old !== undefined && (["x", "y", "width", "height", "angle"] as const).every((part) => Math.abs(old[part] - tile[part]) < 1);
     };
-    moved = { arrangement, photoIds: new Set(arrangement?.tiles.filter((tile) => !isWhereItWas(tile)).map(({ photoId }) => photoId)) };
-    return moved.photoIds;
+    const photoIds = new Set(arrangement.tiles.filter((tile) => !isWhereItWas(tile)).map(({ photoId }) => photoId));
+    moved.set(arrangement, photoIds);
+    return photoIds;
   }
 
   const arrangementNow = () => handMade() ?? fromLayout();
@@ -219,9 +221,7 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       return anew ? made(anew, first) : first;
     },
     firstOf,
-    get movedIds() {
-      return movedIds();
-    },
+    movedIn,
     get kept() {
       return editing.choices.isFreeform ? handMade() : editing.choices.arrangement;
     },
