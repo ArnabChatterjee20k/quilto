@@ -13,6 +13,7 @@ const sheet = (page: Page) => page.locator("#share-dialog ui-dialog-content");
 const copyButton = (page: Page) => page.locator("#copy-link");
 const DAMAGED = "This link is cut off or changed, so its design can’t be opened. Ask for it again.";
 
+const friends: Page[] = [];
 let pageErrors: Error[], ownBrowser: Browser;
 test.beforeEach(async ({ page, browser }) => {
   ownBrowser = browser; // The one of a page isn't fitted to the tests.
@@ -27,7 +28,10 @@ test.beforeEach(async ({ page, browser }) => {
   });
   await page.goto("/");
 });
-test.afterEach(() => expect(pageErrors).toEqual([]));
+test.afterEach(async () => {
+  for (const friend of friends.splice(0)) await friend.context().close(); // Or it would slow down the next test.
+  expect(pageErrors).toEqual([]);
+});
 
 const copied = (page: Page) => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
 
@@ -56,6 +60,19 @@ const linesOfTitle = (picture: Locator) => picture.evaluate((image: HTMLImageEle
   const isWritten = above.map((row) => row.filter((color) => Math.max(...color) < 90).length > 2);
   return isWritten.filter((is, y) => is && !isWritten[y - 1]).length;
 });
+
+/** Black letters over bright photos, in the middle of the collage. */
+const linesInMiddle = async (page: Page) => {
+  const { x, y, width, height } = (await page.locator("#stage").boundingBox())!;
+  const shot = await page.screenshot({ clip: { x: x + width * 0.35, y: y + height * 0.3, width: width * 0.3, height: height * 0.4 } });
+  return page.evaluate(async (shot) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob()), context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data, width } = context.getImageData(0, 0, image.width, image.height);
+    const isWritten = Array.from({ length: image.height }, (_, y) => Array.from({ length: width }, (_, x) => (y * width + x) * 4).filter((at) => Math.max(data[at]!, data[at + 1]!, data[at + 2]!) < 60).length > 2);
+    return isWritten.filter((is, y) => is && !isWritten[y - 1]).length;
+  }, shot.toString("base64"));
+};
 
 /** The part of an address that a stranger could have written. */
 const hashOf = (page: Page, design: unknown) => page.evaluate(async (design) => {
@@ -89,6 +106,7 @@ async function designLink(page: Page, withTexts = false): Promise<string> {
 /** Another person, who has nothing from before. */
 async function friendWith(link: string): Promise<Page> {
   const friend = await (await ownBrowser.newContext()).newPage();
+  friends.push(friend);
   friend.on("pageerror", (error) => pageErrors.push(error));
   await friend.goto(link);
   return friend;
@@ -125,9 +143,9 @@ test("whoever opens the link sees that a design waits, and gets it with their ph
   test.slow();
   await makeDesign(page);
   const friend = await friendWith(await designLink(page, true));
-  await expect(start(friend)).toBeVisible();
+  await expect(start(friend)).toBeVisible(DRAWN);
   await friend.reload(); // It is still in the address.
-  await expect(start(friend)).toBeVisible();
+  await expect(start(friend)).toBeVisible(DRAWN);
   // The design is there with drawn photos, in place of the usual drawing.
   const picture = friend.getByRole("img", { name: "The design, with drawn photos" });
   await expect(picture).toBeVisible(DRAWN);
@@ -202,7 +220,6 @@ test("a preset on a table comes with its small things, and with several pages bo
   await expect(things).toHaveText(withThings);
   const friend = await friendWith(link);
   await expect(friend.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
-  await friend.context().close();
   await undoTitle(page, "Design from a link");
 
   // An empty page is no start page.
@@ -247,7 +264,19 @@ test("a design with a title is drawn as the collage has it, waits for all photos
   await friend.locator("#use-design").click();
   await undoTitle(friend, "Design from a link");
   await expect(friend.locator("#text-summary")).toHaveText(summary!); // Not two texts.
-  await friend.context().close();
+});
+
+test("a text from a link has the same lines in the collage before and after the page is loaded again", async ({ page }) => {
+  test.slow();
+  const text = { id: "t", words: "https://example.com/", x: 0.5, y: 0.5, width: 0.8, size: 0.09, angle: 0, align: "center", font: "montserrat", color: [0, 0, 0, 1], backing: { kind: "none" } };
+  const hash = await hashOf(page, { format: 1, withWords: true, choices: { layout: { kind: "grid", columns: 2 }, texts: [text] } });
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await expect(start(page)).toBeVisible();
+  await addPhotos(page, ["#f09090", "#90f090", "#9090f0", "#f0f090"]);
+  await expect.poll(() => linesInMiddle(page), DRAWN).toBe(1); // Without room for the whole word, it goes on in a second one.
+  await page.reload();
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+  await expect.poll(() => linesInMiddle(page), DRAWN).toBe(1);
 });
 
 test("a word in Hindi that the photos form arrives, drawn where the link is opened", async ({ page }) => {
@@ -292,7 +321,6 @@ test("a link that is cut off, changed or far too long says so, and nothing else 
   await expect(friend.locator("#damaged-design")).toHaveText(DAMAGED);
   await expect(friend.locator("#sample-photos")).toBeHidden(); // It stands in its place.
   await expect(friend.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
-  await friend.context().close();
 });
 
 test("nothing that a stranger wrote in a link is run or fetched", async ({ page }) => {
@@ -363,7 +391,7 @@ for (const width of [320, 390])
       expect(inside[0]! - inside[1]!).toBeGreaterThanOrEqual(12);
       const friend = await ownBrowser.newContext({ viewport: { width, height: 700 } }).then((context) => context.newPage());
       await friend.goto(link);
-      await expect(start(friend)).toBeVisible();
+      await expect(start(friend)).toBeVisible(DRAWN);
       expect(await friend.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await friend.context().close();
     });

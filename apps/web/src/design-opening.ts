@@ -5,6 +5,7 @@ import { canvasOf, photoIdsOfAllPages } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { setText } from "./set-text.ts";
+import { fitOnScreen } from "./text-fitting.ts";
 import { drawingOf } from "./word-drawings.ts";
 
 const lists = new Intl.ListFormat("en");
@@ -33,7 +34,11 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
 
   const forgetAddress = () => history.replaceState(history.state, "", location.pathname + location.search);
 
-  const withDesign = (design: Design) => (choices: CollageChoices) => ({ ...choices, ...changesFromDesign(design, choices, choices.photoIds.length) });
+  const withDesign = (design: Design) => (choices: CollageChoices) => {
+    const changes = changesFromDesign(design, choices, choices.photoIds.length);
+    changes.texts?.filter((text) => !choices.texts.includes(text)).forEach(fitOnScreen); // As in a kept collage: they can have been made while another font stood in for theirs.
+    return { ...choices, ...changes };
+  };
 
   function use(design: Design): void {
     editing.change("Design from a link", placedWell(withDesign(design)(editing.choices)));
