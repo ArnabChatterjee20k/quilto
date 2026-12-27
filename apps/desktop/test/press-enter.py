@@ -1,10 +1,10 @@
-"""Presses Enter in the topmost window with a title. Without a window manager, no window gets the keyboard by itself."""
+"""Presses Enter in the topmost window with a title, or Alt and O, for Open. Without a window manager, no window gets the keyboard by itself."""
 
 import sys
 from ctypes import CDLL, CFUNCTYPE, POINTER, byref, c_char_p, c_int, c_uint, c_ulong, c_void_p
 from time import sleep
 
-ENTER = 0xFF0D
+ENTER, ALT, O = 0xFF0D, 0xFFE9, 0x6F
 TO_PARENT = 2
 
 x11, xtest = CDLL("libX11.so.6"), CDLL("libXtst.so.6")
@@ -34,7 +34,9 @@ if not found:
 x11.XSetInputFocus(display, found[-1], TO_PARENT, 0)
 x11.XSync(display, 0)
 sleep(0.3)
-key = x11.XKeysymToKeycode(display, ENTER) & 0xFF
-for is_down in (1, 0):
-    xtest.XTestFakeKeyEvent(display, key, is_down, 0)
+keys = [x11.XKeysymToKeycode(display, key) & 0xFF for key in ((ALT, O) if "open" in sys.argv[2:] else (ENTER,))]
+for key in keys:
+    xtest.XTestFakeKeyEvent(display, key, 1, 0)
+for key in reversed(keys):
+    xtest.XTestFakeKeyEvent(display, key, 0, 0)
 x11.XSync(display, 0)

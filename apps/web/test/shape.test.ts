@@ -29,6 +29,13 @@ it("asks for the order once, and then everybody stays", () => {
   expect(withShapeOrder({ ...without, gap: 9 }, without, photosOf).layout).toEqual(without.layout);
 });
 
+it("gives the same places when the same shape is chosen again, also when nobody was known before", () => {
+  const layout = { kind: "shape", form: "heart" } as const;
+  const unknown = withShapeOrder({ ...grid, layout }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
+  expect(orderOf(unknown)).not.toEqual(orderOf(heart));
+  for (const before of [heart, unknown, inShape(grid, { layout: { kind: "shape", form: "star" } })]) expect(inShape(before, { layout: { ...layout } })).toEqual(heart);
+});
+
 it("puts the oldest photo where the arrow begins and the newest at its tip, and leaves alone what the person placed", () => {
   const arrow = inShape(grid, { layout: { kind: "shape", form: "arrow" } });
   const nobody = (choices: CollageChoices) => photosOf(choices).map(({ crop: _, ...photo }) => photo);
@@ -164,6 +171,18 @@ it("draws no shadow in a shape, and has less room for a gap than rows have", () 
   expect(collageFrom(withShadow, 30).photoStyle?.shadow).toBeUndefined();
   expect(collageFrom({ ...withShadow, isFreeform: true }, 30).photoStyle?.shadow).toBeDefined();
   expect(mostSpacing(heart, 400).gap).toBeLessThan(mostSpacing(grid, 400).gap);
+});
+
+it("ends the gap in letters where it stops getting wider, and draws a wider one that was kept as before", () => {
+  for (const words of ["50", "2027", "A&B"]) for (const size of ["Photo 3:2", "Story 9:16"] as const) {
+    const letters: CollageChoices = { ...grid, size, layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true } }, most = mostSpacing(letters, 30).gap;
+    const placed = (gap: number) => placeLayout(photosOf(letters), collageFrom({ ...letters, gap }, 30)).placements;
+    expect(most, words).toBeGreaterThan(3);
+    for (let gap = 3; gap < most; gap++) expect(placed(gap + 1), `${words}, ${gap}`).not.toEqual(placed(gap));
+    // What collages from before it ended there have.
+    const asked = { ...collageFrom(letters, 30), gap: 400 };
+    expect(placed(50)).toEqual(placeLayout(photosOf(letters), asked).placements);
+  }
 });
 
 it("reads a kept shape, and takes only what it can use", () => {

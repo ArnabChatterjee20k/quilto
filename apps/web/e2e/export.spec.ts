@@ -123,8 +123,8 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   });
 });
 
-for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
-  test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
+for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"], ["Number or letters", 40, "Border", "শ্রী♥"]] as const)
+  test(`${count} photos that form a ${words ?? form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
     test.setTimeout(120_000);
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
     // What is behind a picture's end makes each file another one.
@@ -134,6 +134,10 @@ for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters
     if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
     await shape.click({ timeout: 20_000 });
     await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
+    if (words) {
+      await page.getByLabel("Your number or letters").fill(words);
+      await expect(page.locator("#change-letters")).toContainText(words, { timeout: 20_000 });
+    }
     await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
     await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
@@ -711,10 +715,14 @@ test("Export says which photo is too small for its place in print, and shows it"
     await page.setViewportSize({ width, height });
     for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Cancel" }).focus();
-    await page.keyboard.press("Shift+Tab");
+    const goBack = async () => {
+      await page.keyboard.press("Shift+Tab");
+      const noteBelow = dialog.getByRole("button", { name: "Note below" }); // It is there while the note is out of sight.
+      if (await noteBelow.evaluateAll(([button]) => button !== undefined && button === document.activeElement)) await page.keyboard.press("Shift+Tab");
+    };
+    await goBack();
     await expect(dialog.getByRole("button", { name: "Save as a file…" })).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    if (await dialog.locator("#go-to-note").evaluate((button) => button === document.activeElement)) await page.keyboard.press("Shift+Tab"); // It is there while the note is out of sight.
+    await goBack();
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -934,6 +942,25 @@ test("Export doesn't promise a sharp print when the picture in the background is
   await page.keyboard.press("Escape");
   for (let i = 0; i < 3; i++) await undo.click();
   await expect(blur).toHaveValue("0"); // Export's blur was one step.
+});
+
+test("the note after saving names the page that was saved, also when another one is open by then", async ({ page }) => {
+  const letDraw = await holdSaving(page);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await page.locator("#spread-photos").click();
+  const pages = page.locator("#page-strip li button");
+  await expect(pages.nth(1)).toBeVisible();
+  const count = await pages.count();
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await choosePicture(page, "PNG", "Quick share");
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await page.locator("#save-picture").click();
+  await pages.nth(1).click();
+  await expect(page.locator("#photo-count")).toContainText(`Page 2 of ${count}`);
+  letDraw();
+  expect((await download).suggestedFilename()).toMatch(/^1 .+\.png$/);
+  await expect(page.locator("#saving-result-text")).toContainText(`The picture of page 1 of ${count} is now in`);
 });
 
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {

@@ -43,7 +43,8 @@ export interface CheckResult {
 declare global {
   interface Window {
     /** Those with `only` in their name. */
-    runChecks(only: string): Promise<CheckResult[]>;
+    checkNames(): string[];
+    runCheck(name: string): Promise<CheckResult>;
     /** Stops the browser's graphics process. From the runner. */
     stopGraphics(): Promise<void>;
     /** Draws a background while the graphics process stops, and returns what it says. */
@@ -616,8 +617,9 @@ for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2
       }
     };
 
-const inShape: Readonly<Record<string, Pick<Collage, "layout" | "photoStyle">>> = {
+const inShape: Readonly<Record<string, Pick<Collage, "layout" | "photoStyle"> & Partial<Pick<Collage, "canvas">>>> = {
   "letters": { layout: { kind: "shape", form: "letters", words: "5A" } },
+  "letters in two rows": { canvas: { width: 700, height: 1000 }, layout: { kind: "shape", form: "letters", words: "7ÉA2", isTall: true } },
   "letters with a wider edge": { layout: { kind: "shape", form: "letters", words: "5A" }, photoStyle: { frame: { kind: "border", width: 3, edge: 12, color: [1, 0.3, 0.8, 1] } } },
   "an arrow with two lines": { layout: { kind: "shape", form: "arrow" }, photoStyle: { frame: { kind: "double", width: 10, color: [0.1, 0.3, 0.4, 1] } } },
 };
@@ -1166,12 +1168,8 @@ window.drawWithoutGraphics = async (isStyled) => {
   }
 };
 
-window.runChecks = async (only) => {
-  const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries(checks).filter(([name]) => name.includes(only)))
-    results.push({ name, problem: await check().then(() => "", (error: unknown) => String(error)) });
-  return results;
-};
+window.checkNames = () => Object.keys(checks);
+window.runCheck = async (name) => ({ name, problem: await checks[name]!().then(() => "", (error: unknown) => String(error)) });
 /** On a plain color, which needs no graphics card by itself. */
 const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoFilters[4]!.adjustments })), crops: chosenCrops });
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });

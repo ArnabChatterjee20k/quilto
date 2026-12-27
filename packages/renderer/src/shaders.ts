@@ -245,9 +245,11 @@ uniform bool leavesOutPhotos;
 uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
 uniform float edgeAlongShape; // the wider edge of a frame there, on the canvas
 uniform int shapeFigureCount; // above 0 these figures cut all photos together
-uniform vec4 shapeFigures[${MOST_LETTERS}]; // from where to where on the canvas, and its first part and the one after its last
+uniform vec4 shapeFigures[${MOST_LETTERS}]; // how far to the right and down it is the nearest, and its first part and the one after its last
 uniform vec4 shapeParts[${MOST_SHAPE_PARTS * 2}];
 uniform int shapeKinds[${MOST_SHAPE_PARTS}];
+uniform highp sampler2D shapeMap; // or instead of parts, how far each cell of this box is outside, in cells
+uniform vec4 shapeMapArea; // the box on the canvas. Without a width there is no map
 out vec4 color;
 
 /** How far outside a hexagon around 0 a point is. It stands on a corner and touches all sides of its box. Negative inside. */
@@ -267,10 +269,15 @@ float outsideSide(vec2 point, vec2 from, vec2 to) {
   return (point.x * along.y - point.y * along.x) / max(length(along), 1e-6);
 }
 
-/** How far outside of the nearest figure a point of the canvas is, as in \`outsideFigures\`. Figures stand side by side. */
+/** How far outside of the nearest figure a point of the canvas is, as in \`outsideFigures\`. Figures stand side by side, in rows from the top. */
 float outsideShape(vec2 point) {
+  if (shapeMapArea.z > 0.0) {
+    float cell = shapeMapArea.w / float(textureSize(shapeMap, 0).y);
+    vec2 from = point - shapeMapArea.xy, nearest = clamp(from, vec2(cell * 0.5), shapeMapArea.zw - cell * 0.5);
+    return textureLod(shapeMap, nearest / shapeMapArea.zw, 0.0).r * cell + length(from - nearest);
+  }
   int figure = 0;
-  while (figure < shapeFigureCount - 1 && point.x * 2.0 > shapeFigures[figure].y + shapeFigures[figure + 1].x) figure++;
+  while (figure < shapeFigureCount - 1 && (point.x > shapeFigures[figure].x || point.y > shapeFigures[figure].y)) figure++;
   float least = 1e6, group = 1e6;
   int end = int(shapeFigures[figure].w);
   for (int i = int(shapeFigures[figure].z); i < end; i++) {

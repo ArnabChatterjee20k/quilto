@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
+import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
 import { comingYear, planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
@@ -21,7 +21,7 @@ describe("collagePresets", () => {
     expect(presetsInOrder.map((preset) => preset?.id).sort()).toEqual(collagePresets.map(({ id }) => id).filter((id) => !dropped.includes(id)).sort());
     expect(presetsInOrder[0]!.id).toBe("gallery"); // The look a collage starts with.
     const alike: string[] = [];
-    for (const group of [undefined, ...presetGroups]) presetsInOrder.filter((preset) => !group || preset.group === group).reduce((before, preset) => {
+    for (const shown of [presetsInOrder, ...presetGroups.map(presetsIn)]) shown.reduce((before, preset) => {
       if (before.layout.kind === preset.layout.kind) alike.push(`${before.name} and ${preset.name} have one layout`);
       const [one, other] = [before.background, preset.background];
       if (typeof one === "string" || typeof other === "string" ? one === other : JSON.stringify(one) === JSON.stringify(other)
@@ -33,6 +33,15 @@ describe("collagePresets", () => {
     const first = presetsInOrder.slice(0, 12);
     expect(new Set(first.map(({ layout }) => layout.kind)).size).toBeGreaterThanOrEqual(7);
     for (const group of presetGroups) expect(first.some((preset) => preset.group === group), group).toBe(true);
+  });
+
+  it("show the occasions that people need most often first, and all of each group", () => {
+    const occasions = presetsIn("Occasions").map(({ id }) => id);
+    const places = ["birthday", "love", "wedding", "baby", "graduation", "diwali", "new-year"].map((id) => occasions.indexOf(id));
+    expect(places[0]).toBe(0);
+    expect(places).toEqual(places.toSorted((one, other) => one - other));
+    expect(new Set(occasions.slice(0, places[3]! + 1))).toEqual(new Set(["birthday", "sweetheart", "love", "love-notes", "wedding", "anniversary", "our-day", "baby"]));
+    expect(presetGroups.flatMap((group) => presetsIn(group)).map(({ id }) => id).sort()).toEqual(presetsInOrder.map(({ id }) => id).sort());
   });
 
   it("start with the nineteen that were there first, and have at least four in each group", () => {
@@ -88,8 +97,9 @@ describe("collagePresets", () => {
   });
 
   it("Big number shows one digit with few photos, and two with many or none", () => {
-    const exampleWith = (count: number) => (lookOf(collagePresets.find(({ id }) => id === "big-number")!, photos(count)).layout as { example?: string }).example;
-    expect([0, 1, 23, 24, 200].map(exampleWith)).toEqual([undefined, "7", "7", undefined, undefined]);
+    const exampleWith = (count: number, isWide = false) => (lookOf(collagePresets.find(({ id }) => id === "big-number")!, { ...photos(count), isWide }).layout as { example?: string }).example;
+    expect([0, 1, 23, 24, 200].map((count) => exampleWith(count))).toEqual([undefined, "7", "7", undefined, undefined]);
+    expect([0, 1, 7, 8, 23, 24, 200].map((count) => exampleWith(count, true))).toEqual([undefined, "7", "7", "77", "77", undefined, undefined]);
   });
 
   it("have their spaces for all photos, also while only some are read", () => {

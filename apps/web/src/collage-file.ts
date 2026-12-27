@@ -1,3 +1,4 @@
+import { photoIdsOfAllPages } from "./collage-choices.ts";
 import { formatFor, isDate, pictureIdsOf, readCollage, writtenDown } from "./kept-collage.ts";
 import type { KeptCollage } from "./kept-collage.ts";
 
@@ -106,7 +107,7 @@ export async function readCollageFile(size: number, read: (start: number, end: n
     const { choices, places, changedAt, nameOf } = found;
     const now = Date.now();
     return {
-      collage: { choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places },
+      collage: { choices, photoNames: photoIdsOfAllPages(choices).map((id) => nameOf.get(id) ?? ""), places },
       changedAt: isDate(changedAt) && changedAt > 0 && changedAt <= now ? changedAt : now, pictures: listed,
     };
   } catch (error) {
