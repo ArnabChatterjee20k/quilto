@@ -86,7 +86,7 @@ describe("a link to a design", () => {
       const some = drawings.slice(i, i + 50);
       expect((await after({ stickers: some.map((drawing, k) => sticker(`s${k}`, { drawing })) })).stickers!.map(({ drawing }) => drawing)).toEqual(some);
     }
-    for (const layout of [{ kind: "scatter", prints: true }, { kind: "shape", form: "heart", isNeat: true }, { kind: "rows" }] as unknown as CollageChoices["layout"][]) expect(await after({ layout }), JSON.stringify(layout)).toMatchObject({ layout: { kind: layout.kind, ...("prints" in layout && { prints: true }), ...("form" in layout && { form: "heart", isNeat: true }) } });
+    for (const layout of [{ kind: "scatter", prints: true }, { kind: "shape", form: "heart", isNeat: true }, { kind: "justified", rows: 3 }, { kind: "grid", columns: 3, strips: "rows" }] as unknown as CollageChoices["layout"][]) expect(await after({ layout }), JSON.stringify(layout)).toMatchObject({ layout: { kind: layout.kind, ...("prints" in layout && { prints: true }), ...("form" in layout && { form: "heart", isNeat: true }) } });
     expect((await after({ texts: textFonts.map((font, i) => text(`t${i}`, { font })) })).texts!.map(({ font }) => font)).toEqual(textFonts);
     for (const kind of Object.keys(collageFrameKinds) as (keyof typeof collageFrameKinds)[]) expect(await after({ collageFrame: startingFrame(kind, startingChoices.background) }), kind).toMatchObject({ collageFrame: { kind } });
   });
