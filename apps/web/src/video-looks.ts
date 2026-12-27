@@ -226,9 +226,10 @@ const videoLooks = {
     const { still, put, stack, setRest, lastAt, arrive } = start(collage);
     const count = placements.length / 4, stops = stopsIn(collage);
     const shown = stops.slice(0, Math.max(1, Math.floor((CLOSE_UP_SHARE * lastAt) / LEAST_CLOSE_UP_SECONDS))).map(({ photo }) => photo);
-    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * lastAt - (isAll ? LEAVE_SECONDS + (collage.hasTexts ? CAPTIONS_COME_SECONDS : 0) : 0)) / shown.length);
+    const captionsCome = collage.hasTexts ? CAPTIONS_COME_SECONDS : 0;
+    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * lastAt - (isAll ? LEAVE_SECONDS + captionsCome : 0)) / shown.length);
     const rest = readingOrder(placements).filter((photo) => !shown.includes(photo));
-    const restFrom = shown.length * each, restComes = arrive(evenlyBetween(restFrom, Math.max(restFrom, lastAt - FLIGHT_SECONDS), rest.length), FLIGHT_SECONDS, restFrom + LEAVE_SECONDS);
+    const restFrom = shown.length * each, restComes = arrive(evenlyBetween(restFrom, Math.max(restFrom, lastAt - FLIGHT_SECONDS), rest.length), FLIGHT_SECONDS, restFrom + LEAVE_SECONDS + captionsCome);
     const middle = { x: canvas.width / 2, y: canvas.height / 2 };
     return (second) => {
       setRest(second);

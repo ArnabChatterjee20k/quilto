@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import type { PhotoFrame } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { hidesShadows, isLostOn, withFrame } from "./photo-style-choices.ts";
+import { hasColor, hidesShadows, isLostOn, withFrame } from "./photo-style-choices.ts";
 import type { FrameChoice } from "./photo-style-choices.ts";
 import { setText } from "./set-text.ts";
 import type { JoinDrags } from "./settings.ts";
@@ -12,11 +12,11 @@ export interface PhotoStylePanel {
   show(choices: CollageChoices, shape?: "Circles" | "Hexagons", isCut?: boolean): void;
 }
 
-/** The kinds of frames around each photo, in the Photo frame section. Their width and color are in Adjust. */
+/** The kinds of frames around each photo, in the section Frames. Their width and color are in Adjust. */
 export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags): PhotoStylePanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const frame = element<SegmentedControl>("frame");
-  const lostNote = element("frame-note");
+  const lostNote = element("frame-note"), toBorder = element("to-border");
   /** The last frame of each kind, so that going back to one brings its width and color along. */
   const earlier = new Map<FrameChoice, PhotoFrame>();
   joinDrags(frame, "Photo frame");
@@ -31,6 +31,8 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags): P
       if (shown) earlier.set(shown.kind, shown);
       const frameChoice = shown?.kind ?? "none";
       if (frame.value !== frameChoice) frame.value = frameChoice;
+      toBorder.hidden = !shown;
+      if (shown) setText(toBorder.querySelector("span")!, hasColor(shown) ? "Width and color" : "Width");
       const isLost = isLostOn(background, photoStyle);
       const plain = shown && (shape !== undefined || isCut) ? leftOut[shown.kind as keyof typeof leftOut] : undefined;
       const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape" || shown?.kind === "magnet");
