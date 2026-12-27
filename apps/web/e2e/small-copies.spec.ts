@@ -154,6 +154,7 @@ test("a photo that comes from its small copy is at its faces at once, without lo
     };
   });
   await page.reload();
+  // So long that no size on offer shows more than about 2,500 of its pixels from top to bottom, and the red half stays out of sight around the face. A shorter one shows some of it.
   const [photo] = await generatePhotos(page, [{ name: "face.jpg", width: 1200, height: 6000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]);
   const path = test.info().outputPath(photo!.name);
   await writeFile(path, photo!.buffer);
