@@ -1,6 +1,6 @@
 import type { Color } from "./background.ts";
 import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
-import { keptFont, textFonts, textLimits as limits, usableWords } from "./text.ts";
+import { hasScripts, keptFont, textFonts, textLimits as limits, usableWords } from "./text.ts";
 import type { CollageText, FirstPlace, MadeSmaller, TextBacking } from "./text.ts";
 import { usualAngle } from "./arrangement.ts";
 
@@ -66,6 +66,7 @@ function text(value: unknown, name: string): CollageText {
     ...(typeof from.followsBackground === "boolean" && from.hasUsualColor === true && { hasUsualColor: true }),
     ...(from.clearOfApps === true && { clearOfApps: true }),
     ...madeSmaller(from.madeSmaller),
+    ...(from.ownLetters === true && hasScripts(words) && { ownLetters: true }),
   };
 }
 

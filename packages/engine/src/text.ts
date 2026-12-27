@@ -89,7 +89,12 @@ export interface CollageText {
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
   readonly madeSmaller?: MadeSmaller;
+  /** Its Hindi and Bengali letters go with its font. Texts from before this was possible keep the device's letters until their words or font change. */
+  readonly ownLetters?: true;
 }
+
+/** Whether words have Hindi or Bengali letters, which none of `textFonts` has itself. */
+export const hasScripts = (words: string): boolean => /[\u0900-\u0963\u0966-\u09ff]/.test(words);
 
 /** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
 export const textLimits = {
@@ -147,7 +152,7 @@ const startingPlace = { x: 0.5, y: 0.5, width: 0.8, size: 0.08, angle: 0 };
 export function addText(texts: readonly CollageText[], text: CollageText): readonly CollageText[] {
   const isFull = texts.length >= textLimits.texts;
   const hasUsableId = text.id.length > 0 && text.id.length <= textLimits.idLength && !texts.some(({ id }) => id === text.id);
-  return isFull || !hasUsableId ? texts : [...texts, withinLimits(text, { ...text, ...startingPlace })];
+  return isFull || !hasUsableId ? texts : [...texts, withOwnLetters(withinLimits(text, { ...text, ...startingPlace }))];
 }
 
 /** Changes one text and keeps it within the limits. What is not a number stays as it was, and `undefined` takes away what a text can be without. Gives the same list when nothing changes. */
@@ -170,7 +175,12 @@ export function changeText(
     const isChanged = changed.words !== text.words || changed.font !== text.font || changed.angle !== text.angle || changed.backing.kind !== text.backing.kind;
     changed = { ...changed, madeSmaller: { ...others, ...(!isMoved && { first, ...(isChanged && { isChanged }) }) } };
   }
+  if (changed.words !== text.words || changed.font !== text.font) changed = withOwnLetters(changed);
   return isSame(text, changed) ? texts : texts.with(index, changed);
+}
+
+function withOwnLetters({ ownLetters: _, ...text }: CollageText): CollageText {
+  return hasScripts(text.words) ? { ...text, ownLetters: true } : text;
 }
 
 /** `before` has what to keep where a number isn't one. */
