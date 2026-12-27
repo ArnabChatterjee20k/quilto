@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, nearestTo, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
+import { cellAt, HEADING_HEIGHT, heightInWindow, indexAt, indexBeside, isOnLook, isOnTick, listAsCollage, nearestTo, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
 
 test("every place finds its photo again, and there is none between them", () => {
   for (const width of [320, 390, 600, 1120, 2400]) {
@@ -123,4 +123,31 @@ test("larger letters below the photos move the rows apart, and nothing where the
   const { x, y } = cellAt(larger, 7);
   expect(indexAt(larger, x + 1, y + larger.photoHeight + 6 + 2 * 27 - 1)).toBe(7);
   expect(placeList(1000, 390, 8, 80, 2, true, 27).height).toBe(placeList(1000, 390, 8, 80, 2, true).height);
+});
+
+test("groups begin in rows of their own, below a heading", () => {
+  const list = placeList(9, 390, 40, 80, 1, false, undefined, [4, 2, 3]); // Three beside each other.
+  const at = (index: number) => cellAt(list, index);
+  expect([0, 4, 6].map((index) => at(index).x)).toEqual([12, 12, 12]);
+  expect(at(0).y).toBe(40 + HEADING_HEIGHT);
+  expect(at(4).y).toBe(at(3).y + list.rowHeight + HEADING_HEIGHT);
+  expect(at(6).y).toBe(at(4).y + list.rowHeight + HEADING_HEIGHT);
+  for (let index = 0; index < 9; index++) {
+    expect(indexAt(list, at(index).x + 5, at(index).y + 5)).toBe(index);
+    expect(nearestTo(list, at(index).x + 5, at(index).y + 5)).toBe(index);
+  }
+  expect(indexAt(list, at(3).x + list.cellWidth + list.gap + 5, at(3).y + 5)).toBeUndefined(); // Beside the last one of the first group.
+  expect(indexAt(list, 20, at(4).y - 10)).toBeUndefined(); // On a heading.
+  expect(shownBetween(list, at(3).y + 1, at(4).y - 1)).toEqual([3, 4]);
+  expect(shownBetween(list, at(4).y - 1, at(6).y + 1)).toEqual([4, 9]);
+});
+
+test("the arrow keys go up and down through groups", () => {
+  const list = placeList(9, 390, 8, 80, 1, false, undefined, [4, 2, 3]);
+  const go = (index: number, step: -1 | 1) => indexBeside(list, index, step);
+  expect([0, 1, 2, 3, 4, 5].map((index) => go(index, 1))).toEqual([3, 3, 3, 4, 6, 7]);
+  expect([8, 7, 6, 5, 4, 3].map((index) => go(index, -1))).toEqual([5, 5, 4, 3, 3, 0]);
+  expect([go(7, 1), go(1, -1)]).toEqual([9, -1]);
+  const single = placeList(9, 390, 8, 80, 1);
+  expect([go(0, 1), indexBeside(single, 7, 1), indexBeside(single, 1, -1)]).toEqual([3, 10, -2]);
 });
