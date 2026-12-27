@@ -4,7 +4,7 @@ import { changeText, parseTexts } from "@quilto/engine";
 import { startingChoices, textsOf } from "../src/collage-choices.ts";
 import { INK, WHITE } from "../src/background-choices.ts";
 import { captionNote, textNote } from "../src/print-note.ts";
-import { isLostOnBackground, lookWhereItLands, partBesidePhotos } from "../src/unreadable-texts.ts";
+import { isLostOnBackground, isLostWhereItIs, lookWhereItLands, partBesidePhotos } from "../src/unreadable-texts.ts";
 
 const red: Color = [0.42, 0.14, 0.2, 1];
 const solid = (color: Color): Background => ({ kind: "solid", color, grain: 0 });
@@ -112,4 +112,35 @@ it("measures captions by the whole picture, also inside of a frame", () => {
   const inside = { canvas: { width: 500, height: 500 } };
   expect(captionNote([{ size: 8, isCut: false }], inside)).toBe("");
   expect(captionNote([{ size: 8, isCut: false }], { ...inside, within: { canvas: { width: 1000, height: 1000 }, x: 250, y: 250, corners: [0, 0] } })).toBe("1 caption is too small to read.");
+});
+
+/** The left part of the canvas in one color, and the rest in another. */
+function behind(left: number, right: number, part = 0.5, alpha = 255) {
+  const [width, height] = [100, 100];
+  return { width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => (i % 4 === 3 ? alpha : (i / 4) % width < width * part ? left : right)) };
+}
+
+it("finds letters that are as dark as the photos behind them, when that is most of them", () => {
+  const on = picture(solid(WHITE)), isLost = (color: Color, there: ReturnType<typeof behind>, kind?: CollageText["backing"]["kind"], words = at(500)) => isLostWhereItIs(letters(color, kind), words, on, there);
+  expect(isLost(INK, behind(20, 20))).toBe(true);
+  expect(isLost(WHITE, behind(20, 20))).toBe(false);
+  expect(isLost(WHITE, behind(240, 240))).toBe(true);
+  expect(isLost(INK, behind(20, 240, 0.6))).toBe(true);
+  expect(isLost(INK, behind(20, 240, 0.4))).toBe(false); // Most can be read.
+  for (const kind of ["box", "shadow", "outline"] as const) expect(isLost(INK, behind(20, 20), kind), kind).toBe(false);
+  expect(isLost(INK, behind(0, 0, 0.5, 0))).toBe(false); // Nobody knows what will be behind it.
+  expect(isLost(INK, behind(20, 20), "none", [])).toBe(false);
+  expect(isLost(INK, behind(20, 20), "none", at(500).map((word) => ({ ...word, hasEmoji: true })))).toBe(false);
+});
+
+it("looks in the right place in a frame around the collage", () => {
+  // The canvas begins in the middle of the whole picture.
+  const collage = { ...picture(solid(WHITE)).collage, within: { x: 1000, y: 0, canvas: { width: 2000, height: 1000 } } } as unknown as Collage;
+  expect(isLostWhereItIs(letters(INK), at(500), { collage, stickers: [] }, behind(20, 240))).toBe(false);
+  expect(isLostWhereItIs(letters(INK), at(500), { collage, stickers: [] }, behind(240, 20))).toBe(true);
+});
+
+it("says which texts are lost on the photos", () => {
+  expect(textNote([], [], ["With love"])).toBe("“With love” is hard to read where it is.");
+  expect(textNote([], ["Mia"], ["With love", "Us"])).toBe("“Mia” is hard to read on this background. 2 texts are hard to read where they are.");
 });
