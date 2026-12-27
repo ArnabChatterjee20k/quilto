@@ -75,6 +75,8 @@ export interface PageThatStays {
    * nothing is opened or kept any more.
    */
   sayNotLoaded(): boolean;
+  /** Undefined when the page can show it at once. */
+  untilShowable(choices: CollageChoices): Promise<void> | undefined;
   /** Whether leaving loses something that the page has, so it asked before. */
   readonly wouldLose: boolean;
   /** All photos and images that it could still need, with their originals. */
@@ -502,7 +504,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           inSecond = true;
           second.onerror = breakDown;
           second.onmessage = listen;
-          openLate({ ...opened, pictures: secondPictures, isNewCopy: opened.collageId === ids.newCopyId, inSecond: waiting });
+          whenShowable(opened, () => openLate({ ...opened, pictures: secondPictures, isNewCopy: opened.collageId === ids.newCopyId, inSecond: waiting }));
           for (const data of early!) listen({ data });
         };
         second.onerror = () => second.terminate();
@@ -591,7 +593,27 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         worker.postMessage({ ...openRequest({ wantedId: ownId, lastOpenId: undefined }), inSecond, hasSecond: !inSecond && hasNotedSecond(), isBack: true } satisfies KeepingRequest);
       };
       let waiting = setTimeout(wait, ANSWER_MS);
+      /** What arrived after a collage that the page can't show yet. Its thumbnails are for photos that the page doesn't know before. */
+      let held: KeepingNews[] | undefined;
+      const whenShowable = ({ choices }: OpenedCollage, open: () => void) => {
+        const showable = choices && thisPage.untilShowable(choices);
+        if (!showable) return open();
+        clearTimeout(waiting);
+        held = [];
+        void showable.then(async () => {
+          open();
+          await new Promise((resolve) => setTimeout(resolve)); // The page shows it a moment after it was told.
+          const news = held!;
+          held = undefined;
+          for (const data of news) take(data);
+        });
+      };
       const listen = ({ data }: { readonly data: KeepingNews }) => {
+        if (held) held.push(data);
+        else if ("opened" in data && !isGoingOn) whenShowable(data.opened, () => take(data));
+        else take(data);
+      };
+      const take = (data: KeepingNews) => {
         if ("leftAreDone" in data) return data.leftAreDone.forEach(forgetLeftChoices);
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);

@@ -1,5 +1,6 @@
 import { isSame, placeLayoutInSteps } from "@quilto/engine";
 import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
+import { hasPrints, lying } from "./lying-code.ts";
 import { insideOf, paperUnder, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
@@ -51,6 +52,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
       underway = undefined;
       one = { photos, collage, tiles: step.value };
     }
+    if (hasPrints(choices) && !lying()) return one; // Only until its code is there.
     remembered.unshift(one);
     remembered.length = Math.min(remembered.length, MOST_REMEMBERED);
     return one;

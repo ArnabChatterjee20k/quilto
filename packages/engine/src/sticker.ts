@@ -118,3 +118,6 @@ export function stickerTones([red, green, blue]: Color): Readonly<Record<Sticker
     white: [1, 1, 1, 1],
   };
 }
+
+/** Whether it belongs to a photo, whose edge it holds. */
+export const holdsPhoto = ({ drawing }: Pick<CollageSticker, "drawing">): boolean => drawing === "paper-tape" || drawing === "paper-clip";

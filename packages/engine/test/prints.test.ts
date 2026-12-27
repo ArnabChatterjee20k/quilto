@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { onItsPhoto, photoHeldBy, placeThings } from "../src/lying.ts";
 import { layPrints, MOST_BY_HAND } from "../src/prints.ts";
-import { collagePresets, photoArea, placeLayout, onItsPhoto, photoHeldBy, placeThings, presetsIn, stickerDrawings } from "../src/index.ts";
+import { collagePresets, photoArea, placeLayout, presetsIn, stickerDrawings } from "../src/index.ts";
 import type { Collage, CollageSticker, Photo, PhotoFrame, PrintsPutDown } from "../src/index.ts";
 
 const shapes = [[900, 600], [600, 900], [800, 800], [900, 1600], [1600, 900], [1000, 750], [750, 1000]] as const;
