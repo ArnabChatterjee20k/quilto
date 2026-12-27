@@ -1037,7 +1037,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       showResult(hasChanged && isShareable ? { ...shown, kind: "outdated" } : shown);
     }
     releaseUnused(made);
-    if (choices.way === "share" && isShareable && !hasChanged && navigator.userActivation?.isActive) void share(files, true);
+    const isAllAsAsked = missing.length === 0 && hasFonts && smallerSize === undefined; // Else the message has to be read first. The device's sheet would cover it.
+    if (choices.way === "share" && isAllAsAsked && isShareable && !hasChanged && navigator.userActivation?.isActive) void share(files, true);
   }
 
   /** After Cancel, about the files that are in the folder already. */
