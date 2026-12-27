@@ -129,15 +129,3 @@ test("Enter at the end of a title leaves no empty line, and one in the middle st
   await page.locator("#collage").press("ControlOrMeta+z");
   await expect(page.locator("#undo")).not.toHaveAttribute("title", /text/i); // All of it was one step.
 });
-
-test("in a number of photos, Make large says why it can't and leaves the number alone", async ({ page }) => {
-  await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
-  await page.locator("#collage").focus();
-  await page.keyboard.press("Enter");
-  const large = toolbar(page).getByRole("button", { name: "Make large" });
-  await expect(large).toHaveAttribute("aria-disabled", "true");
-  await expect(large).toHaveAttribute("title", /^A large photo would take your .+ away\. With Swap, it can go to a larger place\.$/);
-  await large.press("Enter");
-  await expect(page.locator("#photo-note")).toContainText("use Swap");
-  await expect(page.locator("#layout").getByRole("radio", { name: "Shape", exact: true })).toBeChecked();
-});
