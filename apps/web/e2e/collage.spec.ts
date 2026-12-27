@@ -603,18 +603,25 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
       ] as const)));
     }
 
-    // A message about saving comes on top of another one, and the collage makes room for it.
+    // A message about saving comes on top of another one, and the collage makes room for it. On a phone it is alone, or above the buttons of a photo.
+    const isPhone = (await page.locator("#stage").boundingBox())!.width < 600;
     const tall = { size: "Story 9:16" };
     for (const saving of ["saving", "saving-result"]) {
       await page.evaluate((saving) => {
         document.getElementById("saving-result-text")!.textContent = "Nothing was saved. Something went wrong. Try again, or pick a smaller size.";
         for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== saving;
       }, saving);
-      const { height } = (await page.locator(`#${saving}`).boundingBox())!;
-      const canvas = await wholeCanvas(page, tall, height + 10);
+      const { y, height } = (await page.locator(`#${saving}`).boundingBox())!;
+      const stage = (await page.locator("#stage").boundingBox())!;
+      const canvas = await wholeCanvas(page, tall, isPhone ? Math.max(0, stage.y + stage.height - y + 8 - 72) : height + 10);
       await expectColors(page, [[{ x: canvas.x + canvas.width / 2, y: canvas.y + 3 }, colors[0]!], [{ x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height + 3 }, "#161617"]]);
       for (const box of ["import-progress", "photo-toolbar", "skipped", undefined]) {
         const { message: upper, other } = await shownBoxes(page, saving, box);
+        if (isPhone && box === "photo-toolbar") continue; // Nothing is picked here, so the collage hasn't made room for both.
+        if (isPhone && box) {
+          await expect(page.locator(`#${box}`), `${box} waits`).toHaveCSS("visibility", "hidden");
+          continue;
+        }
         expect(upper.y, `${saving} above ${box}`).toBeGreaterThanOrEqual(canvas.y + canvas.height);
         if (other) expect(upper.y + upper.height, `${saving} above ${box}`).toBeLessThanOrEqual(other.y);
       }
@@ -922,6 +929,66 @@ test.describe("on a phone", () => {
     await expect(page.locator("#more-for-photo")).toBeHidden();
     await openMore(page);
     await expect(page.getByRole("button", { name: "Make small" })).toHaveAttribute("aria-disabled", "true"); // The only large one.
+  });
+
+  test("messages leave the collage its size, and never make it smaller twice", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(6).fill([400, 400])));
+    await importFinished(page, "6 photos");
+    await showSettings(page);
+    await page.evaluate(() => (document.getElementById("unreadable-names")!.hidden = true));
+    const show = (id: string, text?: string) => page.evaluate(({ id, text }) => {
+      const message = document.getElementById(id)!;
+      message.hidden = text === undefined;
+      if (text !== undefined) message.querySelector(":scope > span")!.textContent = text;
+    }, { id, text });
+    const settled = async () => {
+      for (let i = 0; i < 4; i++) await nextFrame(page);
+    };
+    // It has the place of the collage, although it isn't shown.
+    const collage = () => page.locator("#collage-edge").evaluate((edge: HTMLElement) => {
+      const { width, height, transform } = edge.style;
+      return { y: edge.parentElement!.getBoundingClientRect().y + new DOMMatrix(transform).f, width: parseFloat(width), height: parseFloat(height) };
+    });
+    const seen = () => page.locator("#stage > .message:visible").evaluateAll((all) => all.map(({ id }) => id));
+    const note = "2 people are cut off at the edge of their places, and 3 more are only half in sight in the photos of this collage.";
+
+    const open = (part: string) => page.locator(part).locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await open("#size");
+    for (const size of ["Story 9:16", "Banner 2:1"]) {
+      await page.getByRole("radio", { name: size }).click();
+      await settled();
+      const before = await collage();
+      await show("saving-result", "Your picture is now in Downloads.");
+      await settled();
+      expect(await seen()).toEqual(["saving-result"]);
+      expect(await collage(), size).toEqual(before);
+      await show("saving-result");
+
+      await show("everybody-note", note);
+      await settled();
+      const withNote = await collage();
+      expect(withNote.y + withNote.height).toBeLessThanOrEqual((await boxOf(page, "#everybody-note")).y);
+      if (size === "Banner 2:1") expect(withNote).toEqual(before); // There is room enough below it.
+      else expect(withNote.width).toBeLessThan(before.width);
+      // Each next one takes the place of the one before, which is back when it goes.
+      await show("saving-result", "Your picture is now in Downloads.");
+      await settled();
+      expect(await seen()).toEqual(["saving-result"]);
+      await show("removed", "Photo removed");
+      await settled();
+      expect(await seen()).toEqual(["removed"]);
+      expect(await collage(), size).toEqual(withNote);
+      await show("removed");
+      await settled();
+      expect(await seen()).toEqual(["saving-result"]);
+      await show("saving-result");
+      await settled();
+      expect(await seen()).toEqual(["everybody-note"]);
+      expect(await collage(), size).toEqual(withNote);
+      await show("everybody-note");
+      await settled();
+      expect(await collage(), size).toEqual(before);
+    }
   });
 
   test("a long message about saving stays above the buttons in Freeform, and off the collage", async ({ page }) => {
