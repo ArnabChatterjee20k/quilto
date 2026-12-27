@@ -37,23 +37,24 @@ const ACCENTED = /[^A-Z0-9&♥]/;
 const GAP_IN_STROKE = 1 / 8, LEAST_GAP = 1 / 360;
 /** How many of a letter's cells are in strokes thinner than the one that counts. */
 const THIN = 0.15;
-const widestGap = (coarse: readonly Raster[], area: Area) => Math.max(Math.max(area.width, area.height) * LEAST_GAP, thinStroke(coarse) * GAP_IN_STROKE);
+function* widestGap(coarse: readonly Raster[], area: Area): Generator<undefined, number> {
+  return Math.max(Math.max(area.width, area.height) * LEAST_GAP, (yield* thinStroke(coarse)) * GAP_IN_STROKE);
+}
 
 /** A slider asks for it several times in one frame. */
 let lastWidest: { readonly key: string; readonly map: DistanceMap | undefined; readonly gap: number } | undefined;
 
 /** Where the gaps between photos stop getting wider in this shape, if they do. */
-export function widestGapIn(form: ShapeForm, area: Area): number | undefined {
+export const widestGapIn = (form: ShapeForm, area: Area): number | undefined => inOneGo(widestGapInSteps(form, area));
+
+/** The same, with a stop after every small part of the work. Whoever asks for it after that has it at once. */
+export function* widestGapInSteps(form: ShapeForm, area: Area): Generator<undefined, number | undefined> {
   if (form.form !== "letters" || !form.isNeat || !(area.width > 0 && area.height > 0)) return undefined;
   const key = JSON.stringify([lettersOf(form), form.isTall, area]), map = form.drawn && mapOf(form.drawn);
   if (lastWidest?.key !== key || lastWidest.map !== map) {
-    const coarse = figuresIn(form, area, true).map((figure) => {
-      const steps = rasterOf(figure, FEWEST_LINES);
-      let step = steps.next();
-      while (!step.done) step = steps.next();
-      return step.value;
-    });
-    lastWidest = { key, map, gap: widestGap(coarse, area) };
+    const coarse: Raster[] = [];
+    for (const figure of figuresIn(form, area, true)) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
+    lastWidest = { key, map, gap: yield* widestGap(coarse, area) };
   }
   return lastWidest.gap;
 }
@@ -194,7 +195,7 @@ function* cutFor(count: number, usual: number, form: ShapeForm, area: Area, isNe
   const figures = figuresIn(form, area, true);
   const coarse: Raster[] = [];
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
-  const widest = isNeat ? widestGap(coarse, area) : Infinity;
+  const widest = isNeat ? yield* widestGap(coarse, area) : Infinity;
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches: Search[] = [], sharesPhotos = form.form === "letters" && ACCENTED.test(lettersOf(form)) && count < figures.length * ENOUGH_FOR_MARKS;
@@ -255,9 +256,10 @@ function* rasterOf(figure: Figure, lines: number): Generator<undefined, Raster> 
 }
 
 /** How thick the thin strokes are, on the canvas: each cell is in a stroke as thick as the shorter way through the figure there. */
-function thinStroke(rasters: readonly Raster[]): number {
+function* thinStroke(rasters: readonly Raster[]): Generator<undefined, number> {
   const thick: number[] = [];
   for (const { columns, lines, above, figure: { box } } of rasters) {
+    yield;
     const [across, down] = [box.width / columns, box.height / lines];
     const isIn = (line: number, column: number) => above[(line + 1) * columns + column]! > above[line * columns + column]!;
     const ways = new Float32Array(columns * lines);
@@ -272,6 +274,7 @@ function thinStroke(rasters: readonly Raster[]): number {
       from = line + 1;
     }
   }
+  yield;
   return thick.sort((one, other) => one - other)[Math.floor(thick.length * THIN)] ?? 0;
 }
 

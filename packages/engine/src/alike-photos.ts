@@ -2,6 +2,8 @@ import type { Thumbnail } from "./photo-colors.ts";
 
 /** Two photos count as alike when the part that both show is this similar, once it lies exactly over each other. 1 is the same picture. */
 const ALIKE = 0.72;
+/** With this much they are nearly the same picture, taken a moment later. Two people before the same wall are alike, but not that alike. */
+export const NEARLY_SAME = 0.9;
 /** So much of that is about small differences. A bright sky above something dark is the same in photos of many places, but not what is in it. */
 const DETAILS = 0.4;
 /** Only photos that are this similar where they fit best are laid exactly over each other. */
@@ -35,6 +37,13 @@ const [LIGHTS, HUES] = [4, 4];
 /** Colors are counted as if every photo was about this bright, because the next moment is often a little darker. Very dark ones only partly: there, colors are noise. */
 const [USUAL_LIGHTNESS, DARKEST] = [110, 30];
 
+/** An earlier photo that looks like this one. */
+export interface AlikePhoto {
+  readonly other: number;
+  /** From 0 to 1. `NEARLY_SAME` tells more. */
+  readonly likeness: number;
+}
+
 /** Brightness, blue to red, and purple to green, one after the other. */
 interface RoughPicture {
   readonly width: number;
@@ -67,7 +76,7 @@ type Warp = readonly [x: number, y: number, xAcross: number, xDown: number, yAcr
  * other, it gives the earlier ones that it looks like. When in doubt, photos count as different. It takes long, so it's for a worker.
  * The first `knownCount` photos were compared with each other before, and it starts after them.
  */
-export function* alikePhotos(samples: readonly Thumbnail[], knownCount = 0): Generator<readonly number[], void> {
+export function* alikePhotos(samples: readonly Thumbnail[], knownCount = 0): Generator<readonly AlikePhoto[], void> {
   const photos = samples.map(roughPhoto);
   for (let i = knownCount; i < photos.length; i++) {
     const photo = photos[i]!;
@@ -77,7 +86,10 @@ export function* alikePhotos(samples: readonly Thumbnail[], knownCount = 0): Gen
       if (sameColors >= SAME_COLORS) candidates.push({ other, sameColors });
     }
     candidates.sort((one, next) => next.sameColors - one.sameColors);
-    yield candidates.slice(0, MOST_COMPARED).flatMap(({ other }) => (showTheSame(photo, photos[other]!) ? [other] : []));
+    yield candidates.slice(0, MOST_COMPARED).flatMap(({ other }) => {
+      const likeness = likenessOf(photo, photos[other]!);
+      return likeness >= ALIKE ? [{ other, likeness }] : [];
+    });
   }
 }
 
@@ -140,18 +152,22 @@ function sameColorsIn(one: RoughPhoto, other: RoughPhoto): number {
   return same;
 }
 
-function showTheSame(one: RoughPhoto, other: RoughPhoto): boolean {
-  return bestPlaces(one, other).some((place) => {
+/** How much what both show is the same. 0 when that is clearly not much. */
+function likenessOf(one: RoughPhoto, other: RoughPhoto): number {
+  let most = 0;
+  for (const place of bestPlaces(one, other)) {
+    if (most >= ALIKE) break; // Places are in order, so another one would rarely be better.
     const { scale, x, y, likeness } = closerLook(one, other, place);
-    return likeness >= WORTH_LAYING_OVER && isAlikeAt(one, other, [x - 0.5, y - 0.5, scale, 0, 0, scale]);
-  });
+    if (likeness >= WORTH_LAYING_OVER) most = Math.max(most, likenessWhenLaidOver(one, other, [x - 0.5, y - 0.5, scale, 0, 0, scale]));
+  }
+  return most;
 }
 
 /** `start` is about where the first photo is in the other one. */
-function isAlikeAt(one: RoughPhoto, other: RoughPhoto, start: Warp): boolean {
+function likenessWhenLaidOver(one: RoughPhoto, other: RoughPhoto, start: Warp): number {
   const { warp, likeness } = laidOver(one.fine, other.fine, start);
-  if (isStretched(warp) || likeness * (1 - DETAILS) + DETAILS < ALIKE) return false;
-  return likeness * (1 - DETAILS) + compared(pointsInBoth(one.details, other.details, warp)).likeness * DETAILS >= ALIKE;
+  if (isStretched(warp) || likeness * (1 - DETAILS) + DETAILS < ALIKE) return 0;
+  return likeness * (1 - DETAILS) + compared(pointsInBoth(one.details, other.details, warp)).likeness * DETAILS;
 }
 
 /** Turning, and coming closer, don't stretch it. */

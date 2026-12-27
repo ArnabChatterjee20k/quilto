@@ -715,10 +715,14 @@ test("Export says which photo is too small for its place in print, and shows it"
     await page.setViewportSize({ width, height });
     for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Cancel" }).focus();
-    await page.keyboard.press("Shift+Tab");
+    const goBack = async () => {
+      await page.keyboard.press("Shift+Tab");
+      const noteBelow = dialog.getByRole("button", { name: "Note below" }); // It is there while the note is out of sight.
+      if (await noteBelow.evaluateAll(([button]) => button !== undefined && button === document.activeElement)) await page.keyboard.press("Shift+Tab");
+    };
+    await goBack();
     await expect(dialog.getByRole("button", { name: "Save as a file…" })).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    if (await dialog.locator("#go-to-note").evaluate((button) => button === document.activeElement)) await page.keyboard.press("Shift+Tab"); // It is there while the note is out of sight.
+    await goBack();
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -950,11 +954,12 @@ test("the note after saving names the page that was saved, also when another one
   const count = await pages.count();
   const download = page.waitForEvent("download", { timeout: 20_000 });
   await choosePicture(page, "PNG", "Quick share");
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
   await page.locator("#save-picture").click();
   await pages.nth(1).click();
   await expect(page.locator("#photo-count")).toContainText(`Page 2 of ${count}`);
   letDraw();
-  expect((await download).suggestedFilename()).toMatch(/ 1\.png$/);
+  expect((await download).suggestedFilename()).toMatch(/^1 .+\.png$/);
   await expect(page.locator("#saving-result-text")).toContainText(`The picture of page 1 of ${count} is now in`);
 });
 
