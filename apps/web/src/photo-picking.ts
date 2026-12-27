@@ -1,7 +1,7 @@
 import { largeCount, mostLarge } from "@quilto/engine";
-import type { Layout, Outline, Point, View } from "@quilto/engine";
+import type { Layout, Outline, Point, ShapeLayout, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
-import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, shapeIn, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { SWAP_PHOTOS } from "./editing.ts";
 import type { Editing } from "./editing.ts";
@@ -109,6 +109,11 @@ export const DIRECTIONS: Record<string, Point> = {
   ArrowDown: { x: 0, y: 1 },
 };
 
+function nameOfShape({ form, words, example }: ShapeLayout): string {
+  if (form !== "letters") return form;
+  return /^\p{Nd}*$/u.test(words ?? example ?? "") ? "number" : "letters";
+}
+
 /**
  * Picking a photo with its toolbar, and swapping two photos by dragging, with the toolbar or with the keyboard.
  * In Freeform, drags and arrow keys move, resize and turn the photo instead. While a photo is cropped, they move it in its frame.
@@ -212,6 +217,8 @@ export function createPhotoPicking(
 
   /** What the button would make of the photo, and why it can't. */
   function sizeChange(id: string): { size: "large" | "small"; whyNot?: string } {
+    const shape = shapeIn(editing.choices);
+    if (shape) return { size: "large", whyNot: `A large photo would take your ${nameOfShape(shape)} away. With Swap, it can go to a larger place.` };
     const large = largePhotos();
     const most = mostLarge(shown.count);
     if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
