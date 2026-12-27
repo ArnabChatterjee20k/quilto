@@ -2240,6 +2240,32 @@ test("Export names a text that has nearly the background's color", async ({ page
   await expect(page.locator("#text-ring")).toBeVisible();
 });
 
+test("Export names a text that is as dark as the photos behind it, and the choice of nothing behind it stays", async ({ page }) => {
+  await removeAllPhotos(page);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#202830", "#28201c", "#1c2420", "#241c28"].map((color, i) => ({ name: `dark-${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await addText(page, "With love");
+  const note = page.locator("#text-note"), backing = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  const inExport = async () => {
+    await page.locator("#export").click();
+    await expect(page.locator("#save-picture")).toBeVisible();
+    await page.waitForTimeout(500); // What is behind the letters is drawn first.
+  };
+  await page.getByRole("radio", { name: "Ink", exact: true }).click();
+  await inExport();
+  await expect(note).toBeHidden(); // Its box makes it clear.
+  await page.keyboard.press("Escape");
+  await backing("Nothing").click();
+  await inExport();
+  await expect(note).toHaveText("“With love” is hard to read where it is.");
+  await page.getByRole("button", { name: "Show the text" }).click();
+  await expect(page.locator("#text-ring")).toBeVisible();
+  await expect(backing("Nothing")).toBeChecked();
+  await page.getByRole("radio", { name: "White", exact: true }).click();
+  await inExport();
+  await expect(note).toBeHidden();
+});
+
 test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
   await addText(page, "Mia");
   const offered = () => page.locator("#text-colors [aria-label*=photos]").evaluateAll((colors) => colors.map((color) => color.outerHTML.match(/#[0-9a-f]{6}/i)?.[0]));

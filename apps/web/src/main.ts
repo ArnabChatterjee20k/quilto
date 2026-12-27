@@ -80,6 +80,7 @@ import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
+import type { PictureSize } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
@@ -729,11 +730,7 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
   get faces() {
     return facesInLight();
   },
-  async drawSmall(width, height) {
-    await matchedPhotos.allMatched(whatToMatch);
-    const { ids, placements, angles, tints } = drawn;
-    return ids.length === 0 ? undefined : renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf));
-  },
+  drawSmall: (width, height) => (drawn.ids.length === 0 ? Promise.resolve(undefined) : drawAsItIs({ width, height })),
 });
 const whatToMatch = () => ({ photoIds: allPhotoIds(), matching: editing.choices.matching });
 const matchedPhotos = createMatchedPhotos(library, () => {
@@ -999,6 +996,13 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
 void sectionsReady.then(() => (element<HTMLButtonElement>("show-all-photos").disabled = false));
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
+/** The background and the photos, from the copies on the screen. */
+async function drawAsItIs({ width, height }: PictureSize): Promise<ImageData | undefined> {
+  await matchedPhotos.allMatched(whatToMatch);
+  const { ids, placements, angles, tints } = drawn;
+  return renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf));
+}
+
 const pagePictures = later<PagePictures>(({ createPagePictures }) => createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) }), { prepare: () => { throw new Error("Export can’t be open yet"); } });
 /** No photo on it can be shown. */
 const isPageEmpty = ({ photoIds }: Pick<CollageChoices, "photoIds">) => library.photosOf(photoIds).length === 0;
@@ -1021,6 +1025,7 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
   },
+  drawBehindTexts: drawAsItIs,
   showWhyNot() {
     wantsToExport = true;
     showPageWithoutPhotos();

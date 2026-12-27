@@ -77,11 +77,11 @@ export function captionNote(captions: readonly Pick<PlacedCaption, "size" | "isC
   return [...about(cutCount, "doesn’t fit and ends in “…”", "don’t fit and end in “…”"), ...about(smallCount, "is too small to read", "are too small to read")].join(" ");
 }
 
-/** Says which texts reach over the collage's edge, and which have nearly the background's color. */
-export function textNote(cut: readonly string[], lost: readonly string[]): string {
-  const about = (words: readonly string[], what: string) =>
-    words.length === 0 ? [] : [words.length === 1 ? `“${quoted(words[0]!)}” is ${what}.` : `${words.length} texts are ${what}.`];
-  return [...about(cut, "cut off at the edge"), ...about(lost, "hard to read on this background")].join(" ");
+/** Says which texts reach over the collage's edge, which have nearly the background's color, and which are as light or dark as the photos behind them. */
+export function textNote(cut: readonly string[], lost: readonly string[], lostOnPhotos: readonly string[] = []): string {
+  const about = (words: readonly string[], what: string, whatOfMore = what) =>
+    words.length === 0 ? [] : [words.length === 1 ? `“${quoted(words[0]!)}” is ${what}.` : `${words.length} texts are ${whatOfMore}.`];
+  return [...about(cut, "cut off at the edge"), ...about(lost, "hard to read on this background"), ...about(lostOnPhotos, "hard to read where it is", "hard to read where they are")].join(" ");
 }
 
 function quoted(words: string): string {
