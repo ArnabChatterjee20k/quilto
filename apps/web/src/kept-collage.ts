@@ -253,6 +253,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   largePhotoIds: photoIds,
   layout,
   hasRoomBelowFaces: yesOrNo,
+  pageId: () => startingChoices.pageId,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
@@ -359,12 +360,12 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   });
   const openAt = before.length - first;
   const isKept = (i: number) => i === openAt || read[i] !== undefined || opened[i]!.choices.photoIds.length > 0;
-  const pagesFrom = (start: number, end: number) => opened.flatMap(({ choices, places }, i): Page[] => (i >= start && i < end && isKept(i) ? [{ ...ownOf(choices), ...(places && { places }) }] : []));
+  const pagesFrom = (start: number, end: number) => opened.flatMap(({ choices, places }, i): Page[] => (i >= start && i < end && isKept(i) ? [{ ...ownOf(choices), pageId: `${i}`, ...(places && { places }) }] : []));
   const [readBefore, readAfter] = [pagesFrom(0, openAt), pagesFrom(openAt + 1, opened.length)];
   const open = opened[openAt]!;
   return {
     ...open, nameOf: names, isRepaired: !isWhole || opened.some(({ isRepaired }) => isRepaired),
-    choices: { ...open.choices, pages: readBefore.length + readAfter.length > 0 ? { before: readBefore, after: readAfter } : null },
+    choices: { ...open.choices, pageId: `${openAt}`, pages: readBefore.length + readAfter.length > 0 ? { before: readBefore, after: readAfter } : null },
   };
 }
 

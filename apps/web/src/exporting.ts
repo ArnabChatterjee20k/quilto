@@ -57,7 +57,7 @@ export interface PageToExport {
   /** It has no photos that can be shown. */
   readonly isEmpty: boolean;
   readonly textsForName: readonly CollageText[];
-  readonly photoIds: readonly string[];
+  readonly id: string;
   /** Its original files at once, and the picture when its turn comes. */
   prepare(): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
 }
@@ -320,8 +320,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** The ones in the last save. */
   let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
-  /** Of the page that was open then. By these it is found again, also when it was moved. */
-  let savedPagePhotos: ReadonlySet<string> = new Set();
+  /** The page that was open then. */
+  let savedPageId = "";
   /** What the last save was asked for. */
   let choices: SaveChoices = { forSharing: false, pages: "this", isCollageFile: false, video: undefined, format: format.value as FileFormat, scale: scale.value as PictureScale };
   /** Of the video that is being made, in words. */
@@ -688,7 +688,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return announce(emptyText());
     }
     const [size, texts, now, pageNow] = [collage.size, collage.textsForName, new Date(), collage.page]; // Later, another page can be open, or another collage.
-    savedPagePhotos = new Set(openPage().photoIds);
+    savedPageId = openPage().id;
     const isOfSeveralPages = works.length > 1;
     const pageOf = (number: number) => pageNow && { ...pageNow, number };
     const nameOf = (scale: PictureScale, factor: number, page: PageOfPicture | undefined, own = texts) => pictureName(size, scale, factor, own, now, page);
@@ -1096,11 +1096,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dismissLater(outcome);
   }
 
-  /** Its number now, if any page still has its photos. */
-  function savedPage(): number | undefined {
-    const [best] = collage.pages().map(({ number, photoIds }) => ({ number, count: photoIds.filter((id) => savedPagePhotos.has(id)).length })).sort((a, b) => b.count - a.count);
-    return best && best.count > 0 ? best.number : undefined;
-  }
+  /** Its number now, unless it was removed. */
+  const savedPage = () => collage.pages().find(({ id }) => id === savedPageId)?.number;
 
   function showRemake({ kind }: Outcome): void {
     remakeButton.hidden = !["outdated", "graphics stopped"].includes(kind) || isOfEarlierCollage || (choices.pages === "this" && savedPage() === undefined);

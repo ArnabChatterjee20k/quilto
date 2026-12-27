@@ -129,6 +129,6 @@ function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
   return ownOf({
     ...withSpacesFor(choices, photoIds), layout: layoutFor(layoutAnew({ ...choices, isFreeform: false }), photoIds.length > 0),
     isFreeform: false, arrangement: null, keepLayout: keepLayout && !keepsLayoutForFreeform, keepsLayoutForFreeform: false,
-    lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [],
+    lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [], pageId: crypto.randomUUID(),
   });
 }

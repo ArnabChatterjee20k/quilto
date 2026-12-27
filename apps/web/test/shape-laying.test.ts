@@ -10,7 +10,10 @@ import type { ShapeLaying } from "../src/shape-laying.ts";
 /** As `isTyping`, whose file needs a page. */
 const isTyping = (label: string | undefined) => label === "Edit letters";
 
-beforeEach(() => void vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(crypto, "randomUUID").mockReturnValue("0-0-0-0-0"); // New pages are compared with each other.
+});
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
