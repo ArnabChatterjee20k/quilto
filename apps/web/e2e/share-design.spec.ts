@@ -415,3 +415,19 @@ for (const width of [320, 390])
       await friend.context().close();
     });
   });
+
+test("with Share in it, the whole header fits at every width", async ({ page }) => {
+  await add(page, 5);
+  for (const [width, height] of [[320, 568], [360, 664], [430, 932], [480, 320], [500, 664], [568, 320], [600, 340], [667, 375], [780, 900], [844, 390], [999, 700], [1000, 700]] as const) {
+    await page.setViewportSize({ width, height });
+    const edges = () => page.locator("header").evaluate((header) => {
+      const buttons = [...header.querySelectorAll("button")].map((button) => button.getBoundingClientRect()).filter((box) => box.width > 0);
+      return { past: Math.max(...buttons.map((box) => box.right)) > innerWidth - 6, narrow: buttons.some((box) => box.width < 44), high: header.getBoundingClientRect().height > 62,
+        covered: [...header.querySelectorAll("button:not(:disabled)")].filter((button) => {
+          const { left, right, top, height } = button.getBoundingClientRect();
+          return right > left && ![left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+        }).map(({ id }) => id) };
+    });
+    await expect.poll(edges, `${width} x ${height}`).toEqual({ past: false, narrow: false, high: false, covered: [] });
+  }
+});

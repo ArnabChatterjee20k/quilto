@@ -74,7 +74,7 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
       await say("Quilto couldn’t be loaded completely. Check your connection, then load the page again and choose your files once more.");
       expect.soft(await faults(page), "when the start fails").toEqual([]);
       await say("");
-      expect(await letterSize(page, "#empty button")).toBeCloseTo(17 * grown, 1);
+      expect(await letterSize(page, "#empty .choices button")).toBeCloseTo(17 * grown, 1);
       await addPhotos(page);
       expect.soft(await faults(page), "with photos").toEqual([]);
 

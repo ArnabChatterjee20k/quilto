@@ -4988,6 +4988,53 @@ body[data-keyboard] {
   }
 }
 
+/* Its word would take the room of the size and of where the collage is kept. */
+@media (width < 900px) {
+  #share {
+    justify-content: center;
+    min-width: 44px;
+  }
+
+  #share .wide {
+    display: none;
+  }
+}
+
+/* Below each other, the number of photos and the size fit beside all buttons. */
+@media (600px <= width < 900px) {
+  #collage-facts {
+    display: grid;
+    margin: -2px 0;
+  }
+
+  #photo-count,
+  header #show-size {
+    grid-area: 1 / 1;
+    padding: 0 22px 0 4px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  #photo-count {
+    align-self: start;
+    padding-top: 4px;
+    padding-right: 4px;
+    pointer-events: none;
+  }
+
+  header #show-size {
+    min-height: 48px;
+    padding-top: calc(1.25rem + 2px);
+    border: 0;
+    background: none;
+    text-align: start;
+  }
+
+  #show-size::after {
+    right: 6px;
+  }
+}
+
 /* Phones have a button for sharing, too. Then the way to a note gets its own row above the others. */
 @media (width < 480px) {
   ui-dialog-content {
@@ -5069,7 +5116,7 @@ body[data-keyboard] {
   }
 
   header button:not(.icon) {
-    padding: 0 9px;
+    padding: 0 8px;
   }
 }
 
@@ -5428,6 +5475,24 @@ body[data-keyboard] {
     max-width: none;
     margin: -2px 0; /* The header stays as high as it is. */
     background: none;
+  }
+
+  header #photo-count,
+  header #show-size {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  header #show-size {
+    padding-right: 22px;
+  }
+
+  #show-size::after {
+    right: 6px;
+  }
+
+  header button:not(.icon, #show-size) {
+    padding: 0 8px;
   }
 }
 
