@@ -70,8 +70,6 @@ export interface OnPhoto {
 }
 type Photos = Omit<AroundThings, "taken">;
 
-/** Whether it's something that belongs to a photo, like tape. */
-export const holdsPhoto = ({ drawing }: Pick<CollageSticker, "drawing">) => lying[drawing]?.at === "edge";
 const insideOf = ({ drawing }: Pick<CollageSticker, "drawing">) => (drawing === "paper-clip" ? 0.5 - CLIP_OUT : 0);
 /** From -180 up to 180. */
 const turnOf = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;

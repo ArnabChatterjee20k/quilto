@@ -1,5 +1,6 @@
-import { holdsPhoto, holdsWell, onItsPhoto, photoHeldBy } from "@quilto/engine";
+import { holdsWell, onItsPhoto, photoHeldBy } from "@quilto/engine/lying";
 import type { AroundThings, CollageSticker, OnPhoto } from "@quilto/engine";
+import { canBelongToPhoto } from "./lying-code.ts";
 
 export interface PlacedPhotos extends Omit<AroundThings, "taken"> {
   /** Which photo is in each place. */
@@ -13,9 +14,6 @@ export interface ThingsOnPhotos {
   /** Whether `follow` knows a photo for it. */
   isOnPhoto(sticker: CollageSticker): boolean;
 }
-
-/** Of one that didn't come with the preset, or got another color, the place tells. */
-export const canBelongToPhoto = (sticker: CollageSticker) => (sticker.fromPreset || sticker.findsPlace) === true && holdsPhoto(sticker);
 
 /**
  * Which photo it is isn't kept: it can be told from where the thing lies, as long as nothing has moved since. So it works for collages of any age,

@@ -1,5 +1,7 @@
-import type { Photo, Placements, PrintsPutDown } from "./collage.ts";
-import { photoArea } from "./photo-style.ts";
+import { notebookPaper } from "./background.ts";
+import type { Collage, Photo, Placements, PrintsPutDown } from "./collage.ts";
+import type { Area } from "./photomosaic.ts";
+import { photoArea, visiblePhotoStyle } from "./photo-style.ts";
 import type { PhotoFrame } from "./photo-style.ts";
 
 /** Up to this many are put down one by one. More lie in loose rows, where they stay easy to look at. */
@@ -64,6 +66,28 @@ function turnedSize(width: number, height: number, degrees: number): readonly [n
 function* rowsOf(count: number): Generator<readonly number[]> {
   if (count === 0) yield [];
   for (let first = 1; first <= count; first++) for (const others of rowsOf(count - first)) yield [first, ...others];
+}
+
+/** Where a text has a strip of its own. */
+interface Titled {
+  readonly top: boolean;
+  readonly bottom: boolean;
+}
+
+/** In a notebook, what is stuck in lies on the paper: beside the rings, and closer to the other edges. Unchanged where the page is turned or so small that little would be left of it. */
+function onPaper(area: Area, { background, canvas }: Collage, prints: PrintsPutDown | true, titled: Titled): Area {
+  if (prints !== "stuck in" || !("kind" in background) || background.kind !== "surface" || background.surface !== "notebook") return area;
+  const angle = (Math.abs((((background.angle % 360) + 540) % 360) - 180) * Math.PI) / 180; // To either side it takes as much room.
+  const left = canvas.width / 2 + (notebookPaper.left - notebookPaper.middle) * background.centimeter / Math.cos(angle) + (canvas.height / 2) * Math.tan(angle);
+  if (!(Math.cos(angle) > 0.9) || !(left > area.x) || left > canvas.width * 0.45) return area;
+  const less = area.x * 0.4, [above, below] = [titled.top ? 0 : less, titled.bottom ? 0 : less];
+  return { x: left, y: area.y - above, width: area.x + area.width + less - left, height: area.height + above + below };
+}
+
+/** How a layout with `prints` places its photos in the space that it has. */
+export function placePrints(photos: readonly Photo[], space: Area, collage: Collage, putDown: PrintsPutDown | true, titled: Titled, inRows: (area: Area) => Placements) {
+  const area = onPaper(space, collage, putDown, titled);
+  return layPrints(photos, area.x, area.y, area.width, area.height, visiblePhotoStyle(collage.photoStyle).frame, putDown, () => inRows(area));
 }
 
 /**

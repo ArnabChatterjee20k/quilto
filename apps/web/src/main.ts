@@ -115,7 +115,8 @@ import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
-import { canBelongToPhoto, createThingsOnPhotos } from "./things-on-photos.ts";
+import { askForLying, canBelongToPhoto, loadLying, lying, needsLying } from "./lying-code.ts";
+import type { ThingsOnPhotos } from "./things-on-photos.ts";
 import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
 import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
@@ -143,6 +144,8 @@ const SAY_CLOSING_AFTER_MS = 1000;
 const PREPARE_AFTER_MS = 100;
 /** After photos have arrived. */
 const LOAD_PARTS_AFTER_MS = 1000;
+/** What the last collage can't be shown without, when it couldn't be loaded. */
+const TRY_AGAIN_AFTER_MS = 5000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -816,9 +819,15 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
-const thingsOnPhotos = createThingsOnPhotos();
+let thingsOnPhotos: ThingsOnPhotos | undefined;
+/** Without its code, which a collage with a preset's things has from the start, they stay where they are. */
+const followPhotos: ThingsOnPhotos["follow"] = (stickers, photoIds, photos) => {
+  if (!thingsOnPhotos && lying()) thingsOnPhotos = lying()!.createThingsOnPhotos();
+  if (!thingsOnPhotos && stickers.some(canBelongToPhoto)) askForLying(requestFrame);
+  return thingsOnPhotos?.follow(stickers, photoIds, photos) ?? stickers;
+};
 const withThingsOnPhotos = (stickers: readonly CollageSticker[]) =>
-  thingsOnPhotos.follow(stickers, photosNow().map(({ id }) => id), { ids: drawn.ids, placements: drawn.placements, angles: drawn.angles, canvas: collageNow().canvas });
+  followPhotos(stickers, photosNow().map(({ id }) => id), { ids: drawn.ids, placements: drawn.placements, angles: drawn.angles, canvas: collageNow().canvas });
 
 /** The lists of stickers that were made here. Others were changed by somebody since the last step. */
 const followedOnPages = new WeakSet<readonly CollageSticker[]>();
@@ -853,7 +862,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return drawn;
   },
   withPhotos: withThingsOnPhotos,
-  isOnPhoto: thingsOnPhotos.isOnPhoto,
+  isOnPhoto: (sticker) => thingsOnPhotos?.isOnPhoto(sticker) === true,
   sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
@@ -1506,6 +1515,8 @@ async function bringBack(): Promise<void> {
       return [...photos, ...backgroundPictures.imagesNow()];
     },
   });
+  if (opened.isStillOpening) void loadLying().catch(() => undefined); // So that it's there once the storage answers.
+  if (opened.choices && needsLying(opened.choices)) await untilLying(() => clearTimeout(timer));
   clearTimeout(timer);
   const hasSaidSo = hasSaidOpening();
   element("opening").hidden = true;
@@ -1515,6 +1526,25 @@ async function bringBack(): Promise<void> {
   element("before-start").textContent = "";
   if (opened.isStillOpening) for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => (hasBegun = true), { capture: true, once: true });
   bringBackOpened(opened, hasSaidSo);
+}
+
+/** A collage on a surface is never shown before its photos can be placed. `noteMissing` is called when it takes a try more. */
+async function untilLying(noteMissing: () => void): Promise<void> {
+  const notLoaded = element("not-loaded");
+  while (!lying()) {
+    try {
+      await loadLying();
+    } catch {
+      noteMissing();
+      element("opening").hidden = true;
+      element("is-still-kept").hidden = notLoaded.hidden = false;
+      await new Promise((resolve) => {
+        setTimeout(resolve, TRY_AGAIN_AFTER_MS);
+        addEventListener("online", resolve, { once: true });
+      });
+    }
+  }
+  notLoaded.hidden = true;
 }
 
 /** Since the page started without waiting any longer for the storage, the person pressed something. */
@@ -1541,7 +1571,8 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
     keepingNotes.hideWaiting();
     const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
     saysWhenKept = !opened.inSecond && photoIdsOfAllPages(editing.choices).length > 0;
-    if (!hasPhotos && !(hasBegun && opened.choices)) {
+    const isPlaceable = !opened.choices || !needsLying(opened.choices) || lying() !== undefined;
+    if (!hasPhotos && !(hasBegun && opened.choices) && isPlaceable) {
       bringBackOpened(opened, true);
       if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
       return;
@@ -2494,7 +2525,7 @@ function pagesWithThingsOnPhotos(): CollageChoices["pages"] {
       return { ids, placements, angles, canvas };
     };
     const now = placedIn(choices, page), photoIds = library.photosOf(page.photoIds).map(({ id }) => id);
-    const following = thingsOnPhotos.follow(thingsOnPhotos.follow(then.stickers, photoIds, placedIn(before, then)), photoIds, now);
+    const following = followPhotos(followPhotos(then.stickers, photoIds, placedIn(before, then)), photoIds, now);
     if (isSame(following, page.stickers)) return page;
     followedOnPages.add(following);
     return { ...page, stickers: following };

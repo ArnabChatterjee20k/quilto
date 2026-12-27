@@ -1,4 +1,4 @@
-import { addSticker, addText, changeSticker, changeText, isSame, placeThings, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { AroundThings, Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -7,6 +7,7 @@ import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
+import { lying } from "./lying-code.ts";
 import { hasNewVersion } from "./new-version.ts";
 import { clipToCollage } from "./collage-frame.ts";
 import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
@@ -814,7 +815,7 @@ export function createTextPicking(
     if (ofPreset.length > 0) {
       const others = stickers.filter((sticker) => !isKeptByPhotos(sticker));
       const taken = [...texts, ...takenAreas.faces, ...takenAreas.captions, ...others.map(frameOf).map(areaIn)];
-      const placed = placeThings(ofPreset, { canvas, ...shown.tiles, taken });
+      const placed = lying()?.placeThings(ofPreset, { canvas, ...shown.tiles, taken }) ?? ofPreset;
       if (!isSame(placed, ofPreset)) stickers = stickers.flatMap((sticker) => (isKeptByPhotos(sticker) ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
     }
     const kept = new Set(ofPreset.map(({ id }) => id));
