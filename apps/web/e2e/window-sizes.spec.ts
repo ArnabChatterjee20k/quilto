@@ -66,7 +66,7 @@ test("on a laptop, one choice after the other can be tried without the tiles mov
     await tiles.nth(1).scrollIntoViewIfNeeded();
     if (choices === "#photo-effects") await section.evaluate((section) => (section.scrollTop += document.querySelector("#photo-effects")!.getBoundingClientRect().top - section.getBoundingClientRect().top - 60));
     // Those that can be pressed as the section is now, with room for the line.
-    const { bottom } = await section.evaluate((section) => section.getBoundingClientRect());
+    const bottom = await section.evaluate((section) => section.getBoundingClientRect().bottom);
     const count = await tiles.evaluateAll((all, bottom) => all.filter((tile) => tile.getBoundingClientRect().bottom < bottom - 60).length, bottom);
     expect(count, choices).toBeGreaterThanOrEqual(3);
     const places = () => tiles.evaluateAll((all) => all.map((tile) => Math.round(tile.getBoundingClientRect().top)));
@@ -77,6 +77,7 @@ test("on a laptop, one choice after the other can be tried without the tiles mov
       if (await line.isVisible()) await expect(line.locator("ui-slider-track")).toBeInViewport({ ratio: 0.99 });
     }
     await expect(line).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`${setting.slice(1)}.png`), clip: { x: 959, y: 60, width: 321, height: 740 } });
   }
 });
 
