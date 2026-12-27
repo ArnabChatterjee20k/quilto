@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 let pageErrors: Error[];
@@ -171,10 +172,10 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
       await expect(windowFrame).toBeInViewport({ ratio: 1 });
       // Also after the section was closed.
       await page.locator("#collage-frame-kind").evaluate((row) => (row.scrollLeft = 0));
-      await openSection(page);
-      await expect(page.locator("#collage-frame-section")).not.toHaveAttribute("open");
+      await page.locator("#frames-section > summary").tap();
+      await expect(page.locator("#frames-section")).not.toHaveAttribute("open");
       // Before anything else can happen, so that nothing moves away under a quick tap.
-      expect(await page.locator("#collage-frame-section > summary").evaluate(async (summary: HTMLElement) => {
+      expect(await page.locator("#frames-section > summary").evaluate(async (summary: HTMLElement) => {
         summary.click();
         await Promise.resolve();
         return document.querySelector("#collage-frame-kind")!.scrollLeft;
@@ -191,7 +192,7 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
-const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
+const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 

@@ -12,6 +12,7 @@ import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
@@ -95,7 +96,7 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await choose(page, await generatePhotos(page, photos));
   await previewsDrawn(page); // The page can stand still until then (#409).
   await setAdjusted(page, "Shadow", "End", 1);
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: mostWait });
@@ -127,7 +128,7 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   await previewsDrawn(page); // The page can stand still until then (#409).
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
     await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: mostWait });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
@@ -150,7 +151,7 @@ for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or 
       await page.getByLabel("Your number or letters").fill(words);
       await expect(page.locator("#change-letters")).toContainText(words, { timeout: 20_000 });
     }
-    await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+    await openFrames(page, "Each photo");
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
     await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
   });
@@ -221,7 +222,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
   await page.getByRole("radio", { name: "Grid" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
 
@@ -417,7 +418,7 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
   await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20);
-  await page.locator("#collage-frame-section > summary").click();
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
   await expect(page.locator("#collage-frame")).toBeVisible();
   // The pattern goes with the background, so it is also around the window.

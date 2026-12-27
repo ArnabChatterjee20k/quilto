@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { edge } from "./picked-frame.ts";
 
@@ -209,7 +210,7 @@ test("presets and Shuffle leave it alone", async ({ page }) => {
 test("the saved picture has the same shadow as the screen, also over a frame", async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, 6);
-  await page.locator("#collage-frame-section > summary").click();
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border", exact: true }).click();
   await openSection(page);
   await choose(page, "Monstera");

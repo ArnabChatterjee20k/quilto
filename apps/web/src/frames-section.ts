@@ -21,7 +21,7 @@ export function createFramesSection(): FramesSection {
   const section = document.querySelector<HTMLDetailsElement>("#frames-section")!;
   const choice = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#frames-of")!;
   const parts = { photos: section.querySelector<HTMLElement>("#photo-style-section")!, collage: section.querySelector<HTMLElement>("#collage-frame-section")! };
-  const collageSaid = section.querySelector<HTMLElement>("#collage-frame-summary")!.parentElement!;
+  const [photosSaid, between, collageSaid, aroundIt] = section.querySelector("#frames-summary")!.children as unknown as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
   const acts: (() => void)[] = [];
   let side: FramesOf = "photos";
   let isOnlyAroundCollage = false;
@@ -56,7 +56,10 @@ export function createFramesSection(): FramesSection {
     show(choices) {
       const [photos, collage] = [photomosaicIn(choices) ? undefined : choices.photoStyle.frame, frameIn(choices)];
       isOnlyAroundCollage = !photos && !!collage;
-      collageSaid.hidden = !photos && !collage; // One "None" says it.
+      photosSaid.hidden = isOnlyAroundCollage;
+      between.hidden = !photos || !collage;
+      collageSaid.hidden = !collage;
+      aroundIt.hidden = !isOnlyAroundCollage;
     },
   };
 }

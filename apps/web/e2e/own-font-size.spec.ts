@@ -96,11 +96,10 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
         for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
         expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
       }
-      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Frames", "Fine-tune"] : []) {
+      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Fine-tune"] : []) {
         await panel(page, "Filters");
-        await page.locator("#filter-parts").getByRole("radio", { name: part }).click();
+        if (part !== "Filters") await page.locator("#photo-colors-section .adjust > summary", { hasText: part }).click();
         expect.soft(await faults(page), part).toEqual([]);
-        await expect.soft(page.locator("#filter-parts").getByRole("radio", { name: "Fine-tune" }), part).toBeInViewport({ ratio: 1 });
         await expect.soft(page.locator("#panel-choice").getByRole("radio", { name: "Stickers" }), part).toBeInViewport({ ratio: 1 });
       }
       expect(await letterSize(page, "#preset-groups ui-segmented-control-item")).toBeCloseTo(14 * grown, 1);

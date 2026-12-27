@@ -3672,11 +3672,6 @@ button.way-to {
   display: none;
 }
 
-/* The second name of two. */
-#collage-frame-summary {
-  text-transform: lowercase;
-}
-
 :is(#photo-style-section, #collage-frame-section):not([hidden]) {
   display: grid;
   gap: 18px;
@@ -4832,6 +4827,27 @@ body[data-keyboard] {
   /* A small phone needs a little more for a filter and its strength. */
   [data-panel="filters"] aside {
     height: max(round(36dvh, 1px), 252px);
+  }
+
+  /* In one line, so that Effects is in sight below it. */
+  #filter-strength:not([hidden]) {
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+  }
+
+  #filter-strength > .row {
+    display: contents;
+  }
+
+  #filter-strength > ui-slider-control {
+    grid-area: 1 / 2;
+  }
+
+  #filter-strength ui-slider-value {
+    grid-area: 1 / 3;
+    min-width: 3ch;
+    text-align: right;
   }
 
   /* Lines like those in Settings. */

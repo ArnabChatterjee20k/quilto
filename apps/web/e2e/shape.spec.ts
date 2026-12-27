@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
 
@@ -180,7 +181,7 @@ test("a shape offers a square when much stays empty, and says what it can't have
   await expect(page.locator("#show-size")).toContainText("Square");
   await expect((await adjusting(page, "Shadow")).slider).toBeHidden();
   await expect(page.locator("#shadow-note")).toContainText("no shadows");
-  await section(page, "Photo frame");
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Film", exact: true }).click();
   await expect(page.locator("#frame-note")).toHaveText("This frame needs photos with four corners. In a shape it is plain, without holes.");
   await page.locator("#collage").focus();
