@@ -8,24 +8,6 @@ concurrency:
   group: other-browsers-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  bench:
-    strategy:
-      fail-fast: false
-      matrix: { machine: [1] }
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: |
-          for i in 1; do
-          npm run bench -w @quilto/web > $RUNNER_TEMP/b.txt 2>&1 || echo "OUT exit $?"
-          grep "No layout takes\|^not met" $RUNNER_TEMP/b.txt | sed 's/^/OUT /' || true
-          (cd apps/web; node -e 'const r = JSON.parse(require("fs").readFileSync("bench-results/latest.json", "utf8")); console.log("OUT", r.machine, JSON.stringify(r.cost), Object.entries(r.layoutChangeMs).map(([name, { usualProcessorMs }]) => `${name} ${usualProcessorMs}`).join(", "));')
-          done
   parts:
     strategy:
       fail-fast: false
@@ -39,10 +21,10 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          for one in as-it-is noshadow flat nophotos; do
+          for one in as-it-is nophotos leanshadow leanshadow-noloop leanbackground; do
             python3 tools-tmp/patch.py; python3 tools-tmp/variants.py $one
             (cd apps/web; npx vite build --logLevel error --minify false --outDir $RUNNER_TEMP/fr/$one --emptyOutDir)
             git checkout -q -f -- .
           done
           cp tools-tmp/video-times.ts apps/web/; cd apps/web
-          FR=$RUNNER_TEMP/fr NAMES="as-it-is noshadow flat nophotos" CASES="^1 plain|^2|^3" GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts node video-times.ts
+          FR=$RUNNER_TEMP/fr NAMES="as-it-is nophotos leanshadow leanshadow-noloop leanbackground" CASES="^2|^3" GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts node video-times.ts

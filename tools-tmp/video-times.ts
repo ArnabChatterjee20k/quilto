@@ -58,7 +58,7 @@ for (const name of names) {
     await page.locator("#background-choices").getByRole("radio", { name: "Light oak", exact: true }).check();
     await page.waitForTimeout(8000);
     await make("3 surface", "Fly in", "Arrive");
-    await make("3 surface", "Slow zoom", "Camera");
+  
   } else {
     await page.getByRole("radio", { name: "Glow", exact: true }).click();
     await page.waitForTimeout(3000);
