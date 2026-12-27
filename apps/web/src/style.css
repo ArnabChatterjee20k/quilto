@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #edges-note, #open-cut-page, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -539,6 +539,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #export-pages-note:empty,
+#edges-note:empty,
 #notes-page:empty,
 /* It is about the notes below it. */
 ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
@@ -550,6 +551,7 @@ ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty)
 }
 
 #export-pages-note,
+#edges-note,
 #notes-page,
 #jpeg-note,
 #print-note,
@@ -560,6 +562,7 @@ ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty)
   font-size: 0.875rem;
 }
 
+#open-cut-page,
 #show-soft-photo,
 #blur-background,
 #show-cut-faces,
@@ -2355,6 +2358,19 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     font-size: 0.75rem;
     line-height: 18px;
     text-align: center;
+  }
+
+  /* A face is cut at one of its edges. */
+  & [data-cuts-face]::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f0b44c;
+    box-shadow: 0 0 0 2px rgb(0 0 0 / 65%);
   }
 
   & [aria-current] {

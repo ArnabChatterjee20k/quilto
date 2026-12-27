@@ -44,6 +44,8 @@ interface ShownPictures {
   shareOf(photoId: string): number;
   /** The page of the photo whose face would be cut if this one goes on. */
   pageOfCutFace(photoId: string): number | undefined;
+  /** The pages after which an edge cuts a face, from 1. */
+  pagesBeforeCutFaces(): readonly number[];
   /** Width by height. */
   readonly shape: number;
   readonly isInUse: boolean;
@@ -74,6 +76,8 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   let shown: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isDrawing = false;
+  /** As `pagesBeforeCutFaces` had them the last time that nothing moved. */
+  let beforeCuts: readonly number[] = [];
   let drag: { readonly item: HTMLElement; readonly from: number; readonly startAt: number; readonly scrolledAt: number; readonly mostScrolled: number; at: number; to: number; isMoving: boolean; hold?: ReturnType<typeof setTimeout> | undefined } | undefined;
   /** The click that ends a drag opens nothing. */
   let hasJustMoved = false;
@@ -108,7 +112,9 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       const wasOpen = button.ariaCurrent === "page";
       button.ariaCurrent = isOpen ? "page" : null;
       button.tabIndex = isOpen ? 0 : -1;
-      button.ariaLabel = `Page ${i + 1} of ${pages.length}, ${page.photoIds.length === 0 ? "no photos yet" : photoCountText(page.photoIds.length)}`;
+      const others = [i, i + 1].filter((before) => beforeCuts.includes(before)).map((before) => (before === i ? i : i + 2));
+      button.toggleAttribute("data-cuts-face", others.length > 0);
+      button.ariaLabel = `Page ${i + 1} of ${pages.length}, ${page.photoIds.length === 0 ? "no photos yet" : photoCountText(page.photoIds.length)}${others.length > 0 ? `, the edge to page ${others.join(" and page ")} cuts a face` : ""}`;
       setText(button.querySelector("span")!, `${i + 1}`);
       showPicture(button, page);
       if (isOpen && !wasOpen) scrollToOpen();
@@ -137,6 +143,14 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     if (url && image.src !== url) image.src = url;
   }
 
+  /** A size counts for all pages, so choosing one can cut a face between two that aren't open. */
+  function markCutFaces(): void {
+    const next = pictures.pagesBeforeCutFaces();
+    if (isSame(next, beforeCuts)) return;
+    beforeCuts = next;
+    showItems();
+  }
+
   function drawSoon(delay = PAUSE_MS): void {
     clearTimeout(timer);
     timer = setTimeout(() => void drawNext(), delay);
@@ -145,6 +159,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   /** One at a time. First those without a picture, then the open one, because that is the one that changes. */
   async function drawNext(): Promise<void> {
     if (isDrawing || strip.hidden) return;
+    if (!pictures.isInUse && !editing.history.gesture) markCutFaces();
     const pages = pagesNow();
     const isDue = (page: CollageChoices) => {
       const before = drawn.get(page.photoIds);

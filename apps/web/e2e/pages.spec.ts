@@ -680,6 +680,7 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   // A press on the half that comes over opens the page it belongs to, with the photo picked.
   await press(0.25);
   await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 2 of 4 photos");
+  await expect(page.locator("#status")).toHaveText(/^Photo \d of 2: /); // And not those of the page before.
   await expect(goOn).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#picked-ring")).toBeVisible();
   await page.locator("#undo").click();
@@ -789,6 +790,56 @@ test("both pages say when the edge cuts a face that was found later, or in anoth
     await note.getByRole("button", { name: "Keep it on its page" }).click();
     await expect(note).toBeHidden();
   }
+});
+
+test("Export and the page strip tell of a face that another size cuts between two pages that aren’t open", async ({ page }) => {
+  test.slow();
+  await page.goto("/");
+  const photos = await generatePhotos(page, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: colors[i % colors.length]!, face: [0.5, 0.45, 0.085] as const })));
+  await page.setInputFiles("#choose-photos", photos.map((photo, i) => taken(photo, `2026:07:1${i >> 1} 1${i}:00:00`)));
+  await expect(page.locator("#export")).toBeEnabled();
+  const choose = async (size: string) => {
+    await page.locator("#show-size").click();
+    await page.getByRole("radio", { name: size }).click();
+  };
+  await choose("Square");
+  await spread(page, 3);
+  await pagesOf(page).nth(1).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Continue on next page" })).toBeEnabled({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Continue on next page" }).click();
+  await page.keyboard.press("Escape");
+  await pagesOf(page).nth(0).click();
+  await page.waitForTimeout(900);
+  expect(await labelsOf(page)).toEqual(["2 photos", "2 photos", "2 photos"]);
+  const note = page.locator("#edges-note"), open = page.getByRole("button", { name: "Open page 2" });
+  await page.locator("#export").click();
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await choose("Story 9:16");
+  await expect.poll(() => labelsOf(page), { timeout: 60_000 }).toEqual(["2 photos", "2 photos, the edge to page 3 cuts a face", "2 photos, the edge to page 2 cuts a face"]);
+  await expect(page.locator("#edge-note")).toBeHidden(); // Page 1 has no part in it.
+  for (const [width, height] of [[1280, 800], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.locator("#export").click();
+    await expect(note).toHaveText("The edge between pages 2 and 3 cuts a face.");
+    await expect(open).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: test.info().outputPath(`edges-${width}.png`) });
+    await page.getByRole("radio", { name: "This page", exact: true }).click();
+    await expect(note).toBeHidden();
+    await expect(open).toBeHidden();
+    await page.getByRole("radio", { name: "All 3 pages" }).click();
+    await expect(open).toBeVisible();
+    if (width === 320) break;
+    await page.keyboard.press("Escape");
+  }
+  await open.click();
+  await expect(openPage(page)).toHaveText("2");
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(page.locator("#edge-note")).toBeVisible();
 });
 
 test("a photo whose face would be cut says so where the button is, before a tap, also when the face is found later", async ({ page }) => {

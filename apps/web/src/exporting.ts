@@ -64,6 +64,9 @@ export interface PageToExport {
   prepare(): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
 }
 
+/** For faces that are still to be found. */
+const LOOK_AGAIN_MS = 500;
+
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
   /** The picture as it is now, or nothing while photos are still being added or a photomosaic is being made. */
@@ -110,6 +113,8 @@ export interface ExportedCollage {
   loadFonts(): void;
   /** How many photos don't show everybody. */
   countCutPhotos(): number;
+  /** The pages after which an edge cuts a face, from 1. Not complete while faces of photos that go over an edge are still to be found, which it asks for. */
+  lookAtEdges(): { readonly cutAfter: readonly number[]; readonly isComplete: boolean };
   /** Picks the first of them, and leads to the others. */
   showCutPhotos(): void;
   /** Picks the first photo that is too small for this choice, and leads to the others. */
@@ -543,8 +548,22 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("faces-note").textContent = missingText(count);
     element("show-cut-faces").hidden = count === 0;
   };
+  let edgesTimer: ReturnType<typeof setTimeout> | undefined;
+  let firstPageToMend = 1;
+  /** Only for all pages: of the open one, the page says it. */
+  const showEdgesNote = () => {
+    clearTimeout(edgesTimer);
+    const { cutAfter, isComplete } = chosenPages() === "all" ? collage.lookAtEdges() : { cutAfter: [], isComplete: true };
+    const [between, showButton] = [cutAfter.map((page) => `between pages ${page} and ${page + 1}`), element("open-cut-page")];
+    const text = between.length === 0 ? "" : between.length === 1 ? `The edge ${between[0]} cuts a face.` : `The edges ${between.slice(0, -1).join(", ")} and ${between.at(-1)} cut faces.`;
+    if (element("edges-note").textContent !== text) element("edges-note").textContent = text;
+    showButton.hidden = !text;
+    if (text) writeOnButton(showButton, `Open page ${(firstPageToMend = cutAfter[0]!)}`);
+    if (!isComplete && dialog.open) edgesTimer = setTimeout(showEdgesNote, LOOK_AGAIN_MS);
+  };
+  element("open-cut-page").addEventListener("click", () => goBackTo(() => collage.openPage(firstPageToMend)));
   /** What has to be known before saving, in the order in which it stands there. */
-  const notes = [videoWhiteNote, jpegNote, element("print-note"), element("faces-note"), element("text-note"), collageFileNote];
+  const notes = [element("edges-note"), videoWhiteNote, jpegNote, element("print-note"), element("faces-note"), element("text-note"), collageFileNote];
   const goToNoteButton = element<HTMLButtonElement>("go-to-note");
   const warnings = () => notes.filter((note) => note.textContent !== "" && isShown(note) && (isPrintSoft || note !== element("print-note")));
   /** The first one that is too far down to be seen. */
@@ -636,6 +655,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("save-collage-file").textContent = hasEarlier ? "Save the changes to a file…" : "Save as a file…";
     showPrintNote();
     showFacesNote();
+    showEdgesNote();
     showTextNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
@@ -651,7 +671,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     keepExportChoices(chosen);
     queueMicrotask(showForFormat);
   });
-  pagesChoice.addEventListener("valuechange", () => queueMicrotask(showForFormat));
+  pagesChoice.addEventListener("valuechange", () => queueMicrotask(() => {
+    showForFormat();
+    showEdgesNote();
+  }));
   for (const control of [kind, look, length]) control.addEventListener("valuechange", () => queueMicrotask(showKind));
   shorterButton.addEventListener("click", () => {
     cancelButton.focus(); // This button goes.
