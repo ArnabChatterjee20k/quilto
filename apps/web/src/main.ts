@@ -474,13 +474,13 @@ function allPhotoIds(): readonly string[] {
 let laidInShape: CollageChoices | undefined;
 /** Lays them as if their faces had been known then. Unset when they were. */
 let layAgain: (() => Iterator<void, CollageChoices>) | undefined;
-/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 /** Faces are still to be looked for in one of them, or their people to be compared. */
 const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
-const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => {
+const foundFacesOf = (id: string) => {
   const faces = library.foundFacesOf(id);
-  return typeof faces === "object" ? faces : []; // It can be gone by now.
-}, async (id) => {
+  return faces === "to come" ? undefined : faces;
+};
+const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => foundFacesOf(id) ?? [] /* It can be gone by now. */, async (id) => {
   const photo = photoOf(id);
   return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
 }, noteFacesToSort), { showSame: () => "to come", isUnderway: () => false });
@@ -489,6 +489,7 @@ function noteFacesToSort(): void {
   sortingNote.noteFaces();
   allPhotos.noteFaces();
 }
+/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
@@ -708,7 +709,7 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
     const photos = photosNow();
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
   },
-  propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample, (id) => isFormedWhole(id, editing.choices)),
+  propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), foundFacesOf, (id) => library.pictureOf(id)?.sample, (id) => isFormedWhole(id, editing.choices)),
 }, changesInDrags)), () => textPicking.letStickersFollow(), {
   get canvas() {
     return wholeCanvas(collageNow());
@@ -1211,7 +1212,8 @@ const coveringNote = createCoveringNote({
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 function isFormedWhole(id: string, choices: CollageChoices): boolean {
   const photo = photoWith(id);
-  return photo !== undefined && showsFaceWhole(photo, library.facesOf(id), cropOf(id), choices, choices.photoIds.length);
+  const faces = foundFacesOf(id); // The new layout uses them, too.
+  return photo !== undefined && showsFaceWhole(photo, faces, cropIn(choices, id, faces), choices, choices.photoIds.length);
 }
 const turnNote = createTurnNote(editing, (choices) => {
   const mosaic = photomosaicIn(choices), id = mosaic && formedPhotoId(choices.photoIds, mosaic), photo = id === undefined ? undefined : photoWith(id);

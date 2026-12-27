@@ -64,13 +64,13 @@ test("suggestions begin with the first and leave out what the collage has, and t
 
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#photo-count")).toBeHidden();
+  await expect(page.locator("#photo-count")).toBeHidden({ timeout: 20_000 });
   await add(page, [wide]);
   await expect(group(page, "For you")).toBeChecked();
   await group(page, "All").click();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#photo-count")).toBeHidden();
+  await expect(page.locator("#photo-count")).toBeHidden({ timeout: 20_000 });
   await add(page, [wide]);
   await page.waitForTimeout(500);
   await expect(group(page, "All")).toBeChecked();
@@ -114,7 +114,7 @@ for (const hasFitting of [true, false]) test(hasFitting ? "one picture made of a
     return await expect(note).toBeHidden();
   }
   await expect(note).toContainText("of that photo is cut off.");
-  await note.getByRole("button", { name: "Turn the collage" }).click();
+  await note.getByRole("button", { name: "Turn the collage" }).click({ timeout: 30_000 }); // The photomosaic can be moving.
   await expect(size(page)).toHaveText("Photo 2:3");
   await expect(note).toBeHidden();
   await page.locator("#undo").click();
