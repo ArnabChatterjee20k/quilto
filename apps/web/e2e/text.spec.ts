@@ -2317,6 +2317,164 @@ async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: 
   await send("touchEnd", 60);
 }
 
+for (const byHand of [false, true])
+  test(`another size keeps the head of the only photo${byHand ? ", moved by hand," : ""} whole as the preset does there, and so does a title`, async ({ page }) => {
+    test.slow(); // Finding faces takes seconds.
+    await page.locator("#undo").click(); // The photos from before.
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "anna.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    const named = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+    const shape = async () => {
+      const [, width, height] = await photoFrame(page);
+      return parseFloat(width!) / parseFloat(height!);
+    };
+    const resize = async (name: string) => {
+      if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
+      await page.locator("#size").getByRole("radio", { name }).click();
+    };
+    await expect(async () => {
+      await named("Gallery").click();
+      await named("Birthday").click();
+      expect(await shape()).toBeLessThan(1.4);
+    }).toPass();
+    if (byHand) {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Crop", exact: true }).click();
+      await page.keyboard.press("+");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Escape");
+    }
+    const first = await shape();
+    await resize("Wide 16:9");
+    const wide = await shape();
+    expect(wide).toBeLessThan(1.4);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
+    await page.locator("#undo").click();
+    expect(await shape()).toBe(first);
+    await page.locator("#redo").click();
+    expect(await shape()).toBe(wide);
+    await named("Gallery").click();
+    await named("Birthday").click();
+    expect(await shape()).toBeCloseTo(wide, 5);
+    await startTitle(page);
+    await page.keyboard.type("Anna is 60");
+    await page.keyboard.press("Escape");
+    const withTitle = await shape();
+    expect(withTitle).toBeLessThan(1.4);
+    // A kept collage opens as it was.
+    await page.waitForTimeout(600); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    expect(await shape()).toBeCloseTo(withTitle, 5);
+    await expect(page.locator("#undo")).toBeDisabled();
+  });
+
+test("another size leaves no text on another, also one that was put somewhere, as one step, and the first size brings all back", async ({ page }) => {
+  test.slow();
+  await page.locator("#undo").click(); // The photos from before.
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mum.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Birthday", exact: true }).click();
+  const all = ["Happy birthday Mum", "With love, Mia", "12 June 2027"];
+  const resize = async (name: string) => {
+    if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
+    await page.locator("#size").getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  const rings = async () => {
+    if (await page.locator("#text-section").getAttribute("open") === null) await page.locator("#text-section > summary").click();
+    await expect(async () => {
+      if (await page.locator("#text-toolbar").isVisible()) await page.keyboard.press("Escape");
+      await expect(page.locator("#text-list")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    const found: Ring[] = [];
+    for (const words of all) found.push(await ringOf(page, words));
+    return found;
+  };
+  const expectApart = (found: readonly Ring[], where: string) => {
+    for (const [i, one] of found.entries()) for (const other of found.slice(i + 1)) {
+      // Their x and y are the middle.
+      expect.soft(Math.abs(one.x - other.x) > (one.width + other.width) / 2 - 1 || Math.abs(one.y - other.y) > (one.height + other.height) / 2 - 1, `${where}: ${all[i]} and another`).toBe(true);
+    }
+  };
+  await resize("Post 4:5");
+  await startTitle(page);
+  await page.keyboard.type(all[0]!);
+  for (const words of all.slice(1)) await addText(page, words);
+  await page.keyboard.press("Escape");
+  const first = await rings();
+  expectApart(first, "at first");
+  const sizes = ["Banner 2:1", "Wide 16:9", "Photo 3:2", "Story 9:16", "Square"];
+  for (const size of sizes) {
+    await resize(size);
+    expectApart(await rings(), size);
+  }
+  await resize("Post 4:5");
+  expect(await rings()).toEqual(first);
+  // Right above the date, by hand.
+  await page.locator("#text-list button", { hasText: all[1]! }).click();
+  await page.getByRole("radio", { name: "On the photos", exact: true }).click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Escape");
+  const byHand = await rings();
+  expectApart(byHand, "by hand");
+  for (const size of sizes) {
+    await resize(size);
+    expectApart(await rings(), `${size}, one by hand`);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
+    await page.locator("#undo").click();
+    await nextFrame(page);
+    expect(await rings()).toEqual(byHand);
+  }
+});
+
+test("long texts without room for all share it, and are apart again in a size with room, also after a reload", async ({ page }) => {
+  test.slow();
+  const all = ["We wish you a day full of sun, cake and good friends around you", "With all our love from everybody at the lake, also from the dog", "Come to the garden at three, and bring a chair and warm clothes"];
+  const resize = async (name: string) => {
+    if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
+    await page.locator("#size").getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  const rings = async () => {
+    await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    const found: Ring[] = [];
+    for (const words of all) {
+      await page.locator("#text-list button", { hasText: words }).click();
+      found.push(await ring(page));
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#text-list")).toBeVisible();
+    }
+    return found.toSorted((one, other) => one.y - other.y);
+  };
+  /** What shows of each below the one above it, or above the one below it, as a share of its height. */
+  const steps = (found: readonly Ring[]) => found.slice(1).map((one, i) => (one.y - found[i]!.y) / one.height);
+  await resize("Post 4:5");
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  for (const words of all) {
+    await addText(page, words);
+    await page.locator("#text-size").getByRole("slider").focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+  }
+  await resize("Story 9:16");
+  for (const step of steps(await rings())) expect(step).toBeGreaterThan(0.99);
+  await resize("Banner 2:1");
+  const low = steps(await rings());
+  expect(Math.min(...low)).toBeLessThan(0.99); // There is no room for all, or this shows nothing.
+  expect(Math.min(...low)).toBeGreaterThan(0.2);
+  await expect(page.locator("#keeping")).toContainText("Kept");
+  await page.reload();
+  await expect(page.locator("#photo-count")).toContainText("photo");
+  await expect(page.locator("#export")).toBeEnabled();
+  await resize("Story 9:16");
+  for (const step of steps(await rings())) expect(step).toBeGreaterThan(0.99);
+});
+
 test("a title makes the only photo lower and narrower, so the head stays whole, in one step", async ({ page }) => {
   test.slow(); // Finding faces takes seconds.
   await page.locator("#undo").click(); // The photos from before.

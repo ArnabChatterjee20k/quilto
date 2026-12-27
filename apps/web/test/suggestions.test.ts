@@ -37,7 +37,7 @@ function started(count: number) {
     },
     findFacesSooner: (photoIds) => state.sooner.push(photoIds),
     foundFacesOf: (id) => state.faces(id),
-  }, () => [], () => state.isInUse, onReady);
+  }, () => [], () => "gallery", () => state.isInUse, onReady);
   return { ids, state, onReady, suggestions };
 }
 
@@ -56,7 +56,7 @@ test("nothing is read while photos arrive or the page is in use", () => {
   vi.advanceTimersByTime(1000);
   expect(asked).toHaveLength(12);
   expect(onReady).toHaveBeenCalledOnce();
-  expect(suggestions.suggested).toHaveLength(6);
+  expect(suggestions.suggested).toHaveLength(30);
 });
 
 test("dates are read in parts, so use of the page stops the next part", () => {
@@ -93,7 +93,7 @@ test("another order of thousands of photos holds nothing up", () => {
   const { ids, state, suggestions } = started(5000);
   suggestions.goOn(ids);
   vi.advanceTimersByTime(60_000);
-  expect(suggestions.suggested).toHaveLength(6);
+  expect(suggestions.suggested).toHaveLength(30);
   state.isInUse = true;
   const orders = Array.from({ length: 20 }, (_, i) => (i % 2 ? ids.toReversed() : [...ids]));
   const start = performance.now();
@@ -113,5 +113,29 @@ test("somebody who waits gets some without faces that take long, but the wait be
   vi.advanceTimersByTime(1000);
   expect(suggestions.suggested).toBeUndefined();
   vi.advanceTimersByTime(15_000);
-  expect(suggestions.suggested).toHaveLength(6);
+  expect(suggestions.suggested).toHaveLength(30);
+});
+
+test("six are there at once without a face, a date or a color, and the others come behind them", () => {
+  const { ids, state, onReady, suggestions } = started(12);
+  state.isImporting = true;
+  suggestions.goOn(ids);
+  expect(suggestions.first).toBeUndefined();
+  state.isImporting = false;
+  state.isInUse = true; // Somebody presses other things meanwhile.
+  suggestions.goOn(ids);
+  const first = suggestions.first!;
+  expect(new Set(first.map(({ presetId }) => presetId)).size).toBe(6);
+  expect(first.map(({ presetId }) => presetId)).not.toContain("gallery"); // The collage has it already.
+  expect(asked).toEqual([]);
+  state.isInUse = false;
+  state.faces = () => [face, face, face]; // Others would fit better now.
+  suggestions.goOn(ids);
+  vi.advanceTimersByTime(1000);
+  expect(onReady).toHaveBeenCalledOnce();
+  expect(suggestions.suggested!.slice(0, 6)).toEqual(first);
+  expect(new Set(suggestions.suggested!.map(({ presetId }) => presetId)).size).toBe(suggestions.suggested!.length);
+  expect(suggestions.suggested!.length).toBeGreaterThan(6);
+  suggestions.goOn(ids.slice(1));
+  expect(suggestions.first).not.toBe(first);
 });

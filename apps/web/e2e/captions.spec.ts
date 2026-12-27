@@ -114,7 +114,7 @@ for (const frame of [undefined, "Wood"]) test(`the saved picture has it at the s
   if (frame) {
     await page.locator("#collage-frame-section > summary").click();
     await page.locator("#collage-frame-kind").getByRole("radio", { name: frame, exact: true }).click();
-    await page.getByRole("slider", { name: "Width of the frame", exact: true }).press("End");
+    await page.getByRole("slider", { name: "Width of the collage frame", exact: true }).press("End");
     await expect.poll(async () => (await ink(page))!.y).not.toBeCloseTo(without.y, 0);
     await expectOnPhoto(page, colors[2]!);
   }

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { areaForPhotos, arrangementFrom, collagePresets, lookOf, placeLayout, placeTiles } from "@quilto/engine";
-import type { CollageText, FaceBox, Photo } from "@quilto/engine";
+import type { CollageText, FaceBox, Photo, PhotoCrop } from "@quilto/engine";
 import { photosInPlaces, collageFrom, hasSameLook, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { peopleCutIn, showLess, shownFacesIn } from "../src/cut-faces.ts";
@@ -331,11 +331,11 @@ it("works out the room again when a title comes, changes or goes, as if the pres
   };
   for (const presetId of ["birthday", "our-day", "taped-up"]) for (const shown of [closer.slice(0, 1), portraits.slice(0, 3), portraits]) {
     const few: Photo[] = shown.map(([width, height], i) => ({ id: `${i}`, width, height })), ids = few.map(({ id }) => id);
-    const { fitted, fittedToTitles } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => few } as Partial<PhotoLibrary> as PhotoLibrary, (id) => ({ zoom: 1, faces: shown[Number(id)]!.slice(2) as FaceBox[] }));
+    const { fitted, fittedToSpace } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => few } as Partial<PhotoLibrary> as PhotoLibrary, (id) => ({ zoom: 1, faces: shown[Number(id)]!.slice(2) as FaceBox[] }));
     const look: CollageChoices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === presetId)!, { ids, colors: [] }), size: "Photo 3:2", photoIds: ids };
     const before = { ...look, layout: fitted(look) };
     let now = before;
-    const change = (texts: readonly CollageText[]) => (now = fittedToTitles({ ...now, texts }, now));
+    const change = (texts: readonly CollageText[]) => (now = fittedToSpace({ ...now, texts }, now));
     for (const next of [[title], [{ ...title, words: "Anna is 60\nand we are all there" }], [title, { ...title, id: "details", titleAt: "bottom" as const, size: 0.045 }]]) {
       expect(change(next).layout, presetId).toEqual(fitted({ ...look, texts: next }));
       expect(hasSameLook(now, look)).toBe(true);
@@ -346,8 +346,69 @@ it("works out the room again when a title comes, changes or goes, as if the pres
     }
     expect(change(texts).layout).toEqual(before.layout);
     // Other colors take no room.
-    expect(fittedToTitles({ ...now, texts: [...texts] }, now).layout).toBe(now.layout);
+    expect(fittedToSpace({ ...now, texts: [...texts] }, now).layout).toBe(now.layout);
   }
+});
+
+/** One close portrait that somebody has moved or enlarged, or not. */
+function oneByHand(presetId: string, size: string, crop?: PhotoCrop, changed: Partial<CollageChoices> = {}) {
+  const [width, height, ...faces] = closer[0]!;
+  const photo: Photo = { id: "0", width, height }, usual = { zoom: 1, faces };
+  const library = { photosOf: () => [photo], facesOf: () => faces } as Partial<PhotoLibrary> as PhotoLibrary;
+  const { fitted, fittedToSpace } = createShowEverybody(createLayoutPlaces(), undefined as never, library, (id, chosen) => chosen[id] ?? usual);
+  const look: CollageChoices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === presetId)!, { ids: ["0"], colors: [] }), size, photoIds: ["0"], crops: crop ? { 0: crop } : {}, ...changed };
+  const lostIn = (choices: CollageChoices) => {
+    const collage = collageFrom(choices, 1), crops = [choices.crops[0] ?? usual];
+    return peopleCutIn({ collage, photos: [photo], crops, facesByHand: [faces], ...placeLayout([{ ...photo, crop: crops[0]! }], collage) });
+  };
+  return { look, fitted, fittedToSpace, lostIn };
+}
+
+it("works out the room again for another size, as if the preset was chosen again there", () => {
+  for (const presetId of ["birthday", "our-day", "taped-up"]) for (const crop of [undefined, { zoom: 1, y: 0.51 }, { zoom: 1.1, x: 0.5, y: 0.5 }]) {
+    const { look, fitted, fittedToSpace, lostIn } = oneByHand(presetId, "Photo 3:2", crop);
+    const first = { ...look, layout: fitted(look) };
+    let now = first;
+    for (const size of ["Wide 16:9", "Story 9:16", "A5 landscape", "Banner 2:1", "Photo 3:2"]) {
+      now = fittedToSpace({ ...now, size }, now);
+      expect(now.layout, `${presetId}, ${size}`).toEqual(fitted({ ...look, size }));
+      expect(lostIn(now), `${presetId}, ${size}`).toMatchObject({ missing: 0, cut: 0 });
+      expect(now.crops).toBe(look.crops);
+    }
+    expect(now.layout).toEqual(first.layout);
+  }
+  // Freeform has the person's places, and pixels in the same shape are the same space.
+  const { look, fitted, fittedToSpace } = oneByHand("our-day", "Photo 3:2");
+  const free = { ...look, isFreeform: true, layout: fitted(look) };
+  expect(fittedToSpace({ ...free, size: "Square" }, free).layout).toBe(free.layout);
+});
+
+it("gives a size back what it had when the person went on to another one, also after a crop by hand", () => {
+  let others = 0;
+  for (const presetId of ["birthday", "our-day", "taped-up"]) for (const crop of [{ zoom: 1.1, x: 0.5, y: 0.5 }, { zoom: 1.4, x: 0.5, y: 0.45 }]) {
+    const { look, fitted, fittedToSpace } = oneByHand(presetId, "Post 4:5");
+    const cropped = { ...look, layout: fitted(look), crops: { 0: crop } }; // Cropping leaves the place as it is.
+    if (fitted({ ...cropped, layout: look.layout }) !== cropped.layout) others++;
+    let now: CollageChoices = cropped;
+    for (const size of ["Wide 16:9", "Story 9:16", "Post 4:5"]) now = fittedToSpace({ ...now, size }, now);
+    expect(now.layout, presetId).toEqual(cropped.layout);
+    // Another crop in between counts.
+    const again = { zoom: 1, y: 0.51 };
+    now = fittedToSpace({ ...now, size: "Square" }, now);
+    now = { ...now, crops: { 0: again } };
+    now = fittedToSpace({ ...now, size: "Post 4:5" }, now);
+    expect(now.layout, presetId).toEqual(fitted({ ...look, crops: { 0: again } }));
+  }
+  expect(others).toBeGreaterThan(0);
+});
+
+it("makes room for the face that somebody has moved in its place, but not where they enlarged something else", () => {
+  const isRoomy = (crop: PhotoCrop) => {
+    const { look, fitted } = oneByHand("our-day", "Photo 3:2", crop);
+    return fitted(look) !== look.layout;
+  };
+  for (const crop of [{ zoom: 1, y: 0.51 }, { zoom: 1, x: 0.4 }, { zoom: 1.2, x: 0.5, y: 0.52 }]) expect(isRoomy(crop), JSON.stringify(crop)).toBe(true);
+  for (const crop of [{ zoom: 4, x: 0.5, y: 0.5 }, { zoom: 2, x: 0.5, y: 0.1 }]) expect(isRoomy(crop), JSON.stringify(crop)).toBe(false);
 });
 
 it("works out each fit once, though the previews ask for all of theirs in every frame, and none where nobody is", () => {

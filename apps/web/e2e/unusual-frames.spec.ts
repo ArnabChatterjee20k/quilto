@@ -41,6 +41,21 @@ test("each unusual frame shows, has a field for each of its lines, and is kept w
   await expect(page.getByLabel("Words above", { exact: true })).toHaveValue("Words above!");
 });
 
+test("words on the frame are kept while they are typed, not only once the field is left", async ({ page }) => {
+  await start(page);
+  await openSection(page);
+  await kind(page, "Slide").click();
+  const field = page.getByLabel("Words above", { exact: true });
+  await field.pressSequentially("Lake");
+  await expect(field).toBeFocused();
+  await kept(page);
+  await expect(field).toBeFocused();
+  await field.pressSequentially("side");
+  await page.keyboard.press("Enter");
+  await page.locator("#undo").click();
+  await expect(field).toHaveValue(""); // It is still one step.
+});
+
 test("a calendar page begins with this month, and another can be chosen and undone", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2028-02-10T12:00:00"));
   await start(page);
@@ -205,8 +220,7 @@ test("the calendar page has every month with its year in a story, also beside wo
     if (beside) await page.getByLabel("Words beside the month").fill("In Lisbon");
     for (const [number, name] of [["05", "May"], ["09", "September"], ["12", "December"]] as const) {
       await month.selectOption(number);
-      const wanted = new RegExp(`^(${name}|${name.slice(0, 3)}) \\d{4}$`);
-      await expect.poll(written).toMatch(beside ? wanted : new RegExp(`^${name} \\d{4}$`));
+      await expect.poll(written).toMatch(new RegExp(`^${name} \\d{4}$`));
     }
   }
 });
@@ -245,7 +259,7 @@ for (const width of [320, 390, 1280])
     const isPhone = width < 480, toCollage = page.locator("#to-collage-frame"), toPhotos = page.locator("#to-photo-frames");
     if (isPhone) {
       await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
-      await page.locator("#filter-parts").getByRole("radio", { name: "Photo frames" }).click();
+      await page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" }).click();
       const [name, box] = await page.locator("#filter-parts [value=frames]").evaluate((item) => {
         const words = document.createRange();
         words.selectNodeContents(item);
@@ -253,7 +267,7 @@ for (const width of [320, 390, 1280])
       });
       expect(name!.left).toBeGreaterThanOrEqual(box!.left);
       expect(name!.right).toBeLessThanOrEqual(box!.right);
-    } else await page.locator("aside > details > summary", { hasText: "Photo frames" }).click();
+    } else await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
     await expect(toCollage).toHaveText(isPhone ? "Around the whole collage: Settings, Collage frame" : "Around the whole collage: Collage frame", { useInnerText: true });
     await expect(toCollage).toBeInViewport({ ratio: 0.99 });
     await toCollage.click();
@@ -261,12 +275,17 @@ for (const width of [320, 390, 1280])
     await expect(page.locator("#collage-frame-section > summary")).toBeFocused();
     await expect(page.locator("#photo-style-section")).not.toHaveAttribute("open");
 
-    await expect(toPhotos).toHaveText(isPhone ? "Around each photo: Filters, Photo frames" : "Around each photo: Photo frames", { useInnerText: true });
+    await expect(toPhotos).toHaveText(isPhone ? "Around each photo: Filters, Photo frame" : "Around each photo: Photo frame", { useInnerText: true });
     await toPhotos.click();
     await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 0.99 });
-    if (isPhone) await expect(page.locator("#filter-parts").getByRole("radio", { name: "Photo frames" })).toBeChecked();
+    if (isPhone) await expect(page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" })).toBeChecked();
     expect(await page.evaluate(() => document.activeElement !== document.body && document.querySelector("#photo-style-section")!.contains(document.activeElement))).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // Also in what is read out. Each place has a name of its own, and "frame" alone could be both.
+    const said = await page.locator("#photo-style-section, #collage-frame-section").evaluateAll((sections) => sections.map((section) => [...section.querySelectorAll("[aria-label]")].map(({ ariaLabel }) => ariaLabel!).filter((name) => /frame/i.test(name))));
+    expect(said[0]).toContain("Collage frame");
+    expect(said[0]!.filter((name) => !/collage frame/i.test(name))).toEqual([]);
+    expect(said[1]!.filter((name) => !/photo frame/i.test(name))).toEqual([]);
   });
 
 async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: `hsl(${i * 40 + 190} 50% 45%)` }))): Promise<void> {
