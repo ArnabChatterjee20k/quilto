@@ -290,7 +290,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const sharePictureButton = element<HTMLButtonElement>("share-picture");
   const looks = createVideoLookTiles(collage.drawSamples);
   const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawFromScreen, collage.drawSmall);
-  const isForVideo = () => !kind.hidden && kind.value === "video";
+  const isForVideo = () => !kind.hidden && !kind.inert && kind.value === "video";
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /**
    * What the person picked for a print and for other sizes, which comes back when it makes sense again, and the file type for all sizes. Until
@@ -447,12 +447,19 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showNoteButton();
   };
   let isVideoAsked = false;
+  let isAnswerKnown = false;
   /** Videos are only there where this browser can make them. */
   const showWhetherVideo = async (canvas: CanvasSize) => {
+    if (!isAnswerKnown && "VideoEncoder" in window) { // Its room is there before the answer, so that nothing moves then.
+      kind.hidden = false;
+      kind.inert = true;
+    }
     const canMake = await canMakeVideo(canvas);
     const picture = collage.picture();
     if (!picture || wholeCanvas(picture.collage).width !== canvas.width) return;
     kind.hidden = !canMake;
+    kind.inert = false;
+    isAnswerKnown = true;
     if (canMake && isVideoAsked) kind.value = "video";
     isVideoAsked = false;
     showKind();
