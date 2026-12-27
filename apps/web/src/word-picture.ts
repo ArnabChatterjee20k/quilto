@@ -1,4 +1,4 @@
-import { drawingFrom, figuresIn, MOST_CELLS, MOST_LINES, outsideFigures, scriptOf, splitLetters } from "@quilto/engine";
+import { drawingFrom, figuresIn, MOST_CELLS, MOST_LINES, outsideFigures, rowsOf, scriptOf, splitLetters } from "@quilto/engine";
 import type { DistanceMap, Script, WordDrawing } from "@quilto/engine";
 
 /** The family of each script's font, once it is there. */
@@ -20,15 +20,41 @@ interface Run {
   words: string;
 }
 
-/** The word as a map of distances to its outline. In a worker, because this takes as long as several frames. */
+/** The word as a map of distances to its outline, and once more in rows where it can have some. In a worker, because this takes as long as several frames. */
 export function drawWord(words: string, fonts: ScriptFonts): WordDrawing | undefined {
+  const letters = splitLetters(words), rows = rowsOf(letters);
+  const word = drawRows([letters], fonts), inRows = rows && drawRows(rows, fonts);
+  return word && { ...word, ...(inRows && { inRows: { ...inRows, rows: rows.length } }) };
+}
+
+/** Each row is as high as the others, and in the middle. */
+function drawRows(rows: readonly (readonly string[])[], fonts: ScriptFonts): WordDrawing | undefined {
+  const measuring = new OffscreenCanvas(1, 1).getContext("2d")!;
+  const measuredRows = rows.map((letters) => measureRow(letters, fonts, measuring));
+  const width = Math.max(...measuredRows.map((row) => row.width)), over = Math.max(...measuredRows.map((row) => row.over)), under = Math.max(...measuredRows.map((row) => row.under));
+  const between = rows.length > 1 ? GAP : 0, each = over + under + between, height = each * rows.length;
+  if (!(width > 0 && over + under > 0)) return undefined;
+  const ratio = width / height;
+  const most = Math.max(8, Math.floor(Math.min(MOST_LINES, Math.sqrt(MOST_CELLS / ratio))) - 1), lines = most - (most % rows.length);
+  const columns = Math.max(8, Math.floor(Math.min(MOST_CELLS / lines, (lines - ROOM * 2) * ratio + ROOM * 2)));
+  const scale = Math.min(((lines - ROOM * 2) * FINER) / height, ((columns - ROOM * 2) * FINER) / width);
+  const canvas = new OffscreenCanvas(columns * FINER, lines * FINER), context = canvas.getContext("2d", { willReadFrequently: true })!;
+  for (const [i, row] of measuredRows.entries()) {
+    const left = (canvas.width - row.width * scale) / 2, top = ((i + 0.5) * canvas.height) / rows.length - ((over + under) * scale) / 2;
+    drawRow(context, row.parts, left, top, over, scale);
+  }
+  return drawingFrom(distancesIn(context.getImageData(0, 0, canvas.width, canvas.height), columns, lines));
+}
+
+type Part = ReturnType<typeof measureRow>["parts"][number];
+
+function measureRow(letters: readonly string[], fonts: ScriptFonts, measuring: OffscreenCanvasRenderingContext2D) {
   const runs: Run[] = [];
-  for (const letter of splitLetters(words)) {
+  for (const letter of letters) {
     const script = scriptOf(letter), last = runs.at(-1);
     if (last && last.script === script) last.words += letter;
     else runs.push({ script, words: letter });
   }
-  const measuring = new OffscreenCanvas(1, 1).getContext("2d")!;
   let width = 0, over = 0, under = 0;
   const parts = runs.map(({ script, words }) => {
     if (script) {
@@ -49,13 +75,10 @@ export function drawWord(words: string, fonts: ScriptFonts): WordDrawing | undef
     over = Math.max(over, HEIGHT);
     return part;
   });
-  width -= GAP;
-  if (!(width > 0 && over + under > 0)) return undefined;
-  const ratio = width / (over + under);
-  const lines = Math.max(8, Math.floor(Math.min(MOST_LINES, Math.sqrt(MOST_CELLS / ratio))) - 1), columns = Math.max(8, Math.floor(Math.min(MOST_CELLS / lines, (lines - ROOM * 2) * ratio + ROOM * 2)));
-  const scale = Math.min((lines - ROOM * 2) * FINER / (over + under), ((columns - ROOM * 2) * FINER) / width);
-  const canvas = new OffscreenCanvas(columns * FINER, lines * FINER), context = canvas.getContext("2d", { willReadFrequently: true })!;
-  const [left, top] = [(canvas.width - width * scale) / 2, (canvas.height - (over + under) * scale) / 2];
+  return { parts, width: width - GAP, over, under };
+}
+
+function drawRow(context: OffscreenCanvasRenderingContext2D, parts: readonly Part[], left: number, top: number, over: number, scale: number): void {
   for (const part of parts) {
     if (!("figures" in part)) {
       context.setTransform(scale, 0, 0, scale, left + part.from * scale, top + over * scale);
@@ -71,7 +94,6 @@ export function drawWord(words: string, fonts: ScriptFonts): WordDrawing | undef
     }
     context.putImageData(picture, from, y);
   }
-  return drawingFrom(distancesIn(context.getImageData(0, 0, canvas.width, canvas.height), columns, lines));
 }
 
 const fontOf = (family: string, size: number) => `800 ${size}px ${family}`;
