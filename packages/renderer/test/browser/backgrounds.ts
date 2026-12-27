@@ -1010,6 +1010,89 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     for (let i = 0; i < 4; i++) expectSame(draw(usual, 30), onScreen);
   },
 
+  async "while the view moves, a costly background is moved with it, and drawn sharp once it rests"() {
+    givePatternDrawings(patternDrawings);
+    let restCount = 0;
+    const stage = openStage(200, 150, 1, undefined, false, { onRest: () => void restCount++ });
+    const hearts: PatternOnTop = { pattern: "hearts", strength: 0.7, spacing: 40, angle: 10, colors: [[1, 1, 1, 1]] };
+    await stage.renderer.preparePattern(hearts);
+    const looks: Record<string, readonly [Background, PatternOnTop?]> = {
+      "a pattern on a color": [{ kind: "solid", color: [0, 0, 0.4, 1], grain: 0 }, hearts],
+      "a mesh": [{ ...presetNamed(meshPresets[0]!.id), grain: 0.5 } as Background],
+      "a glow": [glowPresets[0]!.background],
+    };
+    const calls = countCalls(stage.gl, ["drawArrays", "blitFramebuffer"]);
+    const drawn = () => { const count = calls.drawArrays!; calls.drawArrays = 0; return count; };
+    /** The largest difference of one value, and the mean. */
+    const difference = (a: Uint8Array, b: Uint8Array) => {
+      let [most, sum] = [0, 0];
+      a.forEach((value, i) => { most = Math.max(most, Math.abs(value - b[i]!)); sum += Math.abs(value - b[i]!); });
+      return { most, mean: sum / a.length };
+    };
+    const rested = async (before: number) => {
+      for (let i = 0; i < 100 && restCount === before; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      expectEqual(restCount > before, true, "asked for a sharp one");
+    };
+    for (const [name, [background, patternOnTop]] of Object.entries(looks)) {
+      const collage = collageOf(300, 260, { background, ...(patternOnTop && { patternOnTop }) });
+      const at = (...[scale, offsetX, offsetY]: readonly [number, number, number]) => {
+        stage.renderer.setCollage(collage, [], new Float32Array());
+        stage.renderer.setView({ scale, offsetX, offsetY });
+        return stage.pixels();
+      };
+      /** As without anything kept. */
+      const fresh = (...view: readonly [number, number, number]) => {
+        stage.renderer.setBackground([1, 0, 0, 1]);
+        stage.pixels();
+        return at(...view);
+      };
+      try {
+        for (const view of [[1, -30, -20], [1, -4.4, -16.7], [1, 40, 30], [1.3, -60, -40], [0.8, -20, -20], [0.5, 10, 10]] as readonly (readonly [number, number, number])[]) {
+          const expected = fresh(...view);
+          const start = [1, -10, -25] as const;
+          fresh(...start);
+          at(...start);
+          drawn();
+          const waiting = restCount;
+          const moving = at(...view);
+          const count = drawn();
+          const { most, mean } = difference(moving, expected);
+          // Half a value may be rounded another way where only a part is drawn.
+          if (view[0] === 1 && view[1] !== -4.4 ? most > 1 : mean > 12) throw new Error(`${view} moving differs by ${most}, on average ${mean}`);
+          if (view[0] === 1.3 && count > 0) throw new Error(`${count} drawings while zooming in`);
+          // So much of this one is new that all of it is drawn at once.
+          if (view[1] !== 40) await rested(waiting);
+          expectSame(at(...view), expected);
+          drawn();
+          expectSame(at(...view), expected);
+          expectEqual(drawn(), view[1] === -4.4 ? 4 : 0, "drawings at rest"); // Its four edges are faded.
+        }
+        // Zooming out, and in and out again, step by step. The canvas ends where it should.
+        fresh(2, -200, -200);
+        at(2, -200, -200);
+        drawn();
+        for (let scale = 1.95; scale > 0.3; scale *= 0.96) {
+          const view = [scale, 100 - 150 * scale, 75 - 130 * scale] as const;
+          const moving = at(...view);
+          expectEqual(stage.renderer.stats.finishedBackgroundBytes, 200 * 150 * 4, "bytes kept");
+          const [left, top] = [100 - 150 * scale, 75 - 130 * scale];
+          for (const [x, y] of [[0, 0], [199, 0], [0, 149], [199, 149], [100, 75]] as const) {
+            const isInside = x >= left + 1 && x < 200 - left - 2 && y >= top + 1 && y < 150 - top - 2;
+            const isOutside = x < left - 1 || x > 200 - left || y < top - 1 || y > 150 - top;
+            const alpha = moving[(y * 200 + x) * 4 + 3]!;
+            if ((isInside && alpha !== 255) || (isOutside && alpha !== 0)) throw new Error(`${x},${y} has opacity ${alpha} at ${scale}`);
+          }
+        }
+        // Another look is there at once.
+        stage.renderer.setBackground([1, 0, 0, 1]);
+        expectPixel(stage, stage.pixels(), 100, 75, RED);
+        expectEqual(stage.renderer.stats.finishedBackgroundBytes, 0, "bytes kept for one color");
+      } catch (error) {
+        throw new Error(`${name}: ${error}`);
+      }
+    }
+  },
+
   async "without room to keep a finished background it is drawn anew, and asked for only once"() {
     const draw = (stage: Stage) => show(stage, DOTS, 60, 60);
     const expected = draw(openStage(60, 60));
@@ -1029,7 +1112,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     // An element that would take too much isn't kept either.
     const other = openStage(60, 60);
     const finished = createFinishedBackground(other.gl, 60 * 60 - 1);
-    for (let i = 0; i < 3; i++) finished.drawn("a", { x: 0, y: 0, width: 60, height: 60 });
+    for (let i = 0; i < 3; i++) finished.drawn("a", "a", { scale: 1, offsetX: 0, offsetY: 0 }, { x: 0, y: 0, width: 60, height: 60 }, false);
     expectEqual(finished.show("a"), false, "shown");
     expectEqual(finished.bytes, 0, "bytes");
   },

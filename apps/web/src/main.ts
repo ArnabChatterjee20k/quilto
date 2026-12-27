@@ -1598,6 +1598,7 @@ function startRenderer(): Renderer {
       },
       onPatternReady: () => requestFrame(),
       onShapeReady: () => requestFrame(),
+      onRest: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;

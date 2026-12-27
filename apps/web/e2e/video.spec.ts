@@ -345,6 +345,7 @@ test("an effect with its own color has that color in the video", async ({ page }
     await new Promise((resolve) => (video.onloadeddata = resolve));
     await new Promise((resolve) => {
       video.requestVideoFrameCallback(() => resolve(undefined));
+      video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // It may be painted before the seek ends, and then not again.
       video.currentTime = 4.5;
     });
     const pixels = (source: CanvasImageSource) => {
