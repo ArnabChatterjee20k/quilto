@@ -817,6 +817,7 @@ test("photos that haven't arrived are named, and their places stay for the same 
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
   };
   await willMiss(3, " 2 photos won’t be in it, because they haven’t arrived yet\\.");
+  await expectOpenByItself(page);
   const file = await saveFile(page);
   await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. 2 photos are not in this file, because they haven’t arrived yet.");
   await page.locator("#saving-result summary").click();
@@ -1062,6 +1063,7 @@ test.describe("in a browser", () => {
     await page.evaluate(() => {
       StorageManager.prototype.estimate = async () => ({ usage: 0, quota: 1000 });
     });
+    await expectOpenByItself(page);
     await page.getByRole("button", { name: "Export" }).click();
     await expect(page.locator("#collage-file-size")).toHaveText("The file has about 1 MB. This device hasn’t enough room for it now.");
     await page.getByRole("button", { name: "Save as a file…" }).click();
@@ -1141,6 +1143,17 @@ async function addLargePhotos(page: Page, count: number): Promise<void> {
   const files = (await photos(page, count)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(3_000_000)]) }));
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 20_000 });
+}
+
+/** On a phone, where Export has the collage file in a row that is closed as long as nothing is wrong. */
+async function expectOpenByItself(page: Page): Promise<void> {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.locator("#save-collage-file")).toBeVisible();
+  await expect(page.locator("#export-format")).toBeHidden(); // Nothing is wrong with that.
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(size);
 }
 
 /** Gives the path of the file. */

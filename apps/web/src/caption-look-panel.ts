@@ -1,9 +1,8 @@
-import { textFonts } from "@quilto/engine";
 import type { TextFont } from "@quilto/engine";
 import { captionsGoUnder } from "./collage-choices.ts";
 import type { CaptionLook, CaptionSize } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { showFontsIn, showInFont } from "./text-panel.ts";
+import { createFontChoice, showInFont } from "./font-choice.ts";
 
 /** What the panel needs to know about the captions as they are drawn. */
 export interface DrawnCaptions {
@@ -23,8 +22,7 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [panel, sizeNote] = [element("caption-look"), element("caption-size-note")];
   const [place, size, font] = ["caption-place", "caption-size", "caption-font"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"]];
-  // One in handwriting comes right after the usual one.
-  showFontsIn(font, ["montserrat", "caveat", ...textFonts.filter((name) => name !== "montserrat" && name !== "caveat")]);
+  const fontChoice = createFontChoice(font);
 
   /** On a small screen the captions on the collage are too small to read, so one is written here. */
   const sample = element("caption-sample");
@@ -50,7 +48,7 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
       place.value = captionsGoUnder(choices) ? "under" : "photo";
       size.value = choices.captionLook?.size ?? ""; // None until something is changed in an older collage.
       sizeNote.hidden = !drawn.hasNoRoomForSize();
-      font.value = drawn.font();
+      fontChoice.show(drawn.font());
       const captionOf = (id: string | undefined) => (id === undefined ? undefined : choices.captions[id]?.words);
       showSample(captionOf(drawn.pickedId()) ?? captionOf(choices.photoIds.find(captionOf)) ?? "", drawn.font());
     },

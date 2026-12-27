@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
 const shown = (page: Page) => page.locator("#preset-strip ui-segmented-control-item:not([hidden])");
@@ -177,7 +179,7 @@ test("photos from many months of one year get that year as a number, which is on
   await expect(page.locator("#preset-name")).toHaveText(name!);
 
   // On the same background, only the small things of the preset before go.
-  await group(page, "All").click();
+  await showGroupOf(page, "Blue denim");
   await page.locator("#preset-strip").getByRole("radio", { name: "Blue denim", exact: true }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("Paper clip", { timeout: 20_000 });
   await page.locator("#keep-background").click();
@@ -224,8 +226,9 @@ test("a filter, a light and a frame that the person chose stay with each preset 
   await page.locator("#photo-looks").getByRole("radio").nth(2).click();
   await light.locator("xpath=ancestor::summary").click();
   await page.locator("#light-kind").getByRole("radio").nth(1).click();
-  await frame.locator("xpath=ancestor::summary").click();
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border" }).click();
+  await expect(frame).toHaveText("White border");
   const all = async () => [await filter.textContent(), await light.textContent(), await frame.textContent()];
   const own = await all();
   expect(own.join()).not.toMatch(/Original|None/);
