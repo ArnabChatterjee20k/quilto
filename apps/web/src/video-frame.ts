@@ -95,6 +95,9 @@ export function collageAt(collage: Collage, still: Pick<VideoStill, "sizes" | "o
   return { ...collage, captionStrips: { ...captionStrips, heights: numbersInDrawingOrder(heights, still, 1), sizes: numbersInDrawingOrder(captionStrips.sizes, still, 1) } };
 }
 
+const G = globalThis as any;
+G.flush = (onto: any, name: string) => { onto.getImageData(0, 0, 1, 1); const now = performance.now(); if (name && G.T && G.S) G.T[name] = (G.T[name] ?? 0) + now - G.S; G.S = now; };
+
 export interface VideoPictures {
   /** Draws all of a moment onto the context. */
   draw(still: VideoStill): Promise<void>;
@@ -162,7 +165,7 @@ export async function createVideoPictures(
   async function drawUnlit(still: VideoStill): Promise<void> {
     const putPhotos = await drawPhotos(still);
     context.globalAlpha = 1;
-    context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
+    G.S = performance.now(); context.fillStyle = "white";
     context.fillRect(0, 0, width, height);
     if (around) context.drawImage(around, 0, 0);
     const closeCollage = openCollage(context, collage, view);
@@ -182,6 +185,7 @@ export async function createVideoPictures(
     if (texts) context.drawImage(texts, 0, 0);
     closeCollage();
     if (frame) context.drawImage(frame, 0, 0);
+    G.flush(context, "b2 texts, captions, stickers, frame");
   }
 
   async function drawMoving(still: VideoStill): Promise<void> {
@@ -229,6 +233,7 @@ export async function createVideoPictures(
   const whole = layer((onto) => onto.drawImage(context.canvas, 0, 0));
   return {
     async draw(still) {
+      G.S = performance.now();
       if (still.wholeZoom) {
         const [wide, high] = [width * still.wholeZoom, height * still.wholeZoom];
         context.imageSmoothingQuality = "high";

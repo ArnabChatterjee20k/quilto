@@ -56,18 +56,19 @@ export function createVideoEncoding(config: VideoEncoderConfig, { width, height,
   return {
     async add(rgba, isFresh = false) {
       check();
-      videoColors(rgba, { width, height }, bytes);
+      let a = performance.now(); const t = (name: string) => { const T = (globalThis as any).T, now = performance.now(); T[name] = (T[name] ?? 0) + now - a; a = now; };
+      videoColors(rgba, { width, height }, bytes); t("d1 video colors");
       const frame = new VideoFrame(bytes, {
         format: "I420", codedWidth: width, codedHeight: height, timestamp: Math.round(count * lengthOfOne), duration: Math.round(lengthOfOne),
         colorSpace: { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false },
       });
       encoder.encode(frame, { keyFrame: isFresh || count % (picturesPerSecond * SECONDS_BETWEEN_KEYS) === 0 });
       count++;
-      frame.close();
+      frame.close(); t("d2 giving to the encoder");
       while (encoder.encodeQueueSize >= MOST_WAITING && !problem) await new Promise<void>((resolve) => {
         encoder.addEventListener("dequeue", () => resolve(), { once: true });
         setTimeout(resolve, 200); // An encoder that failed takes nothing more.
-      });
+      }); t("e waiting for the encoder");
       check();
     },
     async finish() {

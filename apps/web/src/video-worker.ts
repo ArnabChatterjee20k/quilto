@@ -48,6 +48,8 @@ const NEWS_EVERY_MS = 250;
 /** Without one, browsers need up to two seconds to stop the worker after Cancel. */
 const BREAK_MS = 50;
 
+const T: Record<string, number> = (globalThis as any).T = {};
+const t = (name: string, from: number) => { const now = performance.now(); T[name] = (T[name] ?? 0) + now - from; return now; };
 const tell = (news: VideoNews) => postMessage(news);
 
 let toldGoingOnAt = 0;
@@ -73,16 +75,18 @@ addEventListener("message", async ({ data }: MessageEvent<VideoRequest>) => {
 }, { once: true });
 
 async function makeVideo({ picture, look, seconds, kinds, memory, parts }: VideoRequest): Promise<Blob> {
-  await openPictureParts(picture, parts);
+  const begun = performance.now(); let at0 = begun;
+  await openPictureParts(picture, parts); at0 = t("parts", at0);
   tell({ progress: 0 });
   const at = movement(look, movingCollage(picture, seconds));
-  const drawing = await openDrawing(picture, kinds[0]!, memory, parts, at(CLOSEST_AT).zoom);
+  const drawing = await openDrawing(picture, kinds[0]!, memory, parts, at(CLOSEST_AT).zoom); at0 = t("reading photos", at0);
   try {
     for (const [i, kind] of kinds.entries()) {
       const config = await videoConfig(kind);
       if (!config) continue;
       const video = await encode(at, drawing, kind, config, seconds, i + 1 === kinds.length ? Infinity : LONGEST_SECONDS);
-      if (video) return video;
+      if (video) { t("ALL", begun); console.log("TIMES " + JSON.stringify({ ...T, pictures: seconds * kind.picturesPerSecond, size: `${kind.width}x${kind.height}` })); return video; }
+      console.log("TIMES smaller " + JSON.stringify(T)); at0 = performance.now();
     }
     throw new Error("The browser can't make this video");
   } finally {
@@ -92,7 +96,8 @@ async function makeVideo({ picture, look, seconds, kinds, memory, parts }: Video
 
 /** Nothing when it would take more than `mostSeconds`. */
 async function encode(at: (second: number) => VideoStill, drawing: Drawing, kind: VideoKind, config: VideoEncoderConfig, seconds: number, mostSeconds: number): Promise<Blob | undefined> {
-  await drawing.resize(kind);
+  let r = performance.now(); await drawing.resize(kind); r = t("first and layers", r);
+  for (const name of Object.keys(T)) if (/^[a-e]/.test(name)) delete T[name];
   const encoding = createVideoEncoding(config, kind);
   try {
     const count = seconds * kind.picturesPerSecond;
@@ -119,7 +124,7 @@ async function encode(at: (second: number) => VideoStill, drawing: Drawing, kind
         drawing.check();
       }
     }
-    const file = await encoding.finish();
+    r = performance.now(); const file = await encoding.finish(); t("e flush", r);
     drawing.check();
     return file;
   } finally {
@@ -188,6 +193,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   const needsCloserCopies = closest > 1.1;
   let zoomBefore = FIRST_ZOOM;
   const drawPhotos = async (still: VideoStill | undefined) => {
+    let a = performance.now();
     renderer.setView(viewFor(collage, now, still ?? { zoom: 1, fixed: middle }));
     if (still) {
       renderer.setCollage(
@@ -200,8 +206,10 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
       await giveSharperCopies();
       zoomBefore = still.zoom;
     }
-    renderer.draw();
-    return (onto: { drawImage(image: OffscreenCanvas, x: number, y: number): void }) => onto.drawImage(element, 0, 0);
+    a = t("a1 setCollage, copies", a);
+    renderer.draw(); a = t("a2 giving the draw calls", a);
+    { const gl = element.getContext("webgl2")!; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } a = t("a3 graphics", a);
+    return (onto: any) => { let a = performance.now(); (globalThis as any).flush(onto, "b4 white and frame's back"); a = performance.now(); onto.drawImage(element, 0, 0); (globalThis as any).flush(onto, ""); t("b1 graphics to canvas", a); (globalThis as any).S = performance.now(); };
   };
   return {
     async resize(size) {
@@ -212,7 +220,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     },
     async draw(still) {
       await pictures!.draw(still);
-      return context.getImageData(0, 0, now.width, now.height).data;
+      (globalThis as any).flush(context, "b3 light, whole"); const a = performance.now(); const { data } = context.getImageData(0, 0, now.width, now.height); t("c1 reading back", a); return data;
     },
     check,
     dispose() {
