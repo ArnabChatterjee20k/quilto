@@ -35,6 +35,9 @@ export function captionOpacity(photo: number, still: Pick<VideoStill, "placement
   return Math.max(0, 1 - Math.max(0, (away - CAPTION_STAYS) / (CAPTION_IS_GONE - CAPTION_STAYS), (turned - CAPTION_STAYS_AT) / (CAPTION_IS_GONE_AT - CAPTION_STAYS_AT)));
 }
 
+/** The sharper copies of the photos are made for this, so that a little movement needs no others. */
+export const FIRST_ZOOM = 1.05;
+
 export const movingCollage = (picture: Picture, seconds: number): MovingCollage => ({
   stops: picture.stops ?? [], captioned: new Set(picture.captions.flatMap((caption, i) => (caption ? [i] : []))), isCut: picture.collage.layout.kind === "shape",
   canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds,

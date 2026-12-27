@@ -137,12 +137,17 @@ test("a double click chooses or adds one thing, and not what comes under the poi
 test("a double click on a preset at the end of the row chooses only that one, and the row stays where it is", async ({ page }) => {
   await page.setViewportSize({ width: 1410, height: 900 });
   await addPhotos(page, [2024, 2024]);
-  const place = () => preset(page, "Snapshots").evaluate((item) => item.getBoundingClientRect().left);
+  /** The last one with its middle in sight, whichever presets there are. */
+  const last = (await page.locator("#preset-strip").evaluate((strip) => [...strip.querySelectorAll("ui-segmented-control-item:not([hidden])")].findLast((item) => {
+    const { left, right } = item.getBoundingClientRect();
+    return (left + right) / 2 < strip.getBoundingClientRect().right - 8;
+  })!.textContent!.trim()));
+  const place = () => preset(page, last).evaluate((item) => item.getBoundingClientRect().left);
   const before = await place();
-  const { x, y, width, height } = (await preset(page, "Snapshots").boundingBox())!;
+  const { x, y, width, height } = (await preset(page, last).boundingBox())!;
   await clickTwice(page, x + width / 2, y + height / 2);
   await page.waitForTimeout(300);
-  await expect(preset(page, "Snapshots")).toBeChecked();
+  await expect(preset(page, last)).toBeChecked();
   expect(await place()).toBe(before);
 });
 
