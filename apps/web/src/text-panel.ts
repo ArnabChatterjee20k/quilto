@@ -7,6 +7,7 @@ import { textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
+import { createFontChoice } from "./font-choice.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
@@ -16,7 +17,7 @@ import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } 
 import { createTextLookRow } from "./text-look-row.ts";
 import { hasChosenColor, lookNameOf, lookOn } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
-import { fontShapes, hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms, isTooSmallToRead } from "./title-strip.ts";
 import { asUnmovedAs } from "./unmoved-texts.ts";
@@ -100,7 +101,7 @@ export function createTextPanel(
     showLooks();
   });
   addEventListener("online", () => loadForButtons(true));
-  showFontsIn(font);
+  const fontChoice = createFontChoice(font);
 
   function startTyping(instead = false): void {
     showPanel("text");
@@ -361,8 +362,7 @@ export function createTextPanel(
       }));
     if (!text) return;
     if (words.value !== text.words) words.value = text.words;
-    const shownFont = awaitedFonts.get(text.id)?.name ?? text.font;
-    if (font.value !== shownFont) font.value = shownFont;
+    fontChoice.show(awaitedFonts.get(text.id)?.name ?? text.font);
     showLooks();
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
@@ -407,26 +407,6 @@ export function createTextPanel(
       shownChoices = undefined;
     },
   };
-}
-
-/** The fonts to choose from, each shown in its own letters. */
-export function showFontsIn(control: SegmentedControl, fonts: readonly TextFont[] = textFonts): void {
-  for (const name of fonts) {
-    const item = document.createElement("ui-segmented-control-item");
-    item.value = name;
-    item.textContent = "Aa";
-    item.ariaLabel = item.title = fontShapes[name].name;
-    showInFont(item, name);
-    control.append(item);
-  }
-}
-
-/** In all fonts letters look about as large. */
-export function showInFont({ style }: HTMLElement, font: TextFont): void {
-  const { fallback, weight, size } = fontShapes[font];
-  style.fontFamily = `quilto-${font}, ${fallback}`;
-  style.fontWeight = `${weight}`;
-  style.fontSize = `${size * 22}px`;
 }
 
 /** Until then, and if it fails, the buttons show the device's fonts. */

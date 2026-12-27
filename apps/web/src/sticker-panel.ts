@@ -5,14 +5,15 @@ import { colorOf, hexOf } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
-import { createPileButtons } from "./pile-buttons.ts";
 import { fittingStickers } from "./fitting-stickers.ts";
+import { createFontChoice } from "./font-choice.ts";
+import { createPileButtons } from "./pile-buttons.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
 import { EDGE } from "./sticker-drawing.ts";
-import { isTyping, loadShownFonts, showFontsIn } from "./text-panel.ts";
+import { isTyping, loadShownFonts } from "./text-panel.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
@@ -97,7 +98,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     if (!event.repeat) element("collage").focus({ preventScroll: true });
   });
   element("stop-writing").addEventListener("click", () => field.blur());
-  showFontsIn(font);
+  const fontChoice = createFontChoice(font);
   font.addEventListener("valuechange", ({ detail }) => {
     const words = picking.pickedSticker?.words;
     if (words) picking.changeSticker("Font", { words: { ...words, font: detail.value as TextFont } });
@@ -117,8 +118,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     if (document.activeElement === field ? usableCaption(field.value) !== text : field.value !== text) field.value = text;
     if (font.hidden && sticker.words) loadShownFonts(true);
     font.hidden = !sticker.words;
-    const shownFont = fontOf(sticker);
-    if (font.value !== shownFont) font.value = shownFont;
+    fontChoice.show(fontOf(sticker));
   }
 
   function showGroup(name: (typeof stickerGroups)[number]): void {
