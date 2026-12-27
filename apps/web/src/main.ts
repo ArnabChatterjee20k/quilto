@@ -2299,7 +2299,8 @@ function showSection(panel: string, id: string, rowId?: string): void {
   if (rowId) {
     const control = element(rowId).querySelector<HTMLElement>("input")!;
     control.focus({ preventScroll: true });
-    element(rowId).scrollIntoView({ block: "nearest" });
+    // Not before `showFromTop` has run for the section, which would scroll it away again.
+    requestAnimationFrame(() => element(rowId).scrollIntoView({ block: "nearest" }));
     return;
   }
   const summary = section.querySelector("summary")!;
