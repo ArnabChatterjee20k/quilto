@@ -7,13 +7,15 @@ import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { KEPT_FORMAT, PAGES_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
-import { spreadByDate, withPageOpen } from "../src/pages.ts";
+import { spreadByDate } from "../src/page-changes.ts";
+import { withPageOpen } from "../src/pages.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { kept } from "./kept.ts";
+import { pagesOf, spread, start } from "./spread-pages.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -39,9 +41,9 @@ test("a collage saved as a file opens again with everything, and once more witho
   await page.locator("#collage").focus();
   for (const key of ["Enter", "Shift+ArrowDown", "Shift+ArrowDown", "Escape", "Escape"]) await page.keyboard.press(key);
   await page.locator("aside summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080" }]))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page);
   const summaries = await page.locator("aside .summary").allTextContents();
   const originals = await storedOriginals(page);
@@ -706,9 +708,9 @@ test("a photo that is kept with the bytes of another file counts as missing, and
 test("before and after saving, the image behind counts among the small copies", async ({ page }) => {
   await addPhotos(page, 2);
   await page.locator("aside summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080" }]))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page);
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve) => {
@@ -1102,6 +1104,38 @@ test.describe("on a phone", () => {
 });
 
 const photos = (page: Page, count: number, name = "photo") => generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${name}-${i}.jpg`, width: i % 2 ? 600 : 900, height: 700, color: colors[i]!, topColor: "#f4f0e0" })));
+
+test("when a photo that goes on on the next page can't be read, that page counts only its own photos", async ({ page }) => {
+  test.slow();
+  await start(page, [2, 2]);
+  await spread(page, 2);
+  const canvas = page.locator("#collage");
+  const pick = async (part: number) => {
+    const { x, y, width, height } = (await canvas.boundingBox())!;
+    await page.mouse.click(x + width * part, y + height / 2);
+  };
+  await pick(0.45);
+  const name = /: (day-0-\d\.jpg)/.exec(await page.locator("#status").textContent() ?? "")![1]!;
+  await page.getByRole("button", { name: "Continue on next page" }).click();
+  await kept(page);
+  const file = await readFile(await saveFile(page));
+  let at = 12 + file.readUInt32LE(8);
+  const { pictures } = JSON.parse(file.subarray(12, at).toString()) as { pictures: { pictureBytes: number; originalBytes: number }[] };
+  for (const [i, { pictureBytes, originalBytes }] of pictures.entries()) {
+    if (i === Number(name[6])) file.fill(0, at, at + pictureBytes + originalBytes);
+    at += pictureBytes + originalBytes;
+  }
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles({ name: "Lake.quilto", mimeType: "", buffer: file });
+  await expect(page.locator("#kept-note li")).toHaveText([name], { timeout: 20_000 });
+  await pagesOf(page).nth(1).click();
+  await canvas.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toContainText("Photo 1 of 2");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#status")).toContainText("Photo 2 of 2");
+});
 
 async function addPhotos(page: Page, count: number, name?: string): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await photos(page, count, name));

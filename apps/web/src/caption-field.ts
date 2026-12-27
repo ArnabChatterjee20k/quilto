@@ -118,8 +118,9 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
       : problem === "cut" ? "The last words don’t fit and are left out. Fewer words or a larger photo help."
       : problem === "face" ? "This caption covers a part of a face, because there is no other place for it on this photo."
       : problem === "small" ? "This caption is too small to read in the picture. A larger photo helps."
+      : problem === "on next page" ? "This caption is on the next page, because this half of the photo has no good place for it."
       : "This caption is hidden, because there is no place on its photo where all of it can be seen.");
-    underButton.hidden = hidden.hidden || isMosaic || isInShape || !photos.canGoUnder();
+    underButton.hidden = hidden.hidden || isMosaic || isInShape || problem === "on next page" || !photos.canGoUnder();
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);
     if (pickedId === undefined) return;
     const caption = captionOf(pickedId);

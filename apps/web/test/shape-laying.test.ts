@@ -3,7 +3,8 @@ import { shapeOrderInSteps, startingChoices, withShapeOrder } from "../src/colla
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import type { Editing } from "../src/editing.ts";
-import { openPageIndex, pageCount, withPageAdded } from "../src/pages.ts";
+import { withPageAdded } from "../src/page-changes.ts";
+import { openPageIndex, pageCount } from "../src/pages.ts";
 import { createShapeLaying } from "../src/shape-laying.ts";
 import type { ShapeLaying } from "../src/shape-laying.ts";
 

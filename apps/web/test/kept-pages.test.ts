@@ -7,9 +7,10 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
-import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
+import { spreadByDate, withPageAdded, withPageMoved, withoutPage, withPhotoOnPage } from "../src/page-changes.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, withPageOpen } from "../src/pages.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
 const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * 86_400_000;
@@ -130,6 +131,28 @@ describe("a kept collage with several pages", () => {
       expect(opened).toMatchObject({ isRepaired: false });
       expect(choicesOfPage(opened.choices, 1).layout).toEqual(written.layout);
     }
+  });
+
+  it("keeps a photo that goes over the cut, on whichever page it begins, in a format of its own", async () => {
+    const goesOver = { photoId: "photo-2", share: 0.3 };
+    for (const open of [0, 1, 2]) {
+      const choices = withPageOpen({ ...three(), layout: { kind: "grid", columns: 1 }, goesOver }, open);
+      expect(formatFor(choices)).toBe(OVER_CUT_FORMAT);
+      const { choices: opened, isRepaired } = read(await unpackCollage(packCollage(keptAs(choices), false)));
+      expect([opened, isRepaired]).toEqual([choices, false]);
+      expect(choicesOfPage(opened, 1).goesOver).toEqual(goesOver);
+    }
+    expect(formatFor({ ...three(), goesOver: null })).toBe(PAGES_FORMAT);
+    const broken = read(brokenAs({ ...three(), goesOver: { photoId: "photo-5", share: 0.3 } })); // It is on another page.
+    expect(broken.choices.goesOver).toBeNull();
+  });
+
+  it("keeps one background across all pages, in the same format, and one page alone needs none", async () => {
+    const choices = { ...three(), isBackgroundAcross: true };
+    expect(formatFor(choices)).toBe(OVER_CUT_FORMAT);
+    expect(formatFor({ ...choices, pages: null })).toBe(formatFor({ ...three(), pages: null }));
+    const { choices: opened, isRepaired } = read(await unpackCollage(packCollage(keptAs(choices), false)));
+    expect([opened, isRepaired]).toEqual([choices, false]);
   });
 
   it("has the format it always had with a single page", () => {

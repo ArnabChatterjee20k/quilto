@@ -8,6 +8,7 @@ import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 import { openAllFonts } from "./fonts.ts";
 import { kept } from "./kept.ts";
+import { openMore } from "./more-for-photo.ts";
 
 let pageErrors: Error[];
 
@@ -1267,6 +1268,7 @@ test.describe("on a phone", () => {
     const collage = await edge(page);
     const onPhoto = { x: collage.x + collage.width * 0.17, y: collage.y + collage.height * 0.2 };
     await page.touchscreen.tap(onPhoto.x, onPhoto.y);
+    await openMore(page);
     await page.getByRole("button", { name: "Lock place" }).tap();
     await page.locator("[data-photo=done]").tap();
     await page.locator("#panel-choice").getByText("Text").tap();

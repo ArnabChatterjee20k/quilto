@@ -13,6 +13,7 @@ import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { kept } from "./kept.ts";
+import { spread } from "./spread-pages.ts";
 
 /** For a worker. */
 const NEVER_ANSWERS = `addEventListener("message", (event) => event.stopImmediatePropagation());`;
@@ -39,9 +40,9 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await page.getByRole("radio", { name: "Post 4:5" }).click();
   await setSlider(page, "Corners", 12);
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080", topColor: "#f0c080" }]))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page);
   const before = await screenshotOf(page);
   const summaries = await page.locator("aside .summary").allTextContents();
@@ -57,7 +58,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await exportPicture(page);
   // The image can be chosen again after another background.
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await expect(page.getByRole("radio", { name: "behind.jpg" })).toBeChecked();
 });
 
@@ -136,14 +137,14 @@ test("a blurred photo stays behind the collage after it left the grid, and goes 
   test.slow();
   await choose(page, await photos(page, 2));
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.getByRole("radio", { name: "Your photo", exact: true }).click();
   await page.locator("#background-choices label").first().click();
-  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expect(page.locator("#background-summary")).toHaveText("Your photo, blurred");
   await removeFirstPhoto(page);
   await kept(page);
   await page.reload();
   await expectPhotos(page, 1);
-  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expect(page.locator("#background-summary")).toHaveText("Your photo, blurred");
   await expect(page.locator("#kept-note")).toBeHidden();
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
   await exportPicture(page);
@@ -159,9 +160,9 @@ test("a blurred photo stays behind the collage after it left the grid, and goes 
 test("a background image goes with the last photo", async ({ page }) => {
   await choose(page, await photos(page, 1));
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await photos(page, 1, "behind"))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
   await removeFirstPhoto(page);
@@ -175,10 +176,10 @@ test("a background picture that can't be read in one visit stays kept, and is ba
   test.slow();
   await choose(page, await photos(page, 2));
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await photos(page, 1, "behind"))[0]!);
   const summary = page.locator("#background-summary");
-  await expect(summary).toHaveText("Your image");
+  await expect(summary).toHaveText("Other image");
   await kept(page);
   const failing = (name: string) => beforeKeepingWorker(page, `{
     const { arrayBuffer } = Blob.prototype;
@@ -202,7 +203,7 @@ test("a background picture that can't be read in one visit stays kept, and is ba
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   await page.unroute(/keeping-worker/);
   await page.locator("button.kept-collage").click();
-  await expect(summary).toHaveText("Your image");
+  await expect(summary).toHaveText("Other image");
   await expect(page.locator("#background-problem")).toBeHidden();
 
   // Only its original.
@@ -212,33 +213,33 @@ test("a background picture that can't be read in one visit stays kept, and is ba
   });
   await reload(3);
   await expect(page.locator("#background-problem")).toHaveText("“behind-0.jpg” can’t be read any more, so a small copy is shown.");
-  await expect(summary).toHaveText("Your image");
+  await expect(summary).toHaveText("Other image");
   await setSlider(page, "Padding", 1);
   await kept(page);
   await page.unroute(/background-worker/);
   await reload(3);
-  await expect(summary).toHaveText("Your image");
+  await expect(summary).toHaveText("Other image");
   await expect(page.locator("#background-problem")).toBeHidden();
   await exportPicture(page);
 
   // A photo that is only behind the collage.
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.getByRole("radio", { name: "Your photo", exact: true }).click();
   await page.locator("#background-choices label").first().click();
-  await expect(summary).toHaveText("Blurred photo");
+  await expect(summary).toHaveText("Your photo, blurred");
   await removeFirstPhoto(page);
   await kept(page);
   await page.goto("/"); // So the image is not needed any more.
   await reload(2);
   await failing("photo-0");
   await reload(2);
-  await expect(summary).toHaveText("Blurred photo");
+  await expect(summary).toHaveText("Your photo, blurred");
   await setSlider(page, "Padding", 1);
   await kept(page);
   await exportPicture(page);
   await page.unroute(/keeping-worker/);
   await reload(2);
-  await expect(summary).toHaveText("Blurred photo");
+  await expect(summary).toHaveText("Your photo, blurred");
   await expect(page.locator("#kept-note")).toBeHidden();
   await exportPicture(page);
 });
@@ -246,7 +247,7 @@ test("a background picture that can't be read in one visit stays kept, and is ba
 test("a background image of which only a small copy is kept is said to be incomplete", async ({ page }) => {
   await choose(page, await photos(page, 1));
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await photos(page, 1, "behind"))[0]!);
   await kept(page);
   await change(page, `for (const key of await ask(stores("originals").getAllKeys())) if (key[1].startsWith("image-")) stores("originals").delete(key);`);
@@ -874,13 +875,13 @@ for (const vendor of ["Google Inc.", "Apple Computer, Inc."])
 test("an image that is no longer behind the collage is gone from the device at the next start, too", async ({ page, context }) => {
   await choose(page, await photos(page, 2));
   await section(page, "Background");
-  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.getByRole("radio", { name: "Other image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await photos(page, 1, "behind"))[0]!);
-  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(page.locator("#background-summary")).toHaveText("Other image");
   await kept(page, 2000);
-  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.getByRole("radio", { name: "Your photo", exact: true }).click();
   await page.locator("#background-choices label").first().click();
-  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expect(page.locator("#background-summary")).toHaveText("Your photo, blurred");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   await leaveForGood(page);
@@ -2919,9 +2920,9 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test.describe.serial("sliders", () => {
-  const allSliders = "aside ui-slider:not(#page-count)"; // That one only plans what "Spread" would do.
+  const allSliders = "aside ui-slider";
   const seen = new Set<string>();
-  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Surface", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Surface", ""], ["Photomosaic", "Color", ""], ["Rows", "Your photo", ""], ["Freeform", "Color", ""]] as const) {
     test(`every slider keeps what it is set to, at both ends and with many photos, in ${layout}`, async ({ page }) => {
       test.setTimeout(background === "Surface" ? 480_000 : 240_000); // Each step of a surface is drawn anew, by software here.
       await choose(page, await photos(page, 40));
@@ -4960,12 +4961,7 @@ async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
 
 /** Two photos on each page. */
 async function spreadOver(page: Page, pageCount: number): Promise<void> {
-  await section(page, "Size");
-  await page.locator("#page-count input").focus();
-  await page.keyboard.press("Home");
-  for (let i = 2; i < pageCount; i++) await page.keyboard.press("ArrowRight");
-  await page.locator("#spread-photos").click();
-  await expect(page.locator("#page-strip li")).toHaveCount(pageCount);
+  await spread(page, pageCount);
 }
 
 test("photos on all pages get their originals again, and none is added twice", async ({ page }) => {

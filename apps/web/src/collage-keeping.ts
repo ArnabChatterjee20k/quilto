@@ -38,6 +38,8 @@ const LAST_OPEN_ID = "last-open-collage";
 const LAST_IN_FRONT = "last-in-front";
 /** The same one, as long as it has photos. Only a message needs it. */
 const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
+/** The one that had several pages last. So the page can load what it needs for them at once, without waiting for the storage. */
+const LAST_WITH_PAGES_ID = "last-collage-with-pages";
 /** The copy that was just made. Only the page that starts for it says so. */
 const NEW_COPY_ID = "new-copy";
 /** What this page had added before it started again because another tab had changed the collage meanwhile. */
@@ -75,6 +77,10 @@ export interface PageThatStays {
    * nothing is opened or kept any more.
    */
   sayNotLoaded(): boolean;
+  /** A collage comes, and this is all that is known of it. The page can load what it needs side by side with it. Called with the start if a note says it, and again once the storage does. */
+  loadAhead(coming: { readonly hasPages: boolean }): void;
+  /** Resolves once all parts of the page are there that these choices can't be shown without. Undefined when they are. */
+  untilShowable(choices: CollageChoices): Promise<unknown> | undefined;
   /** Whether leaving loses something that the page has, so it asked before. */
   readonly wouldLose: boolean;
   /** All photos and images that it could still need, with their originals. */
@@ -318,6 +324,15 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     } catch {}
   }
 
+  function notePagesOf({ pages }: CollageChoices): void {
+    if (!ownId || inSecond) return;
+    try {
+      const isNoted = localStorage.getItem(LAST_WITH_PAGES_ID) === ownId;
+      if (pages && !isNoted) localStorage.setItem(LAST_WITH_PAGES_ID, ownId);
+      else if (!pages && isNoted) localStorage.removeItem(LAST_WITH_PAGES_ID);
+    } catch {}
+  }
+
   function forgetPhotosOf(id: string): void {
     try {
       if (localStorage.getItem(LAST_WITH_PHOTOS_ID) === id) localStorage.removeItem(LAST_WITH_PHOTOS_ID);
@@ -340,6 +355,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     ask({ task: "keep choices", ...sent });
     written = workerHas = unwritten;
     unwritten = undefined;
+    notePagesOf(written);
     // From these two, the worker always tells a new one.
     isStateOld = (state.kind === "empty" || state.kind === "kept");
   }
@@ -416,6 +432,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     if (id) rememberId(ownId = id);
     written = opened = workerHas = choices;
     isStored = choices !== undefined;
+    if (choices) notePagesOf(choices);
     if (choices) unwritten = undefined; // It would be written over the collage that was opened.
     sent = undefined;
     areSentStored = true;
@@ -511,12 +528,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           else if (!("opened" in data)) early?.push(data);
           else if (data.opened.collageId) {
             early = [];
-            setTimeout(takeOver, PRECEDENCE_MS, data.opened);
+            void Promise.resolve(data.opened.choices && thisPage.untilShowable(data.opened.choices)).then(() => setTimeout(takeOver, PRECEDENCE_MS, data.opened));
           } else second.terminate(); // It can't be used either.
         };
         second.postMessage({ ...openRequest(ids), inSecond: true, hasSecond: false, isBack: false } satisfies KeepingRequest);
       };
       const breakDown = async (event: Event) => {
+        await isReady; // What was read stays.
         const isNew = hasNewVersion();
         worker.terminate();
         missed = [];
@@ -591,7 +609,25 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         worker.postMessage({ ...openRequest({ wantedId: ownId, lastOpenId: undefined }), inSecond, hasSecond: !inSecond && hasNotedSecond(), isBack: true } satisfies KeepingRequest);
       };
       let waiting = setTimeout(wait, ANSWER_MS);
-      const listen = ({ data }: { readonly data: KeepingNews }) => {
+      /** What came after a collage that the page isn't ready for yet. */
+      let held: { readonly data: KeepingNews }[] | undefined;
+      let isReady: Promise<unknown> | undefined;
+      const listen = (news: { readonly data: KeepingNews }) => {
+        if (held) return void held.push(news);
+        const { data } = news;
+        isReady = "opened" in data && data.opened.choices ? thisPage.untilShowable(data.opened.choices) : undefined;
+        if (!isReady) return take(news);
+        clearTimeout(waiting); // The storage has answered.
+        held = [news];
+        isReady = isReady.then(async () => {
+          for (let next = held!.shift(); next; next = held!.shift()) {
+            take(next);
+            await new Promise((resolve) => setTimeout(resolve)); // As without waiting: the page has the collage before its small copies come.
+          }
+          held = undefined;
+        });
+      };
+      const take = ({ data }: { readonly data: KeepingNews }) => {
         if ("leftAreDone" in data) return data.leftAreDone.forEach(forgetLeftChoices);
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);
@@ -603,7 +639,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           waiting = setTimeout(wait, READ_MS);
         }
         if ("isReading" in data) return;
-        if ("isComing" in data) onComing();
+        if ("isComing" in data) {
+          onComing();
+          thisPage.loadAhead(data);
+        }
         else if ("pictures" in data) pictures.push(...data.pictures);
         else if ("collageId" in data) {
           isLettingGo = false;
@@ -668,7 +707,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       try {
         const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
         hasPhotosKept = withPhotosId !== null;
-        hasPhotosComing = hasPhotosKept && withPhotosId === (ids.wantedId ?? ids.lastOpenId);
+        const comingId = ids.wantedId ?? ids.lastOpenId;
+        hasPhotosComing = hasPhotosKept && withPhotosId === comingId;
+        if (comingId !== undefined && localStorage.getItem(LAST_WITH_PAGES_ID) === comingId) thisPage.loadAhead({ hasPages: true });
         wasInSecond = sessionStorage.getItem(placeOf(WANTED_ID, true)) !== null;
       } catch {}
       ask({ ...openRequest(ids), inSecond: false, hasSecond: hasNotedSecond(), isBack: false });

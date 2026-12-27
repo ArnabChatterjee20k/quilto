@@ -5,6 +5,7 @@ import { photoEffects, photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { kept } from "./kept.ts";
+import { openMore } from "./more-for-photo.ts";
 
 test.use({ actionTimeout: 20_000 }); // The first change of colors can take seconds on software graphics (#409).
 
@@ -221,6 +222,7 @@ test("on a small phone, the colors of one photo open under the collage", async (
   await resizeWindow(page, { width: 320, height: 640 });
   await page.locator("#panel-choice").getByRole("radio", { name: "Presets" }).click();
   await pickFirst(page);
+  await openMore(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await expect(scope(page, "This photo")).toBeInViewport({ ratio: 1 });
   await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
@@ -714,7 +716,7 @@ test("on a phone, Filters has the filters, and effects and colors in lines that 
   const collage = () => page.locator("#stage").boundingBox();
   const line = (name: string) => page.locator("#photo-colors-section .adjust > summary", { hasText: name });
   await tab("Settings").click();
-  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Frames/, /^Light and shadow/, /^Background/]);
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Pages/, /^Size/, /^Adjust/, /^Layout/, /^Frames/, /^Light and shadow/, /^Background/]);
   const before = await collage();
   await tab("Filters").click();
   expect(await collage()).toEqual(before);
@@ -746,6 +748,7 @@ test("on a phone, Filters has the filters, and effects and colors in lines that 
   await tab("Filters").click();
   await expect(effect(page, "Two colors")).toBeVisible();
   await pickFirst(page);
+  await openMore(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
   await tab("Settings").click();

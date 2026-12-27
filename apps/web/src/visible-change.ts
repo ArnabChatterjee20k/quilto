@@ -33,7 +33,8 @@ export function looksDifferent(one: PlacedCollage, other: PlacedCollage, isSeeTh
   if (canvas.width !== other.collage.canvas.width || canvas.height !== other.collage.canvas.height || outline !== outlineOf(other.collage)) return true;
   if (!isSame(figuresOf(one.collage), figuresOf(other.collage))) return true;
   if (photoIds.length !== other.tiles.photoIds.length || photoIds.some((id, i) => id !== other.tiles.photoIds[i])) return true;
-  const isOtherBackground = !isSame(background, other.collage.background) || !isSame(one.collage.patternOnTop, other.collage.patternOnTop);
+  const isOtherBackground = !isSame(background, other.collage.background) || !isSame(one.collage.patternOnTop, other.collage.patternOnTop)
+    || !isSame(one.collage.pageAmong, other.collage.pageAmong);
   if (photoIds.length === 0) return isOtherBackground;
 
   const side = medianSide(placements);

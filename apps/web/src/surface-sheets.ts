@@ -1,6 +1,5 @@
-import { wholeCanvas } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
-import { sheetSide } from "@quilto/renderer";
+import { sheetSide, surfaceCanvas } from "@quilto/renderer";
 import type { DrawSheet, SheetRequest, SurfaceSheet } from "@quilto/renderer";
 import { surfaceWorker } from "./parts.ts";
 import { GraphicsStopped } from "./picture-problem.ts";
@@ -30,7 +29,7 @@ const sheetOf = (request: SheetRequest, onGoingOn?: () => void) => new Promise<S
 
 /** The one on the screen, when a file of this size can use it. It is drawn only once then, also when it isn't finished yet. */
 export async function sheetForPicture(collage: Collage, size: PictureSize): Promise<SurfaceSheet | undefined> {
-  const { background } = collage, canvas = wholeCanvas(collage);
+  const { background } = collage, canvas = surfaceCanvas(collage);
   if (!("kind" in background) || background.kind !== "surface") return undefined;
   const side = sheetSide(canvas);
   if (Math.max(size.width, size.height) > side) return undefined;
@@ -45,7 +44,7 @@ export async function sheetForVideo(collage: Collage, size: PictureSize, closest
   const { width, height } = size;
   const largest = Math.min(LONGEST_FOR_VIDEO, Math.floor(Math.max(width, height) * Math.sqrt(MOST_PIXELS_FOR_VIDEO / (width * height))));
   const side = Math.min(largest, Math.ceil(Math.max(width, height) * closest()));
-  const sheet = await sheetOf({ background, canvas: wholeCanvas(collage), side, isQuick: false, isForScreen: false }, onGoingOn);
+  const sheet = await sheetOf({ background, canvas: surfaceCanvas(collage), side, isQuick: false, isForScreen: false }, onGoingOn);
   if (!sheet || sheet === "impossible") throw new GraphicsStopped("The surface was not drawn for the video");
   return sheet;
 }

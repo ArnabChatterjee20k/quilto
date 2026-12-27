@@ -1,3 +1,4 @@
+import { captionOnPage } from "./page-edges.ts";
 import {
   captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, cornerRadiusOf, frameMaterial, hexagonCorners, isInOutline, outlineOf, tilesOverlap, visiblePhotoStyle,
 } from "@quilto/engine";
@@ -92,9 +93,10 @@ export function captionFont(chosen: TextFont | undefined, texts: readonly Collag
 
 /** Those of the photos with these ids. */
 export function captionsIn(choices: CollageChoices, ids: readonly string[]): Pick<CaptionsOfPhotos, "captions" | "captionSides" | "captionFont" | "hasOneSize" | "captionSize"> {
-  const { captions, captionLook } = choices;
+  const { captionLook } = choices;
+  const captions = ids.map((id) => captionOnPage(choices, id));
   return {
-    captions: ids.map((id) => captions[id]?.words), captionSides: ids.map((id) => captions[id]?.side),
+    captions: captions.map((caption) => caption?.words), captionSides: captions.map((caption) => caption?.side),
     captionFont: captionFont(captionLook?.font, textsOf(choices)), hasOneSize: captionLook !== null, captionSize: captionLook?.size,
   };
 }
@@ -121,10 +123,35 @@ export function placeCaptions(photos: CaptionsOfPhotos, before: readonly PlacedC
     if (!words) return [];
     const { captionStrips: strips } = photos.collage;
     if (strips?.sizes[i]) return inStrip(photos, i, words, { height: strips.heights[i]!, size: strips.sizes[i]! });
+    const overCut = placeBesideCut(photos, i, words);
+    if (overCut) return overCut.isHere && overCut.caption ? [overCut.caption] : [];
     photosAt ??= createLookup(photos.placements, photos.angles, photos.collage.canvas);
     sizes ??= sizesWanted(photos);
     return placeCaption(photos, i, words, sizes(i), photosAt, placedBefore.get(i)) ?? [];
   });
+}
+
+/**
+ * For a photo that goes on on the next page or comes from the one before: its caption stands on the half where it begins, and on the other one when
+ * there is no good place. Both pages come to the same answer, because each looks at both halves. Undefined for all other photos.
+ */
+export function placeBesideCut(photos: CaptionsOfPhotos, index: number, words: string): { readonly isHere: boolean; readonly caption: PlacedCaption | undefined } | undefined {
+  const { collage: { canvas, sideRoom, captionStrips: _, ...collage }, placements } = photos;
+  if (!sideRoom) return undefined;
+  const [x, y, width, height] = placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+  const comesOver = x < -1;
+  if (!comesOver && x + width <= canvas.width + 1) return undefined;
+  const onHalf = (isFirst: boolean) => {
+    const tile = { x: isFirst ? canvas.width - width / 4 : width / 4, y: y + height / 2, width: width / 2, height, angle: 0 };
+    const moved = isFirst === !comesOver ? 0 : isFirst ? canvas.width : -canvas.width; // The faces are where this page has them.
+    const one = alone({ ...photos, collage: { ...collage, canvas } }, index, tile);
+    const faces = [photos.faces[index]?.map((face) => ({ ...face, left: face.left + moved, right: face.right + moved }))];
+    const caption = placeCaption({ ...one, faces }, 0, words, sizesWanted(one)(0), () => []);
+    return caption && { caption: { ...caption, index }, isGood: !caption.hidesFace && !caption.isCut && !isTooSmall(caption, photos.collage) };
+  };
+  const [first, next] = [onHalf(true), onHalf(false)];
+  const isOnNext = !first?.isGood && Boolean(next?.isGood || !first);
+  return { isHere: isOnNext === comesOver, caption: (isOnNext ? next : first)?.caption };
 }
 
 /** Strips for all captions that can be seen in one, whatever `photos.collage` has. With `before`, the same photos have one as then. */

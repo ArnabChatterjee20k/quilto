@@ -205,14 +205,14 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
   switch (background.kind) {
     case "solid": return nameOfColor(hexOf(background.color)) ?? colorName(background.color);
     case "transparent": return "Transparent";
-    case "image": return "Your image";
-    case "photo": return background.blur > 0 ? "Blurred photo" : "Photo";
+    case "image": return "Other image";
+    case "photo": return background.blur > 0 ? "Your photo, blurred" : "Your photo";
     case "glow": return glowOf(background.form).name;
     case "pattern":
       return patternChoices.find((choice) => isSameChoice(choice.background, background))?.name
         ?? shapeNames[background.shape];
     case "surface": return choiceOfSurface(background.surface).name;
-    default: return presets.find((preset) => isSameChoice(preset.background, background))?.name ?? "From your photos";
+    default: return presets.find((preset) => isSameChoice(preset.background, background))?.name ?? "Photo colors";
   }
 }
 

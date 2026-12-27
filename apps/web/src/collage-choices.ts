@@ -1,5 +1,6 @@
 import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
-import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, Placements, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import { pageAmongOf } from "./background-across.ts";
+import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, PageAmong, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, Placements, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, photosCuttingFaces, placesNearBefore, placesShowingAgain, swapsToShowFaces } from "./cut-faces.ts";
@@ -15,6 +16,8 @@ import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts"
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { coloredText, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
+import { sideRoomOf } from "./page-edges.ts";
+import type { Edges } from "./page-edges.ts";
 
 export interface PhotoCaption {
   readonly words: string;
@@ -120,6 +123,19 @@ export interface CollageChoices {
   readonly pageId: string;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
+  /**
+   * What the switch for pages goes back to: the single page while there are several, and otherwise all of several. Null before the first time.
+   * Only what is their own. Photos can have come or gone since, and what is chosen for a photo is in the pages that show.
+   */
+  readonly aside: readonly Page[] | null;
+  /** The photo that begins at the right edge of this page and goes on on the next one, and how much of each page it takes. */
+  readonly goesOver: { readonly photoId: string; readonly share: number } | null;
+  /** One background goes on across all pages, instead of beginning again on each. */
+  readonly isBackgroundAcross: boolean;
+  /** Only noted for a page alone, by `choicesOfPage`. Ask `pageAmongOf`. */
+  readonly pageAmong?: PageAmong;
+  /** Only noted for a page alone, by `choicesOfPage`. Ask `edgesOf`. */
+  readonly edges?: Edges;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
   readonly fromLook: readonly PartFromLook[];
 }
@@ -275,7 +291,7 @@ export function sizeName(size: ChosenSize): string {
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
   "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "pageId",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "goesOver", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
 export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
@@ -328,6 +344,9 @@ export const startingChoices: CollageChoices = {
   presetId: "gallery",
   pageId: "",
   pages: null,
+  aside: null,
+  goesOver: null,
+  isBackgroundAcross: false,
   fromLook: [],
 };
 
@@ -335,7 +354,7 @@ export const ownOf = (choices: CollageChoices): Page => ({ ...(Object.fromEntrie
 
 /** The choices for this page alone, with what it shares. */
 export const inLookOf = (shared: CollageChoices, { usualSpaces, places: _, ...page }: Page): CollageChoices =>
-  ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style }, pages: null });
+  ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style }, pages: null, aside: null });
 
 /** Whoever keeps, copies or cleans up photos has to ask for these and not for `photoIds`, or those of the other pages get lost. */
 export const photoIdsOfAllPages = ({ pages, photoIds }: Pick<CollageChoices, "pages" | "photoIds">): readonly string[] => (pages ? inPageOrder(pages, photoIds, (page) => page.photoIds) : photoIds);
@@ -359,7 +378,7 @@ export function withoutPersonalThings({ background }: Pick<CollageChoices, "back
 /** Nothing personal is left with the last photo, and only one page. The preset stays marked if it still looks the same. */
 export function clearedIfEmpty(left: CollageChoices): CollageChoices {
   if (photoIdsOfAllPages(left).length > 0) return left;
-  const cleared = { ...left, ...withoutPersonalThings(left), pages: null };
+  const cleared = { ...left, ...withoutPersonalThings(left), pages: null, aside: null };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
 }
 
@@ -548,14 +567,19 @@ export function textsOf(choices: CollageChoices): readonly CollageText[] {
 }
 
 /** The choices in canvas pixels, for the engine and the renderer. */
+/** Lengths in choices are in thousandths of the canvas's width. */
+export const pixelsOf = (choices: CollageChoices, thousandths: number) => (thousandths * insideOf(choices).width) / 1000;
+
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = insideOf(choices);
-  const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
+  const pixels = (thousandths: number) => pixelsOf(choices, thousandths);
   const titles = titlesIn(choices);
+  const pageAmong = pageAmongOf(choices);
   return {
     canvas,
     ...(choices.collageFrame && { within: placeWithin({ ...choices.collageFrame, words: choices.frameWords }, canvasOf(choices.size)) }),
     ...(titles && { titleRoom: titles.room }),
+    ...sideRoomOf(choices),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
@@ -566,6 +590,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvasOf(choices.size)),
     ...(choices.patternOnTop && { patternOnTop: patternFrom(choices.patternOnTop, choices.background, canvasOf(choices.size)) }),
+    ...(pageAmong && { pageAmong }),
   };
 }
 
@@ -599,6 +624,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
+    goesOver: choices.goesOver && goneIds.has(choices.goesOver.photoId) ? null : choices.goesOver,
     pages: pages && { before: pages.before.map(without), after: pages.after.map(without) },
   };
 }
@@ -656,6 +682,8 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     },
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
     arrangement: arrangement && withPhoto(arrangement, goneId, newId),
+    goesOver: choices.goesOver?.photoId === goneId ? { ...choices.goesOver, photoId: newId } : choices.goesOver,
+    aside: choices.aside && choices.aside.map((page) => (page.photoIds.includes(goneId) ? ownOf(photoReplaced(inLookOf(choices, page), goneId, newId, shape)) : page)),
   };
 }
 
@@ -686,7 +714,7 @@ export function withThingsOnTheirGround(after: CollageChoices, before: CollageCh
     return stickers === some.stickers ? some : { ...some, stickers };
   };
   const pages = after.pages && !("pages" in changed) ? { before: after.pages.before.map(cleared), after: after.pages.after.map(cleared) } : after.pages;
-  return { ...("stickers" in changed ? after : cleared(after)), pages };
+  return { ...("stickers" in changed ? after : cleared(after)), pages, aside: after.aside && !("aside" in changed) ? after.aside.map(cleared) : after.aside };
 }
 
 /** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */
@@ -930,7 +958,7 @@ function* everybodyInShapeInSteps(choices: CollageChoices, photosOf: (choices: C
 
 type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds">;
 
-export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhotoIds }: CollageChoices, first: string, second: string): PhotoOrder {
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhotoIds, goesOver }: CollageChoices, first: string, second: string): PhotoOrder & Partial<Pick<CollageChoices, "goesOver">> {
   if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken, largePhotoIds };
   const traded = (ids: readonly string[]) => ids.map((id) => (id === first ? second : id === second ? first : id));
   const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
@@ -939,6 +967,7 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhot
     placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
     // Without the only one, any photo can be the large one after a Shuffle again.
     largePhotoIds: largePhotoIds.length > 1 ? traded(largePhotoIds) : largePhotoIds.filter((id) => id !== first && id !== second),
+    ...(goesOver && { goesOver: { ...goesOver, photoId: traded([goesOver.photoId])[0]! } }), // The one that comes to its place goes over from now on.
   };
 }
 

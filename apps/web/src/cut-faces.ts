@@ -303,7 +303,9 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
   const { width: canvasWidth, height: canvasHeight } = collage.canvas;
   const boxes = boxesAround(placements.length / 4, tileOf);
   const tilesOver = tilesOnTop(boxes, tileOf, outline);
-  const isOverEdge = (place: number) => Math.min(boxes.left[place]!, boxes.top[place]!, canvasWidth - boxes.right[place]!, canvasHeight - boxes.bottom[place]!) < -TOUCHING;
+  // One that goes on on the page beside it is seen there.
+  const goesOn = (place: number) => collage.sideRoom !== undefined && (boxes.left[place]! < -TOUCHING || boxes.right[place]! > canvasWidth + TOUCHING);
+  const isOverEdge = (place: number) => Math.min(...(goesOn(place) ? [] : [boxes.left[place]!, canvasWidth - boxes.right[place]!]), boxes.top[place]!, canvasHeight - boxes.bottom[place]!) < -TOUCHING;
   /** Nothing outside the tile itself hides a part of it. */
   const isApart = (place: number) => {
     if (isOverEdge(place) || tilesOver(place).length > 0) return false;
@@ -314,7 +316,7 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
 
   /** Tells whether someone's face is cut off, covered or over the canvas's edge in this place. `smallest` is in canvas pixels. */
   function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number): boolean {
-    if (!crop?.faces?.length) return false;
+    if (!crop?.faces?.length || (goesOn(place) && boxes.left[place]! < 0)) return false; // One that comes over is told about on its own page.
     const { faces, isCutOff } = facesIn(photo, crop, place, smallest);
     return faces.some((face) => isCutOff(face, MOST_CUT));
   }

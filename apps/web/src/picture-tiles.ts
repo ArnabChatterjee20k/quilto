@@ -1,6 +1,5 @@
-import { wholeCanvas } from "@quilto/engine";
 import type { Collage, Placements } from "@quilto/engine";
-import { createRenderer } from "@quilto/renderer";
+import { createRenderer, surfaceCanvas } from "@quilto/renderer";
 import type { SurfaceSheet } from "@quilto/renderer";
 import { GraphicsStopped } from "./picture-problem.ts";
 import type { PictureSize } from "./picture.ts";
@@ -65,7 +64,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
   /** Without it a surface would be only its color, so then nothing is saved. */
   const surface = "kind" in background && background.kind === "surface" && !surfaceSheet ? renderer.prepareSurface(background.surface) : undefined;
   surface?.catch(() => {}); // The first tile says so.
-  if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, wholeCanvas(collage));
+  if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, surfaceCanvas(collage));
   renderer.resize(width, height, 1);
   renderer.setCollage(collage, photoIds, placements, angles);
   return {

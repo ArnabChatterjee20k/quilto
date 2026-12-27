@@ -49,14 +49,19 @@ function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: n
   return placements;
 }
 
-/** The canvas without its margin and the strips for texts. */
-export function areaForPhotos({ canvas, margin: asked, titleRoom }: Pick<Collage, "canvas" | "margin" | "titleRoom">): Area {
+const MOST_AT_SIDE = 0.45;
+
+/** The canvas without its margin, the strips for texts and the room of photos that go over to another page. */
+export function areaForPhotos({ canvas, margin: asked, titleRoom, sideRoom, gap = 0 }: Pick<Collage, "canvas" | "margin" | "titleRoom" | "sideRoom"> & Partial<Pick<Collage, "gap">>): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
   const { top, bottom } = stripsOf(titleRoom);
   const topHeight = usableTitleHeight(top?.height ?? 0, canvasHeight - margin * 2);
   const bottomHeight = usableTitleHeight(bottom?.height ?? 0, canvasHeight - margin * 2, topHeight);
-  return { x: margin, y: margin + topHeight, width: canvasWidth - margin * 2, height: canvasHeight - margin * 2 - topHeight - bottomHeight };
+  // However far such photos reach, some of the canvas stays for the others.
+  const reach = (side: number | undefined) => (side !== undefined && side > 0 ? Math.min(side + lengthOrZero(gap), canvasWidth * MOST_AT_SIDE) : margin);
+  const [left, right] = [reach(sideRoom?.left), reach(sideRoom?.right)];
+  return { x: left, y: margin + topHeight, width: canvasWidth - left - right, height: canvasHeight - margin * 2 - topHeight - bottomHeight };
 }
 
 const stripsOf = (room: TitleRoom | undefined): { readonly top?: TitleStrip | undefined; readonly bottom?: TitleStrip | undefined } =>
@@ -89,7 +94,7 @@ function fitted(area: Area, { layout, margin }: Collage, count: number): Area {
 /** `shape` is the width over height that the photos are arranged for, and `untitledShape` what it would be without a title. */
 function roomFor(collage: Collage, count: number) {
   const shapeOf = ({ width, height }: Area) => arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
-  const untitled = areaForPhotos({ ...collage, titleRoom: undefined });
+  const untitled = areaForPhotos({ ...collage, titleRoom: undefined }); // `sideRoom` stays: it is there with and without a title.
   const area = fitted(areaForPhotos(collage), collage, count);
   return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(fitted(untitled, collage, count)) : shapeOf(area) };
 }

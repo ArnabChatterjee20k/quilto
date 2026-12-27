@@ -2,7 +2,6 @@ import "./own-start.ts"; // As in main.ts. So it is in the same file as the cont
 /** What is only for Export, All photos, sorting out and looking through photos, in one file that comes right after the start. See `later`. */
 export { createAllPhotos } from "./all-photos.ts";
 export { canShareCollageFile, createExporting } from "./exporting.ts";
-export { createPagePictures } from "./page-pictures.ts";
 export { createPeopleComparison } from "./people-comparison.ts";
 export { createPhotoRounds } from "./photo-rounds.ts";
 export { textsForAll } from "./picture-name.ts";
