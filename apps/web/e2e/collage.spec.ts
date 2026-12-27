@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Dialog, Locator, Page } from "@playwright/test";
-import { fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, presetsIn, presetsInOrder, shuffledLook, spacesOf } from "@quilto/engine";
+import { fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, presetsIn, presetsInAll, presetsInOrder, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Point, PresetGroup } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
@@ -20,6 +20,7 @@ import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { carried, edge, swipe } from "./picked-frame.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
@@ -205,7 +206,7 @@ for (const isLost of [false, true]) {
       });
     }
     await allPreviewsDrawn(page);
-    const isDrawn = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map((canvas) =>
+    const isDrawn = await page.locator("#preset-strip ui-segmented-control-item:not([hidden]) canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map((canvas) =>
       canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value > 0)));
     expect(isDrawn.length).toBeGreaterThan(10);
     expect(isDrawn).not.toContain(false);
@@ -2462,7 +2463,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await allPreviewsDrawn(page);
   const shown = page.locator("#preset-strip").getByRole("radio");
   const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
-  await expect(shown).toHaveCount(presetsInOrder.length);
+  await expect(shown).toHaveCount(presetsInAll.length);
   await groups.getByRole("radio", { name: "Occasions" }).click();
   const names = (group: PresetGroup) => presetsIn(group).map(({ name }) => name);
   await expect(shown).toHaveText(names("Occasions"));
@@ -2489,7 +2490,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
 
   await groups.getByRole("radio", { name: "Dark" }).focus();
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
-  await expect(shown).toHaveText(presetsInOrder.map(({ name }) => name));
+  await expect(shown).toHaveText(presetsInAll.map(({ name }) => name));
   await expect(preset(page, "Year in review")).toBeChecked();
 });
 
@@ -2537,12 +2538,53 @@ for (const [on, viewport] of [["a computer", { width: 1280, height: 800 }], ["a 
     expect(await strip.evaluate(({ scrollLeft }) => scrollLeft)).toBe(40);
   });
 
+test("some presets show only in their group, and under All while they are in use", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const shown = page.locator("#preset-strip").getByRole("radio");
+  const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
+  const open = (group: string) => groups.getByRole("radio", { name: group, exact: true }).click();
+  const more = page.locator("#more-in-groups");
+  const names = (without: readonly string[] = []) => presetsInOrder.filter((one) => presetsInAll.includes(one) || without.includes(one.id)).map(({ name }) => name);
+  await expect(shown).toHaveText(names());
+  await expect(more).toHaveText("10 more in the groups");
+  await expect(more).toHaveAccessibleName("10 more in the groups Occasions, Calm, Colorful, and Dark");
+
+  await more.click();
+  await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
+  await expect(more).toBeHidden();
+  await expect(preset(page, "Pastel name")).toBeFocused();
+  await expect(preset(page, "Pastel name")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#preset-name")).toHaveText("Gallery"); // Only the list is another.
+
+  await open("Colorful");
+  await preset(page, "Picnic").click();
+  await open("All");
+  await expect(shown).toHaveText(names(["picnic"])); // At its old place.
+  await expect(preset(page, "Picnic")).toBeChecked();
+  await expect(preset(page, "Picnic")).toBeInViewport({ ratio: 1 });
+  await expect(more).toHaveText("9 more in the groups");
+  await preset(page, "Gallery").click();
+  await expect(shown).toHaveText(names(["picnic"])); // Nothing goes while somebody looks at them.
+  await open("Dark");
+  await open("All");
+  await expect(shown).toHaveText(names());
+  await page.keyboard.press("Control+z");
+  await expect(preset(page, "Picnic")).toBeChecked();
+  await expect(shown).toHaveText(names(["picnic"]));
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(preset(page, "Picnic")).toBeChecked({ timeout: 20_000 });
+  await expect(preset(page, "Picnic")).toBeInViewport({ ratio: 1 });
+});
+
 test("on a phone held sideways, presets are found by group without going past all of them", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  const [first, last] = [presetsIn("Occasions")[0]!, presetsInOrder.at(-1)!];
+  const [first, last] = [presetsIn("Occasions")[0]!, presetsInAll.at(-1)!];
   for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
@@ -2559,15 +2601,15 @@ test("on a phone held sideways, presets are found by group without going past al
     await expect(shown).toHaveCount(presetsInOrder.filter((preset) => preset.group === "Occasions").length);
     await expect(preset(page, first.name)).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
-    await expect(shown).toHaveCount(presetsInOrder.length);
+    await expect(shown).toHaveCount(presetsInAll.length);
   }
   // Far to the side it is still there, and keys don't bring a preset under it.
-  await preset(page, presetsInOrder.at(-1)!.name).scrollIntoViewIfNeeded();
+  await preset(page, presetsInAll.at(-1)!.name).scrollIntoViewIfNeeded();
   await expect(group).toBeInViewport({ ratio: 1 });
-  await preset(page, presetsInOrder.at(-1)!.name).click();
+  await preset(page, presetsInAll.at(-1)!.name).click();
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
   const chosen = page.locator("#preset-strip [data-checked]");
-  await expect(chosen).toHaveText(presetsInOrder.at(-13)!.name);
+  await expect(chosen).toHaveText(presetsInAll.at(-13)!.name);
   await expect.poll(async () => (await chosen.boundingBox())!.x - (await group.boundingBox())!.x - (await group.boundingBox())!.width).toBeGreaterThan(0);
   await group.selectOption("Occasions");
   await preset(page, "Birthday").click();
@@ -2638,7 +2680,7 @@ test("previews show the person's own photos, and only change when choosing one w
   expect(await drawn()).toBe(0);
   await openSection(page, "Size");
   await page.getByRole("radio", { name: "Square" }).click();
-  expect(await drawn()).toBe(presetsInOrder.length);
+  expect(await drawn()).toBe(presetsInAll.length);
   expect(await preset(page, "Gallery").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
   expect((await pictures(page)).opened).toBe(opened);
 
@@ -2765,8 +2807,8 @@ test("a preview that got lost with the graphics card is drawn again", async ({ p
   });
   await page.getByRole("radio", { name: "Square" }).click();
   await allPreviewsDrawn(page);
-  const shapes = await page.locator("#preset-strip canvas").evaluateAll((canvases) => canvases.map((canvas) => (canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height));
-  expect(shapes).toEqual(presetsInOrder.map(() => 1));
+  const shapes = await page.locator("#preset-strip ui-segmented-control-item:not([hidden]) canvas").evaluateAll((canvases) => canvases.map((canvas) => (canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height));
+  expect(shapes).toEqual(presetsInAll.map(() => 1));
 });
 
 test("during an import, previews wait until all their photos have arrived", async ({ page }) => {
@@ -2929,7 +2971,7 @@ test("previews wait for a pause between changes", async ({ page }) => {
     }
     return (window as unknown as { previews: number }).previews;
   })).toBe(0);
-  expect(await drawn()).toBe(presetsInOrder.length);
+  expect(await drawn()).toBe(presetsInAll.length);
 });
 
 test("previews in sight are drawn first, others once they come near or nobody does anything", async ({ page }) => {
@@ -2985,7 +3027,7 @@ test("on a phone, previews are only drawn while they show", async ({ page }) => 
   await page.getByRole("radio", { name: "Square" }).click();
   expect(await previewsAfterPause(page)).toBe(0);
   await page.locator("#panel-choice").getByRole("radio", { name: "Presets" }).click();
-  expect(await drawn()).toBe(presetsInOrder.length);
+  expect(await drawn()).toBe(presetsInAll.length);
   expect(await preset(page, "Gallery").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
 });
 
@@ -3009,10 +3051,10 @@ test("going through presets with a held key is one undo step", async ({ page }) 
   await preset(page, "Gallery").focus();
   for (let i = 0; i < 6; i++) await page.keyboard.down("ArrowRight"); // Down again without up in between repeats the key.
   await page.keyboard.up("ArrowRight");
-  await expect(preset(page, presetsInOrder[6]!.name)).toBeChecked();
+  await expect(preset(page, presetsInAll[6]!.name)).toBeChecked();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Control+z");
-  await expect(preset(page, presetsInOrder[6]!.name)).toBeChecked();
+  await expect(preset(page, presetsInAll[6]!.name)).toBeChecked();
   await page.keyboard.press("Control+z");
   await expect(preset(page, "Gallery")).toBeChecked();
   expect(await undoTitle(page)).toBe("Undo: Add 4 photos");
@@ -3048,7 +3090,7 @@ test("Keep layout and Keep background hold for presets, their previews and Shuff
   await nextFrame(page);
   expect(await page.evaluate(() => (window as unknown as { previews: number }).previews)).toBe(before);
   await page.mouse.up();
-  expect(await drawn()).toBe(before + presetsInOrder.length);
+  expect(await drawn()).toBe(before + presetsInAll.length);
 });
 
 test("previews with a kept photo background show that photo once it has arrived", async ({ page }) => {
@@ -3091,7 +3133,7 @@ test("previews are drawn again without drawing the collage each time, and wait w
   await expect(page.locator("#photo-count")).toHaveText("19 photos");
   await allPreviewsDrawn(page);
   const drawn = await page.evaluate(() => (window as unknown as { drawn: { collage: number; previews: number } }).drawn);
-  expect(drawn.previews).toBeGreaterThan(await page.locator("#preset-strip canvas").count() / 2);
+  expect(drawn.previews).toBeGreaterThan(await page.locator("#preset-strip ui-segmented-control-item:not([hidden]) canvas").count() / 2);
   expect(drawn.collage).toBeLessThan(drawn.previews / 2);
 
   // Longer than previews wait after a change, and in every frame.
@@ -3408,6 +3450,8 @@ test("a preset with the first photo, blurred, behind the others shows in its pre
   await allPreviewsDrawn(page);
   expect(await photoColorIn(page, "Daydream", 0.03, 0.5)).toBe(colors[0]);
   // It goes behind the photos, not over them. Another background in use doesn't matter.
+  await showGroupOf(page, "Backdrop");
+  await allPreviewsDrawn(page);
   expect(new Set(await Promise.all([0.2, 0.5, 0.8].flatMap((x) => [0.3, 0.7].map((y) => photoColorIn(page, "Backdrop", x, y)))))).toEqual(new Set(colors.slice(0, 3)));
   await preset(page, "Daydream").click();
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
@@ -3689,7 +3733,7 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
   await importFinished(page, "4 photos");
   await allPreviewsDrawn(page);
   await preset(page, "Gallery").focus();
-  for (let i = 0; i < presetsInOrder.findIndex(({ id }) => id === "sunshine"); i++) {
+  for (let i = 0; i < presetsInAll.findIndex(({ id }) => id === "sunshine"); i++) {
     await page.keyboard.press("ArrowRight");
     await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toBeInViewport({ ratio: 1 });
   }
@@ -3708,7 +3752,7 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
     return (window as unknown as { previews: number }).previews;
   });
   expect(drawnWhileMoving).toBe(0);
-  expect(await drawn()).toBe(presetsInOrder.length - 1); // Sunshine already looks like this.
+  expect(await drawn()).toBe(presetsInAll.length - 1); // Sunshine already looks like this.
 });
 
 test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
@@ -4537,6 +4581,13 @@ test("Keep layout has previews with hexagons, also in front of a blurred photo",
   }
 });
 
+/** It stands beside Edge to edge, for as long as All isn't opened anew. */
+async function showQuietInAll(page: Page): Promise<void> {
+  await showGroupOf(page, "Quiet");
+  await preset(page, "Quiet").click();
+  await showGroupOf(page, "Gallery");
+}
+
 const nothingNew = "With Keep layout and Keep background on, this preset changes nothing.";
 
 for (const by of ["mouse", "finger", "arrow keys"] as const)
@@ -4546,6 +4597,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
     test("a preset only says that it changes nothing when that is so, and once", async ({ page }) => {
       await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
       await importFinished(page, "3 photos");
+      await showQuietInAll(page);
       await preset(page, "Seaside").click();
       for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
       const said = await page.evaluateHandle(() => {
@@ -4624,7 +4676,8 @@ test("two quick taps at one place, on two presets, are no double tap", async ({ 
   await page.goto("/");
   await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
   await importFinished(page, "3 photos");
-  await preset(page, "Backdrop").click();
+  await showQuietInAll(page);
+  await preset(page, "Postage").click();
   await keepBoth(page);
   // Quiet only differs in what stays as it is. The row brings it to where Edge to edge was tapped.
   await preset(page, "Edge to edge").scrollIntoViewIfNeeded();

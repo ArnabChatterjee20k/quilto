@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
+import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
 import { comingYear, planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
@@ -21,7 +21,7 @@ describe("collagePresets", () => {
     expect(presetsInOrder.map((preset) => preset?.id).sort()).toEqual(collagePresets.map(({ id }) => id).filter((id) => !dropped.includes(id)).sort());
     expect(presetsInOrder[0]!.id).toBe("gallery"); // The look a collage starts with.
     const alike: string[] = [];
-    for (const shown of [presetsInOrder, ...presetGroups.map(presetsIn)]) shown.reduce((before, preset) => {
+    for (const shown of [presetsInOrder, presetsInAll, ...presetGroups.map(presetsIn)]) shown.reduce((before, preset) => {
       if (before.layout.kind === preset.layout.kind) alike.push(`${before.name} and ${preset.name} have one layout`);
       const [one, other] = [before.background, preset.background];
       if (typeof one === "string" || typeof other === "string" ? one === other : JSON.stringify(one) === JSON.stringify(other)
@@ -30,9 +30,16 @@ describe("collagePresets", () => {
     });
     expect(alike).toEqual([]);
     // Most people see only these.
-    const first = presetsInOrder.slice(0, 12);
+    const first = presetsInAll.slice(0, 12);
     expect(new Set(first.map(({ layout }) => layout.kind)).size).toBeGreaterThanOrEqual(7);
     for (const group of presetGroups) expect(first.some((preset) => preset.group === group), group).toBe(true);
+  });
+
+  it("are all under All, except those that have a better one of their kind there", () => {
+    const left = presetsInOrder.filter((preset) => !presetsInAll.includes(preset)).map(({ id }) => id);
+    expect(left).toEqual(["pastel-name", "quiet", "starry-night", "gold-initials", "checkerboard", "sherbet", "backdrop", "picnic", "deckchair", "matinee"]);
+    for (const id of left) expect(presetGroups.some((group) => presetsIn(group).some((preset) => preset.id === id)), id).toBe(true);
+    expect(presetsInAll).toEqual(presetsInOrder.filter((preset) => presetsInAll.includes(preset)));
   });
 
   it("show the occasions that people need most often first, and all of each group", () => {

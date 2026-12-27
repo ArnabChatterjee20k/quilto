@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { openAllFonts } from "./fonts.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const offer = (page: Page) => page.locator("#offered-title");
 const preset = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
@@ -185,6 +186,7 @@ test("an offered title looks readable on every preset, until its color is chosen
   const pickTitle = () => text.getByRole("button", { name: "Happy birthday" }).click();
   /** Choosing a preset puts the title down. */
   const choosePreset = async (name: string) => {
+    await showGroupOf(page, name);
     await preset(page, name).click();
     if (await text.getByRole("button", { name: "Happy birthday" }).isVisible()) await pickTitle();
   };
@@ -225,6 +227,7 @@ test("White that is tapped for an offered title stays, also where it is hard to 
   await expect(color("Ink")).toBeChecked();
   await color("White").click();
   await expect(color("White")).toBeChecked();
+  await showGroupOf(page, "Picnic");
   await preset(page, "Picnic").click();
   await pickTitle();
   await expect(color("White")).toBeChecked();

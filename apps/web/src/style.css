@@ -2794,6 +2794,7 @@ ui-checkbox svg {
 }
 
 #open-look,
+#more-in-groups,
 #edit-look {
   flex: none;
   align-self: center;
