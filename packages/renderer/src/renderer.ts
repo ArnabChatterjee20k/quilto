@@ -355,6 +355,9 @@ export function createRenderer(
   /** Goes up whenever the background's picture is another one, or gone. */
   let backgroundPictureCount = 0;
   const uploadBitmap = createBitmapUpload(gl);
+  /** Whether the graphics have done what a new renderer asks for. Before, asking them anything holds up the page in Firefox. */
+  let hasStarted = false;
+  noteStart();
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
   let sharperTextureSize = 0;
@@ -530,7 +533,8 @@ export function createRenderer(
     gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
     gl!.texParameteri(gl!.TEXTURE_2D_ARRAY, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR);
     gl!.texStorage3D(gl!.TEXTURE_2D_ARRAY, MIP_LEVELS, gl!.RGBA8, LAYER_SIZE, LAYER_SIZE, layers);
-    if (gl!.getError() !== gl!.OUT_OF_MEMORY) return { texture, layers, freeSlots: slotsInChunk(unit, layers) };
+    // Asking holds up the page in Firefox until everything so far is built, for seconds at the start. Without the first one there would be no photos anyway.
+    if (chunkLayers().length === 0 || gl!.getError() !== gl!.OUT_OF_MEMORY) return { texture, layers, freeSlots: slotsInChunk(unit, layers) };
     gl!.deleteTexture(texture);
     return undefined;
   }
@@ -832,7 +836,7 @@ export function createRenderer(
             movedKey = undefined;
             keepToCanvas();
             paint(behind);
-            if (!isMissing) finishedBackground.drawn(key, look, behind, partAt(behind), canMove);
+            if (!isMissing && hasStarted) finishedBackground.drawn(key, look, behind, partAt(behind), canMove);
           }
           keepToCanvas();
         }
@@ -1216,6 +1220,11 @@ export function createRenderer(
     return image;
   }
 
+  function noteStart(): void {
+    hasStarted = false;
+    void finished().then((isDone) => (hasStarted ||= isDone));
+  }
+
   function onContextLost(event: Event): void {
     event.preventDefault(); // allows the browser to restore it
     backgroundDrawing.stop();
@@ -1240,6 +1249,7 @@ export function createRenderer(
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
     isUpToDate = showsPhotos = false;
+    noteStart();
     options.onRestored();
   }
 
