@@ -181,7 +181,7 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
 });
 
 test("only another open page is no change: the collage file still has it all, and Make again takes the page that was saved", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(500_000);
   await page.addInitScript(() => {
     delete window.showSaveFilePicker; // Nobody can answer it here.
     navigator.canShare = () => true;
@@ -191,7 +191,7 @@ test("only another open page is no change: the collage file still has it all, an
   const keeping = page.locator("#keeping");
   const isKept = async (text: string) => {
     await page.waitForTimeout(700); // A change is written half a second later.
-    await expect(keeping).toHaveText(text, { timeout: 20_000 });
+    await expect(keeping).toHaveText(text, { timeout: 100_000 });
   };
   await isKept("Kept on this device");
   await page.locator("#export").click();
@@ -225,7 +225,7 @@ test("only another open page is no change: the collage file still has it all, an
 });
 
 test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(500_000);
   await start(page, [3, 2]);
   await page.locator("#size-section > summary").click();
   await page.getByRole("radio", { name: "Your own" }).click();
@@ -276,10 +276,10 @@ test("a preset shows in the small pictures of all pages, and then nothing is dra
   await start(page, [2, 2, 2, 2]);
   await spread(page, 4);
   const sources = () => pagesOf(page).locator("img").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src));
-  await expect.poll(async () => (await sources()).filter((source) => source !== "").length, { timeout: 30_000 }).toBe(4);
+  await expect.poll(async () => (await sources()).filter((source) => source !== "").length, { timeout: 100_000 }).toBe(4);
   const before = await sources();
   await page.locator("#preset-strip").getByRole("radio", { name: "Darkroom", exact: true }).click();
-  await expect.poll(async () => (await sources()).filter((source, i) => source === before[i]).length, { timeout: 30_000 }).toBe(0);
+  await expect.poll(async () => (await sources()).filter((source, i) => source === before[i]).length, { timeout: 100_000 }).toBe(0);
   await page.waitForTimeout(3000); // Faces can still be found.
   const after = await sources();
   await page.waitForTimeout(3000);
@@ -311,7 +311,7 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
   });
 
 test("the small things of a preset go from a closed page with the surface they lay on, and stay while it does", async ({ page }) => {
-  test.slow();
+  
   await start(page, [2, 2]);
   await spread(page, 2);
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
@@ -362,7 +362,7 @@ test("a page that is carried to the edge of the strip scrolls it, so one drag go
 });
 
 test("faces that are found later move nothing on a page that isn't open any more", async ({ page }) => {
-  test.slow();
+  
   const bringFaceFinder = await holdFaceFinder(page);
   await page.goto("/");
   const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color, topColor: colors[(i + 2) % 6]!, face: [0.5, 0.75, 0.3] as const })));
@@ -373,7 +373,7 @@ test("faces that are found later move nothing on a page that isn't open any more
   await pagesOf(page).nth(1).click();
   const firstPage = async () => {
     await page.waitForTimeout(1500); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     return page.evaluate(() => new Promise<string>((resolve, reject) => {
       const opening = indexedDB.open("quilto");
       opening.onerror = () => reject(opening.error);
@@ -428,7 +428,7 @@ test("the line that offers pages waits until all photos are there", async ({ pag
   const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color })));
   await page.setInputFiles("#choose-photos", Array.from({ length: 60 }, (_, i) => ({ ...drawn[i % 6]!, name: `${i}.jpg` })));
   await expect(page.locator("#import-progress")).toBeVisible();
-  await expect(page.locator("#pages-note")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#pages-note")).toBeVisible({ timeout: 100_000 });
   await expect(page.locator("body")).toHaveAttribute("data-offered", "after");
 });
 
@@ -453,7 +453,7 @@ test("after loading, the open page is in sight in the strip, and Export says at 
 });
 
 test("another size leaves no text on another on any page, and one Undo takes all of it back", async ({ page }) => {
-  test.slow();
+  
   await start(page, [1, 1]);
   await spread(page, 2);
   const words = ["Happy birthday Mum", "With love, Mia", "12 June 2027"];

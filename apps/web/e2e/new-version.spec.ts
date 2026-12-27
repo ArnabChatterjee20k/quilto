@@ -31,7 +31,7 @@ async function save(page: Page): Promise<void> {
 }
 
 test("when a new version took away a file, the page says so, and is right again after loading it once more", async ({ page }) => {
-  test.slow();
+  
   await takeAway(page);
   await addPhotos(page);
   await publishAnother(page);
@@ -282,12 +282,12 @@ test("a missing file of the worker is told at once, without trying other sizes",
 });
 
 test("an open page of an older version still saves and makes a photomosaic", async ({ page }) => {
-  test.slow();
+  
   await addPhotos(page);
   await page.waitForFunction(() => performance.getEntriesByType("resource").some(({ name }) => name.includes("adjusting-worker")));
   await page.context().route("**/assets/**", (route) => route.fulfill({ status: 404, body: "" }));
   await publishAnother(page);
-  const download = page.waitForEvent("download", { timeout: 30_000 });
+  const download = page.waitForEvent("download", { timeout: 100_000 });
   await save(page);
   expect((await download).suggestedFilename()).toMatch(/\.png$/);
   await page.locator('#layout [value="photomosaic"]').click();

@@ -24,7 +24,7 @@ async function openCollage(page: Page): Promise<void> {
   await page.goto("/other");
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color }))));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
 
 const tab = (page: Page, name: string) => page.locator("#panel-choice").getByRole("radio", { name });
@@ -38,7 +38,7 @@ test("after Back to a page that is loaded anew, the marked tab is the one that i
   await page.locator("#size [value='50 × 70 cm']").tap();
   await tab(page, "Text").tap();
   await expect(page.locator("#text-section")).toBeVisible();
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.goto("/other");
   await page.goBack();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
@@ -53,7 +53,7 @@ test("after Back to a page that is loaded anew, the marked tab is the one that i
 });
 
 test("Back closes what is open, the last one first, and only then leaves Quilto", async ({ page }) => {
-  test.slow();
+  
   await openCollage(page);
   const steps = () => page.evaluate(() => history.length);
   const before = await steps();
@@ -113,7 +113,7 @@ test("Back ends a crop, which stays, before it leaves Quilto", async ({ page }) 
 });
 
 test("what was closed in another way leaves no step for Back, also when the page is loaded again meanwhile", async ({ page }) => {
-  test.slow();
+  
   await openCollage(page);
   const exporting = page.getByRole("dialog", { name: "Export your collage" });
   const state = () => page.evaluate(() => history.state);

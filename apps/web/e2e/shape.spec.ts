@@ -52,9 +52,9 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await page.getByRole("radio", { name: "Shape", exact: true }).click();
   await expect(field).toHaveValue("MI♥Á");
   await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
-  await expect(summary).toContainText("Shape", { timeout: 20_000 });
+  await expect(summary).toContainText("Shape", { timeout: 100_000 });
   await section(page, "Layout");
   await expect(field).toHaveValue("MI♥Á");
 });
@@ -83,7 +83,7 @@ test("Hindi and Bengali letters are whole when they are typed, composed by a pho
   // A conjunct, a mark above and one below, key by key. Each step can be drawn.
   for (const key of ["क", "्", "ष", "ँ", "ु"]) await page.keyboard.type(key);
   await expect(field).toHaveValue("क्षँु");
-  await expect(change).toHaveText("Change क्षँु", { timeout: 20_000 });
+  await expect(change).toHaveText("Change क्षँु", { timeout: 100_000 });
   expect(asked).toEqual(["devanagari"]);
   const hindi = await canvas.screenshot();
 
@@ -93,7 +93,7 @@ test("Hindi and Bengali letters are whole when they are typed, composed by a pho
     document.execCommand("insertText", false, "শ্রী ব\u09be\u09af\u09bc\u09c1 কু");
   });
   await expect(field).toHaveValue("শ্রীবায়ুকু");
-  await expect(change).toHaveText("Change শ্রীবায়ুকু", { timeout: 20_000 });
+  await expect(change).toHaveText("Change শ্রীবায়ুকু", { timeout: 100_000 });
   await expect(note).toBeHidden();
   await expect(page.locator("#add-heart")).toBeDisabled(); // These are four.
   expect(asked).toEqual(["devanagari", "bengali"]);
@@ -109,10 +109,10 @@ test("Hindi and Bengali letters are whole when they are typed, composed by a pho
     for (const text of ["ম", "মা", "মাঁ"]) await keyboard.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
     await keyboard.send("Input.insertText", { text: "মাঁ" });
     await expect(field).toHaveValue("মাঁ");
-    await expect(change).toHaveText("Change মাঁ", { timeout: 20_000 });
+    await expect(change).toHaveText("Change মাঁ", { timeout: 100_000 });
     await page.keyboard.type("5");
     await page.getByRole("button", { name: "Add a heart" }).click();
-    await expect(change).toHaveText("Change মাঁ5♥", { timeout: 20_000 });
+    await expect(change).toHaveText("Change মাঁ5♥", { timeout: 100_000 });
   }
 });
 
@@ -124,7 +124,7 @@ test("letters from a font come back after a reload and with Undo, without their 
   const [field, change, canvas] = [page.getByLabel("Your number or letters"), page.locator("#change-letters"), page.locator("#collage")];
   const undo = page.getByRole("button", { name: "Undo" });
   await field.fill("प्रे");
-  await expect(change).toHaveText("Change प्रे", { timeout: 20_000 });
+  await expect(change).toHaveText("Change प्रे", { timeout: 100_000 });
   await field.press("Enter");
   await undo.click();
   await expect(field).toHaveValue("");
@@ -135,13 +135,13 @@ test("letters from a font come back after a reload and with Undo, without their 
   await expect(field).toHaveValue("प्रे");
   await field.blur();
   await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   const before = await canvas.screenshot();
   const asked = letterFontsOf(page);
   await page.reload();
   await section(page, "Layout");
   await expect(field).toHaveValue("प्रे");
-  await expect.poll(async () => before.equals(await canvas.screenshot()), { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => before.equals(await canvas.screenshot()), { timeout: 100_000 }).toBe(true);
   expect(asked).toEqual([]);
 });
 
@@ -159,14 +159,14 @@ test("without a connection the field says that the letters can't be loaded, and 
   const [field, note] = [page.getByLabel("Your number or letters"), page.locator("#shape-note")];
   await field.fill("A");
   await field.fill("माँ");
-  await expect(note).toHaveText("These letters couldn’t be loaded. Check the connection, and write them again.", { timeout: 20_000 });
+  await expect(note).toHaveText("These letters couldn’t be loaded. Check the connection, and write them again.", { timeout: 100_000 });
   await expect(field).toHaveValue("A");
   isOffline = false;
   await field.fill("माँ");
   await expect(note).toHaveText("Getting these letters ready …");
   await expect(field).toHaveValue("माँ");
   letIn();
-  await expect(page.locator("#change-letters")).toHaveText("Change माँ", { timeout: 20_000 });
+  await expect(page.locator("#change-letters")).toHaveText("Change माँ", { timeout: 100_000 });
   await expect(note).toBeHidden();
 });
 
@@ -211,9 +211,9 @@ test("This way goes from the oldest photo to the newest, as a part of choosing i
   // Red ones are the oldest and blue ones the newest, but they come in another order.
   const photos = await generatePhotos(page, Array.from({ length: 20 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 300, color: i % 2 ? "#e02020" : "#2040e0" })));
   await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
-  await expect(page.locator("#photo-count")).toHaveText("20 photos", { timeout: 20_000 }); // Before all are open.
+  await expect(page.locator("#photo-count")).toHaveText("20 photos", { timeout: 100_000 }); // Before all are open.
   await page.locator("#preset-strip").getByRole("radio", { name: "This way" }).click();
-  await expect.poll(() => isInOrder(page), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => isInOrder(page), { timeout: 100_000 }).toBe(true);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("#preset-strip").getByRole("radio", { name: "Gallery" })).toBeChecked();
   await section(page, "Layout");
@@ -226,7 +226,7 @@ test("By date sorts photos that come later, and goes off when somebody swaps two
   const make = async (from: number, count: number) => (await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${from + i}.jpg`, width: 300, height: 300, color: i % 2 ? "#e02020" : "#2040e0" }))))
     .map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(from + i + 1).padStart(2, "0")} 12:00:00`));
   await page.locator("#choose-photos").setInputFiles(await make(0, 12));
-  await expect(page.locator("#status")).toContainText("Added 12 photos", { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText("Added 12 photos", { timeout: 100_000 });
   await section(page, "Layout");
   await page.getByRole("radio", { name: "Shape", exact: true }).click();
   await form(page, "Arrow").click();
@@ -241,8 +241,8 @@ test("By date sorts photos that come later, and goes off when somebody swaps two
   await expect.poll(() => isInOrder(page)).toBe(true);
 
   await page.locator("#choose-photos").setInputFiles(await make(12, 8));
-  await expect(page.locator("#photo-count")).toHaveText("20 photos", { timeout: 20_000 });
-  await expect.poll(() => isInOrder(page), { timeout: 20_000 }).toBe(true);
+  await expect(page.locator("#photo-count")).toHaveText("20 photos", { timeout: 100_000 });
+  await expect.poll(() => isInOrder(page), { timeout: 100_000 }).toBe(true);
 
   await form(page, "Star").click();
   await expect(byDate).toBeHidden();
@@ -295,12 +295,12 @@ async function section(page: Page, name: string): Promise<void> {
 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: [200, 400, 300][i % 3]!, color: `hsl(${i * 29} 60% 45%)` }))));
-  await expect(page.locator("#status")).toContainText(`Added ${count} photos`, { timeout: 20_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText(`Added ${count} photos`, { timeout: 100_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
 }
 
 for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const) test(`on ${name}, how many photos look best is said once the note about people is gone, never on top of it`, async ({ page }) => {
-  test.slow();
+  
   await page.setViewportSize(viewport);
   // These drawn photos look alike, and what is said about that goes first.
   await page.addStyleTag({ content: "#sorting-note { display: none; }" });

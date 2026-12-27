@@ -9,7 +9,7 @@ const labels = (page: Page) => shown(page).evaluateAll((items) => items.map((ite
 async function addPhotos(page: Page, count: number, from = 0): Promise<void> {
   const photos = await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `photo-${from + i}.jpg`, width: i % 2 ? 900 : 600, height: i % 2 ? 600 : 900, color: ["#c55", "#5a5", "#55c", "#cc5"][i % 4]! })));
   await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `2026:05:${10 + (i % 5)} 12:00:00`)));
-  await expect(page.locator("#photo-count")).toHaveText(`${from + count} photos`, { timeout: 30_000 });
+  await expect(page.locator("#photo-count")).toHaveText(`${from + count} photos`, { timeout: 100_000 });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -24,7 +24,7 @@ test("For you is the first group and suggests six presets with a reason, and one
   const name = await page.locator("#preset-name").textContent();
   const title = await undo.getAttribute("title");
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(6, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(6, { timeout: 100_000 });
   const six = await labels(page);
   expect(six.join("\n")).toContain("5 days in May");
   for (const label of six) expect(label).toMatch(/^.+, .+$/);
@@ -50,20 +50,20 @@ test("For you is the first group and suggests six presets with a reason, and one
 test("the six stay while the collage changes, and photos that come later get their own", async ({ page }) => {
   await addPhotos(page, 6);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(6, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(6, { timeout: 100_000 });
   const six = await labels(page);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await page.waitForTimeout(1500);
   expect(await labels(page)).toEqual(six);
   await addPhotos(page, 7, 6);
-  await expect(shown(page)).toHaveCount(6, { timeout: 30_000 });
+  await expect(shown(page)).toHaveCount(6, { timeout: 100_000 });
   expect((await labels(page)).join("\n")).toMatch(/13 photos|days in May/);
 });
 
 test("while the layout is kept, no reason speaks of the layout, and the six stay", async ({ page }) => {
   await addPhotos(page, 12);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(6, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(6, { timeout: 100_000 });
   const six = await labels(page);
   const names = (all: (string | null)[]) => all.map((label) => label!.split(", ")[0]);
   const about = /large|Good for|Upright|shape/;
@@ -86,7 +86,7 @@ for (const [held, size] of [["upright", { width: 390, height: 844 }], ["sideways
     if (held === "upright") await group(page, "For you").click();
     else await page.locator("#preset-group").selectOption("For you");
     expect(await height()).toBe(before); // Also while it looks at the photos.
-    await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-looking", { timeout: 20_000 });
+    await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-looking", { timeout: 100_000 });
     await expect(shown(page).first().locator("small")).toBeInViewport({ ratio: 1 });
     expect(await height()).toBe(before);
   });

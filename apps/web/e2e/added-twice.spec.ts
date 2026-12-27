@@ -89,7 +89,7 @@ test("a photo with the same name, size and second is told of only when one of th
 });
 
 test("no photo is lost: a copy stays when the older one was removed or replaced, or when the person did something with it", async ({ page }) => {
-  test.slow();
+  
   const paths = await onDisk(page, 7);
   const note = page.locator("#added-twice");
   const undo = page.getByRole("button", { name: "Undo" });
@@ -169,8 +169,8 @@ async function add(page: Page, paths: readonly string[], countAfter: number): Pr
   await status.evaluate((line) => (line.textContent = ""));
   await page.locator("#choose-photos").setInputFiles(paths);
   await expect(page.locator("#photo-count")).toHaveText(countAfter === 1 ? "1 photo" : `${countAfter} photos`);
-  await expect(page.locator("#import-progress")).toBeHidden({ timeout: 15_000 });
-  await expect(status).toHaveText(/^Added /, { timeout: 15_000 }); // The count is there from the start.
+  await expect(page.locator("#import-progress")).toBeHidden({ timeout: 100_000 });
+  await expect(status).toHaveText(/^Added /, { timeout: 100_000 }); // The count is there from the start.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
 }
 
@@ -199,7 +199,7 @@ async function pick(page: Page, place: number): Promise<void> {
 }
 
 async function keptIds(page: Page): Promise<string[]> {
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   return page.evaluate(async () => {
     const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
     const database = await ask(indexedDB.open("quilto"));

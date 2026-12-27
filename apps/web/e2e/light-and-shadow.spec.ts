@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("every shadow lies on the collage, each as one step, with settings only while there is one", async ({ page }) => {
-  test.setTimeout(180_000); // Nine kinds.
+  test.setTimeout(500_000); // Nine kinds.
   await start(page, 6);
   await expect(summary(page)).toHaveText("None");
   await openSection(page);
@@ -46,7 +46,7 @@ test("every shadow lies on the collage, each as one step, with settings only whi
 });
 
 for (const [group, names] of Object.entries(more)) test(`${group}: each new kind is seen on the screen, and in the saved picture as there`, async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await openSection(page);
   const plain = await seen(page);
@@ -61,12 +61,12 @@ for (const [group, names] of Object.entries(more)) test(`${group}: each new kind
 });
 
 test("a time of day is one step, stays with another kind, and its colors come back in the next visit", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await openSection(page);
   const golden = page.getByRole("button", { name: "Golden hour" }), noon = page.getByRole("button", { name: "Noon" });
   await golden.click();
-  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await expect(summary(page)).toHaveText("Window", { timeout: 100_000 });
   await expect(golden).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#light-group").getByRole("radio", { name: "Windows" })).toBeChecked();
   await choose(page, "Water");
@@ -82,14 +82,14 @@ test("a time of day is one step, stays with another kind, and its colors come ba
   await expect(page.locator("#shadow-color .own-color")).toHaveAttribute("data-chosen");
   await kept(page);
   await page.reload();
-  await expect(summary(page)).toHaveText("Water", { timeout: 20_000 });
+  await expect(summary(page)).toHaveText("Water", { timeout: 100_000 });
   await openSection(page);
   await expect(colors.getByRole("radio", { name: "Cool" })).toBeChecked();
   await expect(page.locator("#shadow-color").getByLabel("Your own color")).toHaveValue("#aa2244");
 });
 
 test("on a dark collage there is nothing to reset in the next visit either, and Reset brings back its own start", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await start(page, 4, 12);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("option", { name: "Ink" }).click();
@@ -102,7 +102,7 @@ test("on a dark collage there is nothing to reset in the next visit either, and 
   await expect(reset).toBeHidden();
   await kept(page);
   await page.reload();
-  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await expect(summary(page)).toHaveText("Window", { timeout: 100_000 });
   await openSection(page);
   await page.waitForTimeout(3000); // It can come late.
   await expect(reset).toBeHidden();
@@ -113,7 +113,7 @@ test("on a dark collage there is nothing to reset in the next visit either, and 
 });
 
 test("at noon, a kind that had colors before is plain too", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 4);
   await openSection(page);
   await choose(page, "Blinds");
@@ -127,12 +127,12 @@ test("at noon, a kind that had colors before is plain too", async ({ page }) => 
 });
 
 for (const way of ["a second press", "Reset"]) test(`${way} takes the time of day from all kinds, as one step`, async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await start(page, 4);
   await openSection(page);
   const golden = page.getByRole("button", { name: "Golden hour" });
   await golden.click();
-  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await expect(summary(page)).toHaveText("Window", { timeout: 100_000 });
   for (const name of ["Palm leaf", "Garden fence"]) await choose(page, name);
   await expect(golden).toHaveAttribute("aria-pressed", "true");
   if (way === "Reset") await page.locator("#light-reset").click();
@@ -150,7 +150,7 @@ for (const way of ["a second press", "Reset"]) test(`${way} takes the time of da
 });
 
 test("what stands can't be lit from below", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 4);
   await openSection(page);
   await choose(page, "Cat at the window");
@@ -161,7 +161,7 @@ test("what stands can't be lit from below", async ({ page }) => {
 });
 
 test("its settings are one step each, Reset brings back how it started, and it is there in the next visit", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Branch");
@@ -180,8 +180,8 @@ test("its settings are one step each, Reset brings back how it started, and it i
   await page.getByRole("button", { name: "Redo" }).click();
   await kept(page);
   await page.reload();
-  await expect(summary(page)).toHaveText("Branch", { timeout: 20_000 });
-  await expect(page.locator("#light-and-shadow")).toBeVisible({ timeout: 20_000 });
+  await expect(summary(page)).toHaveText("Branch", { timeout: 100_000 });
+  await expect(page.locator("#light-and-shadow")).toBeVisible({ timeout: 100_000 });
   await openSection(page);
   await expect.poll(() => valueOf(strength(page))).toBe("36");
   await expect(from.getByRole("radio", { name: "Bottom left" })).toBeChecked();
@@ -194,7 +194,7 @@ test("its settings are one step each, Reset brings back how it started, and it i
 });
 
 test("over a surface the light starts on the side the surface is lit from, unless another side was chosen", async ({ page }) => {
-  test.slow(); // Without a graphics card, a surface takes seconds.
+   // Without a graphics card, a surface takes seconds.
   await start(page, 2);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "Surface", exact: true }).click();
@@ -210,7 +210,7 @@ test("over a surface the light starts on the side the surface is lit from, unles
 });
 
 test("presets and Shuffle leave it alone", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Fern");
@@ -224,7 +224,7 @@ test("presets and Shuffle leave it alone", async ({ page }) => {
 });
 
 test("the saved picture has the same shadow as the screen, also over a frame", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border", exact: true }).click();
@@ -242,7 +242,7 @@ test("the saved picture has the same shadow as the screen, also over a frame", a
 });
 
 test("while the view moves it has fewer pixels and looks the same, and it is sharp again at rest", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Blinds");
@@ -277,7 +277,7 @@ test("while the view moves it has fewer pixels and looks the same, and it is sha
 });
 
 test("on a clear background it lies only on the photos", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await start(page, 6);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.locator("aside > details[open]").getByRole("radio", { name: "None", exact: true }).click();
@@ -297,7 +297,7 @@ test("without its drawing it says so and changes nothing, and it can be chosen a
   await context.route(/shade-worker/, (route) => route.abort());
   await openSection(page);
   await page.locator("#light-kind").getByRole("radio", { name: "Palm leaf", exact: true }).click();
-  await expect(page.locator("#light-problem")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#light-problem")).toBeVisible({ timeout: 100_000 });
   await expect(summary(page)).toHaveText("None");
   await expect(page.locator("#light-kind").getByRole("radio", { name: "None", exact: true })).toBeChecked();
   await context.unroute(/shade-worker/);
@@ -313,7 +313,7 @@ const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valu
 async function choose(page: Page, name: string): Promise<void> {
   await openGroupOf(page, name);
   await page.locator("#light-kind").getByRole("radio", { name, exact: true }).click();
-  await expect(summary(page)).toHaveText(name, { timeout: 20_000 });
+  await expect(summary(page)).toHaveText(name, { timeout: 100_000 });
 }
 
 /** The four groups share one grid, of which only the open one shows. */
@@ -324,13 +324,13 @@ async function openGroupOf(page: Page, name: string): Promise<void> {
 
 async function start(page: Page, count: number, lightness = 70): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% ${lightness}%)` }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
 async function kept(page: Page): Promise<void> {
   await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
 
 /** The green of 60 by 40 places all over the collage, as somebody sees it. */

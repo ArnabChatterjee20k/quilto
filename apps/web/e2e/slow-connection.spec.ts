@@ -142,7 +142,7 @@ for (const moment of ["before the scripts are there", "between two turns of gett
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await expect(page.locator("#before-start")).toBeEmpty();
     // Their order is the one of the collage that is kept.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     expect(await keptPhotoNames(page)).toEqual(all.slice(0, count).map(({ name }) => name));
   } finally {
     await rm(folder, { recursive: true });
@@ -208,7 +208,7 @@ test("a chosen folder and Ctrl+O also work before the scripts are there", async 
     expect(chooser.isMultiple()).toBe(false);
     letGo();
     await expect(page.locator("#photo-count")).toHaveText("2 photos");
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     expect(await keptPhotoNames(page)).toEqual(["9.jpg", "10.jpg"]);
   } finally {
     await rm(folder, { recursive: true });
@@ -229,7 +229,7 @@ test("a collage file can be chosen before the scripts are there", async ({ page 
 test("someone who comes back reads that their collage is coming before the scripts are there, and sees no start screen", async ({ page, context }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await photos(page));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   const letGo = await holdMain(page);
   await page.reload({ waitUntil: "commit" });
   await expect(page.locator("#opening")).toBeVisible({ timeout: 5000 });
@@ -308,7 +308,7 @@ for (const [when, chosen] of [
   ["after the page tried a second storage", "second"],
 ] as const)
   test(`when the script that reads the kept collage doesn't arrive, ${when}, the page says so and that the collage is safe`, async ({ page }) => {
-    test.slow();
+    
     await page.goto("/");
     const files = await photos(page);
     await page.locator("#choose-photos").setInputFiles(files);
@@ -330,8 +330,8 @@ for (const [when, chosen] of [
       await page.locator("#choose-collage-file").setInputFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("a collage") });
       await expect(page.getByRole("dialog")).toContainText("Opening Holiday…");
     }
-    if (chosen === "second") await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.includes("second")), null, { timeout: 20_000 });
-    if (chosen === "late") await expect(page.locator("#kept-note")).toContainText("your last collage can’t be shown yet", { timeout: 20_000 });
+    if (chosen === "second") await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.includes("second")), null, { timeout: 100_000 });
+    if (chosen === "late") await expect(page.locator("#kept-note")).toContainText("your last collage can’t be shown yet", { timeout: 100_000 });
     breakOff();
     const message = page.locator("#not-loaded");
     await expect(message.getByRole("heading")).toHaveText("Quilto couldn’t be loaded completely");

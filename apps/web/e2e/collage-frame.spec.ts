@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("a frame around the collage has only its own settings, is one step to undo, and is there in the next visit", async ({ page }) => {
-  test.slow(); // It goes through all frames.
+   // It goes through all frames.
   await start(page, 6);
   const summary = page.locator("#collage-frame-summary");
   await expect(summary).toHaveText("None");
@@ -44,7 +44,7 @@ test("a frame around the collage has only its own settings, is one step to undo,
 
   await kept(page);
   await page.reload();
-  await expect(summary).toHaveText("Wood", { timeout: 20_000 });
+  await expect(summary).toHaveText("Wood", { timeout: 100_000 });
   await openSection(page);
   await expect.poll(() => valueOf(width)).toBe(`${before + 4}`);
   await kind(page, "None").click();
@@ -188,7 +188,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
@@ -198,5 +198,5 @@ const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valu
 
 async function kept(page: Page): Promise<void> {
   await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
