@@ -47,6 +47,7 @@ export interface ShownPhotos {
   /** Whether a shape leaves the photos there. Without one it leaves them everywhere. */
   readonly isInShape: (at: Point) => boolean;
   /** In a photomosaic, of the copy that was picked. */
+  readonly windowSize: { readonly width: number; readonly height: number };
   boxOf(photoId: string): ScreenBox | undefined;
   /** Of the tile of `ids[index]`. */
   boxAt(index: number): ScreenBox;
@@ -224,7 +225,7 @@ export function createPhotoPicking(
   /** The handle of the picked photo at a point. */
   function handleOfPicked(at: Point, reach: number): FrameHandle | undefined {
     const box = freeform.isOn && picked && !isSwapping && !cropping.photoId && !isLocked(picked) ? shown.boxOf(picked) : undefined;
-    return box && handleAt(box, at, reach, canvas);
+    return box && handleAt(box, at, reach, shown.windowSize);
   }
 
   /** Dragging in Freeform. While the whole collage is in sight, moving that would show nothing new, so every pull is for the photo. */
@@ -718,7 +719,7 @@ export function createPhotoPicking(
       }
       if (picked && !isCarrying && toolbarChoices !== editing.choices) showToolbar(picked);
       pickedRing.toggleAttribute("data-has-handles", hasHandles);
-      if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, canvas);
+      if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, shown.windowSize);
       showGuides(guideLines, freeform.guides, view);
       cropping.showMarks();
       showCarried();
