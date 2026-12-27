@@ -7,7 +7,8 @@ import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
 // STYLED adds shadows and frames, ADJUSTED changes the colors of photos, TINTED brings them closer to a photomosaic's,
 // and EFFECTS lays light, dust or paper over them. SHAPED cuts all photos together, into letters or a heart.
-// Without them nothing of that is in the shader, so plain photos cost what they always did.
+// Without them nothing of that is in the shader, so plain photos cost what they always did. Software graphics work through
+// all of a shader for each pixel, also through what isn't used. So with SHADOW there is only a shadow in it.
 
 /** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
 export const VERTICES = { plain: 4, styled: 10 };
@@ -26,6 +27,8 @@ export interface ShaderParts {
   /** Only together with the three others. */
   readonly hasEffects: boolean;
   readonly isShaped: boolean;
+  /** Only together with `isStyled`, for the shadows alone. */
+  readonly isShadow: boolean;
 }
 
 const chunkCases = (lookUp: (chunk: number) => string) => Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: ${lookUp(i)}`).join("\n");
@@ -204,9 +207,10 @@ void main() {
 }`;
 }
 
-export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped }: ShaderParts): string {
+export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped, isShadow }: ShaderParts): string {
   return `#version 300 es
 ${isShaped ? "#define SHAPED" : ""}
+${isShadow ? "#define SHADOW" : ""}
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
@@ -610,6 +614,9 @@ void drawPhoto() {
     color = vec4(0, 0, 0, 1.0 - light);
     return;
   }
+#endif
+#ifndef SHADOW
+#ifdef STYLED
   float outsidePhotoPx = hasFrame ? outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx) : 0.0;
   // Without a frame only the strip under a photo is paper. Everywhere else the photo ends where the tile does, and smoothing that edge twice would show the paper there.
   bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
@@ -662,6 +669,7 @@ void drawPhoto() {
     vec4 tape = frameShape == ${FRAME_SHAPES.tape} ? tapeAt(tilePointPx, tapeEdgePx) : magnetAt(tilePointPx, tapeEdgePx);
     color = tape + color * (1.0 - tape.a);
   }
+#endif
 #endif
 }
 
