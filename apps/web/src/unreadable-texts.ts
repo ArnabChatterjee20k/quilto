@@ -2,7 +2,7 @@ import { isSame, wholeCanvas } from "@quilto/engine";
 import type { Background, CollageText, Color, Point } from "@quilto/engine";
 import { colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import { shaded } from "./light-and-shadow.ts";
-import type { Picture } from "./picture.ts";
+import type { Picture, PictureSize } from "./picture.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import type { TextFrame, WordFrame } from "./text-drawing.ts";
 import { lookNameOf, lookOn } from "./text-looks.ts";
@@ -33,20 +33,34 @@ export function isLostOnBackground({ color, backing }: CollageText, words: reado
   return beside > seen * MOST_ON_BACKGROUND;
 }
 
-/** With more of a text on places as light as its letters, most of its words are lost. */
+/** With more of a word on places as light as its letters, most of it is lost. */
 const MOST_ON_SAME_LIGHT = 0.5;
+/** The width of a word for its height. About three letters. */
+const SHORTEST_WORD = 1.2;
+/** The longer side, in pixels, of the picture in which the light behind texts is looked at. */
+const BEHIND_TEXTS_SIZE = 512;
 
 /** The collage without its texts, stickers and light, as wide as `wholeCanvas`. */
 export type BehindTexts = Pick<ImageData, "width" | "height" | "data">;
 
-/** Whether most of the letters are about as light or dark as what is behind them, on photos too. Something behind the letters makes them clear, and nobody knows a sticker's colors. */
-export function isLostWhereItIs({ color, backing }: CollageText, words: readonly WordFrame[], { collage, stickers }: Pick<Picture, "collage" | "stickers">, behind: BehindTexts): boolean {
+/** How large `BehindTexts` is for this collage. */
+export function sizeBehindTexts(collage: Picture["collage"]): PictureSize {
+  const { width, height } = wholeCanvas(collage), scale = BEHIND_TEXTS_SIZE / Math.max(width, height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/**
+ * Whether most of a word, or of all letters, is about as light or dark as what is behind it, on photos too. A letter or two that stand alone count only with the others.
+ * Something behind the letters makes them clear, and nobody knows a sticker's colors. `most` is the part of a word that can be lost.
+ */
+export function isLostWhereItIs({ color, backing }: CollageText, words: readonly WordFrame[], { collage, stickers }: Pick<Picture, "collage" | "stickers">, behind: BehindTexts, most = MOST_ON_SAME_LIGHT): boolean {
   if (backing.kind !== "none") return false;
   const { canvas, within } = collage;
   const scale = behind.width / wholeCanvas(collage).width;
   const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
   let [seen, lost] = [0, 0];
-  for (const word of words)
+  for (const word of words) {
+    const [seenBefore, lostBefore] = [seen, lost];
     for (const { x, y } of word.hasEmoji ? [] : pointsOn(word)) {
       if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue;
       seen += word.width;
@@ -55,7 +69,9 @@ export function isLostWhereItIs({ color, backing }: CollageText, words: readonly
       const [red, green, blue, alpha] = behind.data.subarray((row * behind.width + column) * 4) as unknown as [number, number, number, number];
       if (alpha > 127 && contrast(color, [red / 255, green / 255, blue / 255, 1]) < READABLE_CONTRAST) lost += word.width;
     }
-  return lost > seen * MOST_ON_SAME_LIGHT;
+    if (word.width > word.height * SHORTEST_WORD && lost - lostBefore > (seen - seenBefore) * most) return true;
+  }
+  return lost > seen * most;
 }
 
 /** Which part of a frame has no photo behind it, from 0 to 1. */

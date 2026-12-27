@@ -13,8 +13,10 @@ import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStick
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
 import { isUnderText } from "./covered-sticker.ts";
-import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
+import { drawTexts, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
+import type { PictureSize } from "./picture.ts";
+import type { BehindTexts } from "./unreadable-texts.ts";
 import { textsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
@@ -28,7 +30,7 @@ import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, s
 import type { FrameHandle } from "./tile-frame.ts";
 import { textsApart } from "./texts-apart.ts";
 import { asUnmovedAs, noteUnmoved, unmovedText, withLookByApp } from "./unmoved-texts.ts";
-import { lookWhereItLands, readableOnPhotos } from "./unreadable-texts.ts";
+import { isLostWhereItIs, lookWhereItLands, readableOnPhotos, sizeBehindTexts } from "./unreadable-texts.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import type { PhotoCommands } from "./view-input.ts";
 
@@ -45,6 +47,8 @@ const SMALLEST_REACH = 16;
 /** Part of the canvas, or of the window when zoomed in, that an arrow key moves a text by. */
 const KEY_STEP = 0.01;
 const KEY_SCALE = 1.05;
+/** With more of a word lost where somebody puts it, a text gets something behind it. That is less than Export needs to name it: nobody has to do anything about it. */
+const MOST_LOST = 0.25;
 /** Shown where a new text goes until something is typed. It is never in the picture. */
 const PLACEHOLDER = "Your text";
 // The same ones, so that nothing is drawn again for them.
@@ -97,6 +101,8 @@ export interface ShownCollage {
   /** Some texts cover others, because the new size has no room for all. */
   sayNoRoom(): void;
   readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "areTextsBack" | "firstOf" | "noteFound">;
+  /** The collage as it is, but without what lies over its photos. */
+  drawBehindTexts(size: PictureSize): Promise<BehindTexts | undefined>;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
   /** For the words on the collage's frame that are here: opens their field. */
@@ -190,6 +196,8 @@ export function createTextPicking(
   let unfinished: { readonly step: string; readonly stickers: readonly CollageSticker[]; readonly textId?: string; readonly besideIds?: ReadonlySet<string>; readonly isAdded?: true; readonly forTexts?: "photos moved" | "photos stay" } | undefined;
   /** By their id, how texts looked before photos came under them, and what they got then. Back beside the photos they look as before, unless somebody has changed that. */
   const gotUnderneath = new Map<string, { readonly was: OwnLook; readonly given: OwnLook }>();
+  /** Texts that came with a color from the last one and nothing behind them. Nobody has chosen that for them. */
+  const landedBare = new Set<string>();
   /** The last step that `letStickersFollow` was about, or that added a sticker. */
   let followedIn: string | undefined;
   /** Stickers as they were before "Move it". Undo brings back the same objects, and then they are wanted there. */
@@ -522,7 +530,39 @@ export function createTextPicking(
     drag = undefined;
     guides = [];
     editing.endDrag();
-    if (!isSticker(thing)) letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? thing : one)));
+    if (!isSticker(thing)) {
+      letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? thing : one)));
+      void letBeRead(thing.id);
+    }
+    requestFrame();
+  }
+
+  /** After somebody has put a text elsewhere, in the same step: something behind it if a word is lost on the photos there, and no longer once it is beside them. What somebody chose for it stays. */
+  async function letBeRead(textId: string): Promise<void> {
+    const text = storedText(textId);
+    if (!text || text.titleAt) return;
+    const got = gotUnderneath.get(textId);
+    if (got && isSame(got.given, ownLook(text))) {
+      if (!isBeside({ ...text, ...got.was } as CollageText)) return;
+      gotUnderneath.delete(textId);
+      return replaceInStep(text, got.was);
+    }
+    if (text.backing.kind !== "none" || text.hasUsualColor || text.followsBackground === false || !(text.followsBackground || landedBare.has(textId)) || isBeside(text)) return;
+    const step = lastStep();
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))); // The photos can get the room of a title back.
+    const behind = await shown.drawBehindTexts(sizeBehindTexts(shown.collage));
+    if (!behind || step !== lastStep() || storedText(textId) !== text || editing.history.gesture) return;
+    const { background, stickers } = editing.choices, drawn = seen(draft === text ? text : textOf(textId)!);
+    if (!isLostWhereItIs(drawn, wordFrames(drawn, shown.canvas), { collage: shown.collage, stickers }, behind, MOST_LOST)) return;
+    const given: OwnLook = lookWhereItLands(drawn, false, background);
+    gotUnderneath.set(textId, { was: ownLook(text), given });
+    replaceInStep(text, given);
+  }
+
+  function replaceInStep(text: CollageText, look: OwnLook): void {
+    const next = withLookByApp(text, look);
+    if (draft === text) draft = next;
+    else editing.finishStep({ texts: editing.choices.texts.map((one) => (one === text ? next : one)) });
     requestFrame();
   }
 
@@ -588,6 +628,7 @@ export function createTextPicking(
       draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
       if (last) draft = changeText([draft], id, lookAt(seen(draft), last))[0]!;
       if (kind === "text") noteUnmoved(draft, last);
+      if (draft.backing.kind === "none") landedBare.add(id);
     }
     pickedId = id;
     if (offered) change("Add title", { words: offered.words });
@@ -895,7 +936,10 @@ export function createTextPicking(
     editing.endDrag();
     const thing = picked();
     if (!thing || thing === heldFrom) return;
-    if (!isSticker(thing)) letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? (heldFrom as CollageText) : one)));
+    if (!isSticker(thing)) {
+      letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? (heldFrom as CollageText) : one)));
+      void letBeRead(thing.id);
+    }
     const { x, y, width, height } = frameOf(thing);
     const isAsLarge = thing.size === heldFrom!.size && (isSticker(thing) || thing.width === (heldFrom as CollageText).width);
     const share = (length: number, side: "width" | "height") => `${Math.round((length / shown.canvas[side]) * 100)}%`;

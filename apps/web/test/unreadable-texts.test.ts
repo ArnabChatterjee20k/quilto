@@ -133,6 +133,18 @@ it("finds letters that are as dark as the photos behind them, when that is most 
   expect(isLost(INK, behind(20, 20), "none", at(500).map((word) => ({ ...word, hasEmoji: true })))).toBe(false);
 });
 
+it("finds a single word that is lost, but not a letter or two", () => {
+  const word = (from: number, to: number, y = 500) => ({ x: (from + to) / 2, y, width: to - from, height: 80, angle: 0, hasEmoji: false });
+  const withLove = [word(250, 490), word(520, 750)], shortest = [word(250, 290), word(310, 390), word(420, 750)];
+  const isLost = (color: Color, words: readonly ReturnType<typeof word>[], part: number, most?: number) => isLostWhereItIs(letters(color), words, picture(solid(WHITE)), behind(20, 240, part), most);
+  for (const color of [INK, WHITE]) expect(isLost(color, withLove, 0.5)).toBe(true); // One of them each time.
+  expect(isLost(INK, withLove, 0.3)).toBe(false); // Its first letter only.
+  expect(isLost(INK, withLove, 0.35)).toBe(false);
+  expect(isLost(INK, withLove, 0.35, 0.25)).toBe(true);
+  expect(isLost(INK, shortest, 0.4)).toBe(false); // Two short ones that the rest explains.
+  expect(isLost(WHITE, shortest, 0.4)).toBe(true);
+});
+
 it("looks in the right place in a frame around the collage", () => {
   // The canvas begins in the middle of the whole picture.
   const collage = { ...picture(solid(WHITE)).collage, within: { x: 1000, y: 0, canvas: { width: 2000, height: 1000 } } } as unknown as Collage;
