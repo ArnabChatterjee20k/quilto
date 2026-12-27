@@ -303,12 +303,13 @@ test("one background goes on across all pages, and their files meet in it", asyn
   await spread(page, 3);
   await page.locator("#background-tab").evaluate((tabs) => (tabs.closest("details")!.open = true));
   await expect(across).not.toBeChecked();
+  // Without a graphics card, a surface takes long.
   const save = async (at: number) => {
     await pagesOf(page).nth(at).click();
     await page.locator("#export").click();
     await page.getByRole("radio", { name: "PNG" }).click();
     await page.getByRole("radio", { name: "This page", exact: true }).click();
-    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+    const [file] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.locator("#save-picture").click()]);
     return (await readFile(await file.path())).toString("base64");
   };
   /** How far the last column of one is from the first of the other, and the first columns of both. */

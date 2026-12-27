@@ -263,7 +263,7 @@ test("a page that can't be made again as small as the one it goes on in is still
     const { picture, scale } = event.data;
     if (!picture) return;
     isSecond = picture.photos.some(({ file }) => file.name === "day-1-0.jpg");
-    if (isSecond || scale === "full-quality") return;
+    if (isSecond || scale >= 1) return;
     event.stopImmediatePropagation();
     postMessage({ problem: { kind: "unknown", reason: "Tried" } });
   });
