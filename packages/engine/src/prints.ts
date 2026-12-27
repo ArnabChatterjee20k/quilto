@@ -30,7 +30,7 @@ interface Way {
 const ways: Record<PrintsPutDown | "put down", Way> = {
   "put down": { turns: [1.6, 5.5], mostInRows: 2.6, overlap: 0.09, overlapAmongMany: 0.09, outOfLine: 0.5, size: 1, inItsPlace: 0.965, begins: -1, alone: [-3.2, 0.5, 0.5] },
   "stuck in": { turns: [0, 0], mostInRows: 0, overlap: -0.07, overlapAmongMany: -0.07, outOfLine: 0.3, size: 1, inItsPlace: 0.93, begins: -1, alone: [0, 0.5, 0.45] },
-  heap: { turns: [3, 9], mostInRows: 4, overlap: 0.15, overlapAmongMany: 0.1, outOfLine: 0.4, size: 1, inItsPlace: 1, begins: -1, alone: [-6, 0.5, 0.5] },
+  heap: { turns: [3, 9], mostInRows: 4, overlap: 0.15, overlapAmongMany: 0.1, outOfLine: 0.4, size: 1, inItsPlace: 0.98, begins: -1, alone: [-6, 0.5, 0.5] },
   strewn: { turns: [4, 8], mostInRows: 4, overlap: -0.02, overlapAmongMany: -0.02, outOfLine: 0.8, size: 0.93, inItsPlace: 0.92, begins: 1, alone: [5, 0.38, 0.4] },
 };
 /** Among straight prints, one of so many sits askew by so many degrees: glued in by hand. */
