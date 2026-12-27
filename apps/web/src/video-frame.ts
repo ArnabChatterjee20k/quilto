@@ -23,8 +23,8 @@ const [CAPTION_STAYS, CAPTION_IS_GONE] = [0.05, 0.15];
 /** The same for how far it is turned, in degrees. */
 const [CAPTION_STAYS_AT, CAPTION_IS_GONE_AT] = [2, 8];
 
-/** Captions stand still, so each shows only while its photo is where it belongs. From 0 to 1. */
-export function captionOpacity(photo: number, still: Pick<VideoStill, "placements" | "angles" | "zoom" | "fixed">, placements: ArrayLike<number>, angles?: ArrayLike<number>): number {
+/** Captions stand still, so each shows only while its photo is where it belongs, and as far as the look lets them. From 0 to 1. */
+export function captionOpacity(photo: number, still: Pick<VideoStill, "placements" | "angles" | "zoom" | "fixed" | "captionOpacity">, placements: ArrayLike<number>, angles?: ArrayLike<number>): number {
   const { zoom, fixed } = still;
   const awayOn = (side: 0 | 1, all: number) => {
     const [from, long] = [placements[photo * 4 + side]!, placements[photo * 4 + side + 2]!];
@@ -32,7 +32,7 @@ export function captionOpacity(photo: number, still: Pick<VideoStill, "placement
     return Math.max(Math.abs(longNow - long), Math.abs(fromNow + longNow / 2 - from - long / 2)) / long;
   };
   const away = Math.max(awayOn(0, fixed.x), awayOn(1, fixed.y)), turned = Math.abs(still.angles[photo]! - (angles?.[photo] ?? 0));
-  return Math.max(0, 1 - Math.max(0, (away - CAPTION_STAYS) / (CAPTION_IS_GONE - CAPTION_STAYS), (turned - CAPTION_STAYS_AT) / (CAPTION_IS_GONE_AT - CAPTION_STAYS_AT)));
+  return (still.captionOpacity ?? 1) * Math.max(0, 1 - Math.max(0, (away - CAPTION_STAYS) / (CAPTION_IS_GONE - CAPTION_STAYS), (turned - CAPTION_STAYS_AT) / (CAPTION_IS_GONE_AT - CAPTION_STAYS_AT)));
 }
 
 /** The sharper copies of the photos are made for this, so that a little movement needs no others. */

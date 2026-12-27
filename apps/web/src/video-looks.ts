@@ -22,6 +22,7 @@ const FADE_SECONDS = 0.6;
 const START_SECONDS = -0.2;
 /** Before Slow zoom begins to move. */
 const HOLD_SECONDS = 0.25;
+const CAPTIONS_COME_SECONDS = 0.3;
 const FLIGHT_SECONDS = 0.7;
 /** How much larger the photos are halfway. */
 const ZOOM = 0.05;
@@ -103,6 +104,8 @@ export interface VideoStill {
   whole: number;
   /** When all is where it belongs: the whole picture so much larger, around its middle. */
   wholeZoom?: number;
+  /** Of all captions, where other photos lie over the places for a while. */
+  captionOpacity?: number;
   /** How much of a soft shadow the texts have that have nothing behind them, from 0 to 1. Photos come under them then. */
   textShadow?: number;
   /** The photos from the lowest to the topmost. Without it they lie as in the collage. */
@@ -158,7 +161,7 @@ const videoLooks = {
     const { canvas, placements, angles } = collage;
     const { still, setRest, arriveBy, arrive } = start(collage);
     const order = readingOrder(placements), comes = arrive(evenlyBetween(START_SECONDS, arriveBy - FLIGHT_SECONDS, order.length), FLIGHT_SECONDS);
-    const most = collage.hasTexts || order.length <= FEW_PHOTOS ? 0 : ZOOM; // The photos would slide away under texts, and few have a zoom of their own.
+    const most = collage.hasTexts || collage.hasStickers || order.length <= FEW_PHOTOS ? 0 : ZOOM; // The photos would slide away under texts and stickers, and few have a zoom of their own.
     return (second) => {
       setRest(second);
       still.zoom = 1 + most * Math.sin(Math.PI * between(second / (collage.seconds - STILL_SECONDS))) ** 2; // None at either end, so nothing jumps.
@@ -223,7 +226,7 @@ const videoLooks = {
     const { still, put, stack, setRest, lastAt, arrive } = start(collage);
     const count = placements.length / 4, stops = stopsIn(collage);
     const shown = stops.slice(0, Math.max(1, Math.floor((CLOSE_UP_SHARE * lastAt) / LEAST_CLOSE_UP_SECONDS))).map(({ photo }) => photo);
-    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * lastAt - (isAll ? LEAVE_SECONDS : 0)) / shown.length);
+    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * lastAt - (isAll ? LEAVE_SECONDS + (collage.hasTexts ? CAPTIONS_COME_SECONDS : 0) : 0)) / shown.length);
     const rest = readingOrder(placements).filter((photo) => !shown.includes(photo));
     const restFrom = shown.length * each, restComes = arrive(evenlyBetween(restFrom, Math.max(restFrom, lastAt - FLIGHT_SECONDS), rest.length), FLIGHT_SECONDS, restFrom + LEAVE_SECONDS);
     const middle = { x: canvas.width / 2, y: canvas.height / 2 };
@@ -241,6 +244,7 @@ const videoLooks = {
       });
       rest.forEach((photo, i) => put(photo, { size: settled((second - restComes[i]!) / FLIGHT_SECONDS) }));
       still.isCloseUp = top.length > 0;
+      still.captionOpacity = smooth((second - restFrom - LEAVE_SECONDS) / CAPTIONS_COME_SECONDS); // Once no large photo can lie over one.
       still.textShadow = shown.reduce((most, _, i) => Math.max(most, smooth(((i + 1) * each - 0.1 + LEAVE_SECONDS - second) / LEAVE_SECONDS)), 0);
       stack(top);
       return still;
@@ -422,7 +426,8 @@ const videoLooks = {
     const { canvas, placements } = collage;
     const { still, put, setRest, arriveBy, arrive } = start(collage);
     const rows = rowsOf(placements), photos = rows.flat(), lasts = 0.9, rowSeconds = (arriveBy - lasts - 0.1) / rows.length;
-    const comes = arrive(rows.flatMap((photos, row) => photos.map((photo) => 0.1 + (row + between(placements[photo * 4]! / canvas.width)) * rowSeconds)), lasts);
+    const turns = rows.flatMap((photos, row) => photos.map((photo) => row + between(placements[photo * 4]! / canvas.width)));
+    const comes = arrive(turns.map((turn) => 0.1 + (turn - turns[0]!) * rowSeconds), lasts); // The first one at once, wherever it is.
     return (second) => {
       setRest(second);
       const backs: Back[] = [];

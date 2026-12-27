@@ -223,6 +223,31 @@ describe("the later looks", () => {
     expect(captionOpacity(0, turned, placements, turned.angles)).toBe(1);
   });
 
+  it("shows no caption in close-ups while another photo is larger than in its place, and all of them in the last second", () => {
+    for (const count of [2, 6, 9]) for (const seconds of [5, 8, 12]) {
+      const collage = { ...collageOf(count, seconds, false), hasTexts: true }, at = movement("close-ups", collage);
+      const opacities = (second: number) => Array.from({ length: count }, (_, photo) => captionOpacity(photo, at(second), collage.placements));
+      let largeFor = 0;
+      for (let second = begins; second < seconds; second += 0.03) {
+        if (!at(second).isCloseUp) continue;
+        largeFor++;
+        expect(Math.max(...opacities(second))).toBe(0);
+      }
+      expect(largeFor).toBeGreaterThan(50);
+      expect(opacities(seconds - STILL_SECONDS + 0.001)).toEqual(Array(count).fill(1));
+    }
+  });
+
+  it("moves no photo away under a sticker in Fly in", () => {
+    const at = movement("fly-in", { ...collageOf(9, 8, true), hasTexts: false });
+    for (let second = begins; second < 8; second += 0.1) expect(at(second).zoom).toBe(1);
+  });
+
+  it("turns the first card over at once, also far from the left edge", () => {
+    const placements = Float32Array.of(700, 300, 200, 200), at = movement("turn-over", { ...collageOf(1, 12, false), placements });
+    expect(inPlace(placements, at(begins + 1.05))).toEqual([0]);
+  });
+
   it("goes to locked photos first, then to those with faces, then to the largest", () => {
     const placements = Float32Array.from([[0, 0, 100, 100], [100, 0, 300, 300], [400, 0, 100, 100], [500, 0, 200, 200], [700, 0, 100, 100]].flat());
     const face = { left: 410, right: 450, top: 10, bottom: 60 };
