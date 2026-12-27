@@ -25,6 +25,13 @@ describe("spreadOverPages", () => {
     expect(sizes(Array(12).fill(START), 4)).toEqual([3, 3, 3, 3]);
   });
 
+  it("cuts a busy day where its longest break is, before a page has three times as many photos as another", () => {
+    expect(sizes(days(4, 5, 5, 12, 14), 5)).toEqual([9, 5, 12, 7, 7]);
+    const lunch = days(4, 4, 16).map((at, i) => (i < 13 ? at : at + 2 * HOUR));
+    expect(sizes(lunch, 4)).toEqual([4, 4, 5, 11]);
+    expect(sizes(days(4, 10, 10), 3)).toEqual([4, 10, 10]); // So a day may stay together.
+  });
+
   it("sorts by time, and leaves the order of photos taken at once", () => {
     const { pages, isByDate } = spreadOverPages([START + DAY, START, START + DAY, START], 2);
     expect({ pages, isByDate }).toEqual({ pages: [[1, 3], [0, 2]], isByDate: true });
@@ -50,7 +57,9 @@ describe("spreadOverPages", () => {
       expect(pages.flat().sort((a, b) => a - b)).toEqual(Array.from(times.keys()));
       expect(pages.length).toBe(Math.min(count, Math.max(1, Math.floor(wanted) || 1)));
       expect(Math.min(...pages.map(({ length }) => length))).toBeGreaterThan(0);
-      expect(Math.max(...pages.map(({ length }) => length))).toBeLessThanOrEqual(Math.ceil((count / pages.length) * 2));
+      const [fewest, most] = [Math.min(...pages.map(({ length }) => length)), Math.max(...pages.map(({ length }) => length))];
+      expect(most).toBeLessThanOrEqual(Math.ceil((count / pages.length) * 2));
+      expect(most).toBeLessThanOrEqual(2 * fewest + 2);
       expect(spreadOverPages(times, wanted).pages).toEqual(pages);
     }
   });

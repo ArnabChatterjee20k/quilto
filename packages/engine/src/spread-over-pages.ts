@@ -3,6 +3,10 @@ const PHOTOS_ON_PAGE = 9;
 export const pageCountLimits = { min: 2, max: 10 } as const;
 /** No page has more than this many times what each would have if all had the same. */
 const MOST_FULL = 2;
+/** No page has more photos than this when the emptiest one has so many. A few more hardly show beside a small page. */
+const mostBeside = (fewest: number) => 2 * fewest + 2;
+/** About so many sizes of the emptiest page are tried, so that many photos don't take long. */
+const SIZES_TRIED = 8;
 /** What a break is worth against pages that are uneven. It grows slowly: a night is much more than an hour, and a year only a bit more than a month. */
 const WORTH_OF_BREAK = 0.3;
 const MINUTE = 60_000;
@@ -44,9 +48,20 @@ export function canSpreadByDate(takenAt: readonly (number | undefined)[]): boole
 
 /** Where each page starts, so that the breaks between them are worth the most, less what uneven pages cost. */
 function bestStarts(breakBefore: Float64Array, pageCount: number): number[] {
+  const even = breakBefore.length / pageCount;
+  let best: { readonly cost: number; readonly starts: number[] } | undefined;
+  const step = Math.max(1, Math.round(even / SIZES_TRIED));
+  for (let fewest = Math.floor(even); fewest > 0; fewest -= step) {
+    const tried = startsWithin(breakBefore, pageCount, fewest, Math.min(mostBeside(fewest), Math.ceil(even * MOST_FULL)));
+    if (!best || tried.cost < best.cost - 1e-9) best = tried;
+  }
+  return best!.starts;
+}
+
+/** With at least `fewest` photos on each page and at most `most`, which leaves room for all of them. */
+function startsWithin(breakBefore: Float64Array, pageCount: number, fewest: number, most: number): { readonly cost: number; readonly starts: number[] } {
   const photoCount = breakBefore.length;
   const even = photoCount / pageCount;
-  const most = Math.ceil(even * MOST_FULL);
   const unevenness = Float64Array.from({ length: most + 1 }, (_, photos) => (photos / even - 1) ** 2);
   /** The least cost of having the first photos, as many as the index, on the pages so far. */
   let costs = new Float64Array(photoCount + 1).fill(Infinity);
@@ -55,9 +70,11 @@ function bestStarts(breakBefore: Float64Array, pageCount: number): number[] {
   for (let page = 0; page < pageCount; page++) {
     const before = costs.map((cost, start) => cost - (breakBefore[start] ?? 0));
     const [next, from] = [new Float64Array(photoCount + 1).fill(Infinity), new Int32Array(photoCount + 1)];
-    for (let end = page + 1; end <= photoCount - (pageCount - page - 1); end++) {
+    const [done, left] = [page + 1, pageCount - page - 1];
+    const lastEnd = Math.min(done * most, photoCount - left * fewest);
+    for (let end = Math.max(done * fewest, photoCount - left * most); end <= lastEnd; end++) {
       let least = Infinity;
-      for (let start = Math.max(page, end - most); start < end; start++) {
+      for (let start = Math.max(page * fewest, end - most); start <= end - fewest; start++) {
         const cost = before[start]! + unevenness[end - start]!;
         if (cost >= least - 1e-9) continue;
         least = cost;
@@ -70,5 +87,5 @@ function bestStarts(breakBefore: Float64Array, pageCount: number): number[] {
   }
   const starts: number[] = [];
   for (let page = pageCount - 1, end = photoCount; page >= 0; page--) starts.unshift((end = startOf[page]![end]!));
-  return starts;
+  return { cost: costs[photoCount]!, starts };
 }
