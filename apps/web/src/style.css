@@ -1012,6 +1012,17 @@ button.kept-collage:hover {
   visibility: hidden;
 }
 
+/* The first button stays in sight below it. */
+@media (height < 600px) {
+  #start-with-design h1 {
+    font-size: 1.5rem;
+  }
+
+  #waiting-design {
+    min-height: 120px;
+  }
+}
+
 /* Beside the list of collages there is no drawing, so it keeps its place. */
 #empty:not(:has(#kept-collages:not([hidden]))) #waiting-design:not([src]) {
   display: none;
