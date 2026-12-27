@@ -959,6 +959,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   isOnPhoto: (sticker) => thingsOnPhotos?.isOnPhoto(sticker) === true,
   sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
+  drawBehindTexts: drawAsItIs,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {
     const id = collageFrameLayer.wordsAt(at);

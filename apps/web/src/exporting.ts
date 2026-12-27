@@ -40,7 +40,7 @@ import { canMakeVideo, saveVideo, timeText, videoFile, videoKinds } from "./save
 import type { VideoChoices, VideoProgress } from "./save-video.ts";
 import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
-import { isLostOnBackground, isLostWhereItIs } from "./unreadable-texts.ts";
+import { isLostOnBackground, isLostWhereItIs, sizeBehindTexts } from "./unreadable-texts.ts";
 import { captionsAsText, placeCaptions } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
@@ -66,8 +66,6 @@ export interface PageToExport {
   prepare(): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
 }
 
-/** The longer side, in pixels, of the picture in which the light behind texts is looked at. */
-const BEHIND_TEXTS_SIZE = 512;
 /** For faces that are still to be found. */
 const LOOK_AGAIN_MS = 500;
 
@@ -630,8 +628,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     show([]);
     const others = seen.filter((one) => one.text.backing.kind === "none" && !lost.includes(one));
     if (others.length === 0) return;
-    const whole = wholeCanvas(picture.collage), scale = BEHIND_TEXTS_SIZE / Math.max(whole.width, whole.height);
-    const behind = await collage.drawBehindTexts({ width: Math.max(1, Math.round(whole.width * scale)), height: Math.max(1, Math.round(whole.height * scale)) });
+    const behind = await collage.drawBehindTexts(sizeBehindTexts(picture.collage));
     if (!behind || own !== shownTextNote) return;
     const lostOnPhotos = others.filter(({ text, words }) => isLostWhereItIs(text, words, picture, behind));
     if (lostOnPhotos.length > 0) show(lostOnPhotos);
