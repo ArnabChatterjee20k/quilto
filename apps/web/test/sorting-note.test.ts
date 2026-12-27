@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createSortingNote } from "../src/sorting-note.ts";
+import type { SortGroup } from "../src/sorting-out.ts";
 
 type Elements = Record<string, { hidden: boolean; textContent: string; addEventListener(type: string, listener: () => void): void; checkVisibility(): boolean }>;
 let elements: Elements;
@@ -16,12 +17,13 @@ afterEach(() => {
 });
 
 /** Two photos that are alike, and whether faces are still to be looked for in them. */
-function twoAlike() {
+function twoAlike(doubtfulIds: readonly string[] = []) {
   const search = { isUnderway: true, isSaying: false, sooner: [] as string[] }, onShown = vi.fn(), said: string[] = [];
   const note = createSortingNote({
-    sortOut: () => [{ kind: "alike", photoIds: ["a", "b"] }, { kind: "dark", photoIds: ["c"] }],
-    photoIds: ["a", "b", "c"],
+    sortOut: () => [{ kind: "alike", photoIds: ["a", "b"], ...(search.isUnderway && doubtfulIds.length > 0 && { doubt: "faces to come", doubtfulIds }) }, { kind: "dark", photoIds: ["c"] }],
+    state: "",
     look() {},
+    isChosen: () => false,
     areFacesToCome: () => search.isUnderway,
     findFacesSooner: (photoIds) => search.sooner.push(...photoIds),
     get isSaying() {
@@ -60,19 +62,26 @@ test("others don't wait any longer when the person was at the photos before the 
   expect(onShown).toHaveBeenCalled();
 });
 
-test("an answer is about the photos of the open page", () => {
-  let photoIds = ["a", "b"];
+test("one line is for all pages, and so is the answer", () => {
+  const groups = [{ kind: "alike", photoIds: ["a", "b"], page: 1 }, { kind: "alike", photoIds: ["c", "d"], page: 2 }] as const;
   const note = createSortingNote({
-    sortOut: () => [{ kind: "alike", photoIds }], get photoIds() { return photoIds; }, look() {}, areFacesToCome: () => false, findFacesSooner() {}, isSaying: false,
+    sortOut: () => groups, state: "", look() {}, isChosen: () => false, areFacesToCome: () => false, findFacesSooner() {}, isSaying: false,
   }, () => {}, (change) => change(), () => {});
   note.add(["a", "b", "c", "d"]);
-  photoIds = ["c", "d"];
+  note.ask();
+  expect(elements["#sorting-note-text"]!.textContent).toBe("2 photos on 2 pages look like others and could go.");
   note.answer();
   note.ask();
   expect(elements["#sorting-note"]!.hidden).toBe(true);
-  photoIds = ["a", "b"];
-  note.ask();
-  expect(elements["#sorting-note"]!.hidden).toBe(false);
+});
+
+test("a line that came before the faces were known says how many could go once they are", () => {
+  const { note, search, isHidden } = twoAlike(["b"]);
+  vi.advanceTimersByTime(16_000);
+  expect([isHidden(), elements["#sorting-note-text"]!.textContent]).toEqual([false, "Some photos look alike or dark."]);
+  search.isUnderway = false;
+  note.noteFaces();
+  expect(elements["#sorting-note-text"]!.textContent).toBe("1 photo looks like another one and could go.");
 });
 
 test("the line comes and is said only once nothing else is said or underway", () => {
@@ -94,4 +103,21 @@ test("the line comes and is said only once nothing else is said or underway", ()
   vi.advanceTimersByTime(1000);
   expect([isHidden(), other.said, other.note.goesFirst]).toEqual([true, [], false]);
   expect(onShown).toHaveBeenCalled();
+});
+
+test("the line is counted again once something it counts by has changed", () => {
+  let groups: readonly SortGroup[] = [{ kind: "alike", photoIds: ["a", "b"] }, { kind: "alike", photoIds: ["c", "d"] }];
+  const photos = { sortOut: () => groups, state: "one page", look() {}, isChosen: (id: string) => chosen === id, areFacesToCome: () => false, findFacesSooner() {}, isSaying: false };
+  let chosen: string | undefined;
+  const note = createSortingNote(photos, () => {}, (change) => change(), () => {}), text = () => elements["#sorting-note-text"]!.textContent;
+  note.add(["a", "b", "c", "d"]);
+  note.ask();
+  expect(text()).toBe("2 photos look like others and could go.");
+  groups = groups.map((group, i) => ({ ...group, page: i + 1 }));
+  photos.state = "two pages";
+  note.follow();
+  expect(text()).toBe("2 photos on 2 pages look like others and could go.");
+  [chosen, photos.state] = ["d", "one is locked"];
+  note.follow();
+  expect(text()).toBe("1 photo looks like another one and could go.");
 });

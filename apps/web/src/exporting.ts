@@ -38,7 +38,7 @@ import { canMakeVideo, saveVideo, timeText, videoFile, videoKinds } from "./save
 import type { VideoChoices, VideoProgress } from "./save-video.ts";
 import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
-import { isLostOnBackground } from "./unreadable-texts.ts";
+import { isLostOnBackground, isLostWhereItIs } from "./unreadable-texts.ts";
 import { captionsAsText, placeCaptions } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
@@ -63,6 +63,9 @@ export interface PageToExport {
   /** Its original files at once, and the picture when its turn comes. */
   prepare(): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
 }
+
+/** The longer side, in pixels, of the picture in which the light behind texts is looked at. */
+const BEHIND_TEXTS_SIZE = 512;
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
@@ -90,6 +93,8 @@ export interface ExportedCollage {
   drawSamples(canvas: CanvasSize, placements: Placements, scale: number): Promise<ImageData | undefined>;
   /** The photos and the background at a moment of a video, without its zoom, from the copies on the screen. Without a moment, only the background. */
   drawSmall(size: PictureSize, still: VideoStill | undefined): Promise<ImageData | undefined>;
+  /** The collage as it is, but without what lies over its photos. */
+  drawBehindTexts(size: PictureSize): Promise<ImageData | undefined>;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
   asFile(): Promise<PackedCollageFile | undefined>;
   /** What the last collage file has: nothing when there is none, the collage as it is now, or an earlier state of it. */
@@ -527,20 +532,31 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     writeOnButton(showSoftButton, softCount === 1 ? "Show the photo" : "Show the first");
     showNoteButton(); // The new text can take the same room.
   };
-  const showTextNote = () => {
+  /** The one that was asked for last. */
+  let shownTextNote = {};
+  const showTextNote = async () => {
     const picture = collage.picture();
     if (!picture) return;
+    const own = shownTextNote = {};
     const seen = picture.texts.map((text) => ({ text, words: wordFrames(text, picture.collage.canvas) }));
     const cut = seen.filter(({ text, words }) => words.some((word) => isWordCutOff(text, word, picture.collage.canvas)));
     const lost = seen.filter(({ text, words }) => isLostOnBackground(text, words, picture));
-    const found = new Set([...cut, ...lost].map(({ text }) => text.id));
-    [firstTextToMend] = found;
-    element("text-note").textContent = [
-      textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words)),
-      captionNote(placeCaptions(picture), picture.collage),
-    ].filter(Boolean).join(" ");
-    showTextButton.hidden = found.size === 0;
-    writeOnButton(showTextButton, found.size === 1 ? "Show the text" : "Show the first text");
+    const show = (lostOnPhotos: typeof seen) => {
+      const found = new Set([...cut, ...lost, ...lostOnPhotos].map(({ text }) => text.id));
+      [firstTextToMend] = found;
+      const [cutWords, lostWords, lostOnPhotosWords] = [cut, lost, lostOnPhotos].map((some) => some.map(({ text }) => text.words)) as [string[], string[], string[]];
+      element("text-note").textContent = [textNote(cutWords, lostWords, lostOnPhotosWords), captionNote(placeCaptions(picture), picture.collage)].filter(Boolean).join(" ");
+      showTextButton.hidden = found.size === 0;
+      writeOnButton(showTextButton, found.size === 1 ? "Show the text" : "Show the first text");
+    };
+    show([]);
+    const others = seen.filter((one) => one.text.backing.kind === "none" && !lost.includes(one));
+    if (others.length === 0) return;
+    const whole = wholeCanvas(picture.collage), scale = BEHIND_TEXTS_SIZE / Math.max(whole.width, whole.height);
+    const behind = await collage.drawBehindTexts({ width: Math.max(1, Math.round(whole.width * scale)), height: Math.max(1, Math.round(whole.height * scale)) });
+    if (!behind || own !== shownTextNote) return;
+    const lostOnPhotos = others.filter(({ text, words }) => isLostWhereItIs(text, words, picture, behind));
+    if (lostOnPhotos.length > 0) show(lostOnPhotos);
   };
   const showFacesNote = () => {
     const count = collage.countCutPhotos();
@@ -640,7 +656,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("save-collage-file").textContent = hasEarlier ? "Save the changes to a file…" : "Save as a file…";
     showPrintNote();
     showFacesNote();
-    showTextNote();
+    void showTextNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
     chosen[kindOfSize()] = detail.value as PictureScale;

@@ -80,6 +80,7 @@ import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
+import type { PictureSize } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
@@ -482,7 +483,7 @@ const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeo
   const faces = library.foundFacesOf(id);
   return typeof faces === "object" ? faces : []; // It can be gone by now.
 }, async (id) => {
-  const photo = photoOf(id);
+  const [photo] = library.has(id) ? library.photosOf([id]) : []; // It can be on another page.
   return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
 }, noteFacesToSort), { showSame: () => "to come", isUnderway: () => false });
 /** What sorting out waited for is known now. */
@@ -729,11 +730,7 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
   get faces() {
     return facesInLight();
   },
-  async drawSmall(width, height) {
-    await matchedPhotos.allMatched(whatToMatch);
-    const { ids, placements, angles, tints } = drawn;
-    return ids.length === 0 ? undefined : renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf));
-  },
+  drawSmall: (width, height) => (drawn.ids.length === 0 ? Promise.resolve(undefined) : drawAsItIs({ width, height })),
 });
 const whatToMatch = () => ({ photoIds: allPhotoIds(), matching: editing.choices.matching });
 const matchedPhotos = createMatchedPhotos(library, () => {
@@ -955,13 +952,16 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
+  get ofAllPages() {
+    return library.photosOf(photoIdsOfAllPages(editing.choices));
+  },
   isChosen: isChosenPhoto,
   areFacesToCome,
   get isComparing() {
     return alikePhotos.isComparing;
   },
   get lockedIds() {
-    return editing.choices.lockedPhotoIds;
+    return allChoicesOfPages().flatMap(({ lockedPhotoIds }) => lockedPhotoIds);
   },
   fileOf: library.fileOf,
   hasThumbnail: library.hasThumbnail,
@@ -999,6 +999,13 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
 void sectionsReady.then(() => (element<HTMLButtonElement>("show-all-photos").disabled = false));
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
+/** The background and the photos, from the copies on the screen. */
+async function drawAsItIs({ width, height }: PictureSize): Promise<ImageData | undefined> {
+  await matchedPhotos.allMatched(whatToMatch);
+  const { ids, placements, angles, tints } = drawn;
+  return renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf));
+}
+
 const pagePictures = later<PagePictures>(({ createPagePictures }) => createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) }), { prepare: () => { throw new Error("Export can’t be open yet"); } });
 /** No photo on it can be shown. */
 const isPageEmpty = ({ photoIds }: Pick<CollageChoices, "photoIds">) => library.photosOf(photoIds).length === 0;
@@ -1021,6 +1028,7 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
   },
+  drawBehindTexts: drawAsItIs,
   showWhyNot() {
     wantsToExport = true;
     showPageWithoutPhotos();
@@ -1203,10 +1211,11 @@ const coveringNote = createCoveringNote({
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingNote({
   sortOut: sortedOut,
-  get photoIds() {
-    return editing.choices.photoIds;
+  get state() {
+    return toSort().state;
   },
   look: (groups) => allPhotos.openGroups(groups),
+  isChosen: isChosenPhoto,
   areFacesToCome,
   findFacesSooner: library.findFacesSooner,
   get isSaying() {
@@ -2628,19 +2637,43 @@ function takeBroughtBack(): void {
   }, 0);
 }
 
-let swappedByHand = { steps: editing.history.undoSteps, photoIds: new Set<string>() };
-/** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
+const allChoicesOfPages = () => Array.from({ length: pageCount(editing.choices) }, (_, index) => choicesOfPage(editing.choices, index));
+
+/** What there is to sort out on all pages. */
+interface ToSort {
+  readonly choices: CollageChoices;
+  readonly steps: typeof editing.history.undoSteps;
+  /** The person did something with these, so they stay. In a swap both count, because nobody knows which one was meant. */
+  readonly chosenIds: ReadonlySet<string>;
+  readonly state: string;
+}
+let lastToSort: ToSort | undefined;
+function toSort(): ToSort {
+  const { choices, history: { undoSteps: steps } } = editing;
+  if (lastToSort?.choices === choices && lastToSort.steps === steps) return lastToSort;
+  const pages = allChoicesOfPages(), chosenIds = new Set([...photosSwappedByHand(editing.history), ...pages.flatMap(chosenOnPage)]);
+  return (lastToSort = { choices, steps, chosenIds, state: JSON.stringify([pages.map(({ photoIds }) => photoIds), [...chosenIds].sort()]) });
+}
 function isChosenPhoto(id: string): boolean {
-  const { choices, history } = editing, { photoIds, lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background } = choices, mosaic = photomosaicIn(choices);
-  if (swappedByHand.steps !== history.undoSteps) swappedByHand = { steps: history.undoSteps, photoIds: photosSwappedByHand(history) };
-  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in captions || id in ownAdjustments || (background.kind === "photo" && background.photoId === id)
-    || (mosaic !== undefined && formedPhotoId(photoIds, mosaic) === id) || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
+  return toSort().chosenIds.has(id);
 }
 
-/** Those of these photos that are alike, blurry or very dark, as far as they are compared. */
-function sortedOut(photoIds = editing.choices.photoIds): SortGroup[] {
-  const ids = library.photosOf(photoIds).map(({ id }) => id);
-  return sections().sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+function chosenOnPage(page: CollageChoices): string[] {
+  const { photoIds, lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background } = page, mosaic = photomosaicIn(page);
+  return [
+    ...lockedPhotoIds, ...largePhotoIds, ...[crops, captions, ownAdjustments].flatMap((all) => Object.keys(all)), ...(background.kind === "photo" ? [background.photoId] : []),
+    ...((mosaic && [formedPhotoId(photoIds, mosaic)]) ?? []).flatMap((id) => id ?? []), ...freeform.movedIn(page),
+  ];
+}
+
+/** Those of all photos, or of these, that are alike, blurry or very dark, as far as they are compared. Each page by itself: the same photo can be meant to be on two. */
+function sortedOut(some?: readonly string[]): SortGroup[] {
+  const only = some && new Set(some);
+  return allChoicesOfPages().flatMap(({ photoIds }, index, { length }) => {
+    const ids = library.photosOf(photoIds).map(({ id }) => id).filter((id) => !only || only.has(id));
+    const groups = sections().sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+    return length > 1 ? groups.map((group) => ({ ...group, page: index + 1 })) : groups;
+  });
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */

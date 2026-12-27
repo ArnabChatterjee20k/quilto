@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
+import { spread } from "./spread-pages.ts";
 
 const note = (page: Page) => page.locator("#sorting-note");
 const list = (page: Page) => page.locator("#photo-list");
@@ -45,7 +46,7 @@ test("one line after adding leads to alike, blurry and dark photos, and one Undo
   test.slow();
   const files = await photosToSort(page);
   await add(page, files);
-  await expect(note(page)).toContainText("6 photos look alike, blurry or dark.", LATER);
+  await expect(note(page)).toContainText("2 photos look like others and could go.", LATER);
   await expect(count(page)).toHaveText("9 photos"); // Nothing goes by itself.
 
   await look(page);
@@ -83,7 +84,7 @@ test("after Done or Dismiss the line stays away for these photos, also after a r
   test.slow();
   const [first, second, ...others] = await photosToSort(page);
   await add(page, [first!, second!, ...others.slice(3, 6)]);
-  await expect(note(page)).toContainText("2 photos look alike.", LATER);
+  await expect(note(page)).toContainText("1 photo looks like another one and could go.", LATER);
   await look(page);
   await page.locator("#all-photos-done").click();
   await expect(note(page)).toBeHidden();
@@ -103,7 +104,7 @@ test("after Done or Dismiss the line stays away for these photos, also after a r
   await expect(note(page)).toBeHidden();
 
   await add(page, [others[0]!], 6);
-  await expect(note(page)).toContainText("1 photo looks blurry.", LATER);
+  await expect(note(page)).toContainText("Some photos look blurry.", LATER);
   await page.locator("#dismiss-sorting-note").click();
   await expect(note(page)).toBeHidden();
 });
@@ -146,6 +147,7 @@ test("the line stays when somebody turns out to be cut off, and that is said aft
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
+  await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).click();
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots", exact: true }).click();
   await expect(note(page)).toBeVisible(LATER);
   bringFaceFinder();
@@ -196,6 +198,139 @@ test("a photo with a caption isn't ticked", async ({ page }) => {
   await look(page);
   await expect(title(page)).toHaveText("Alike");
   await expect(page.locator("#remove-ticked")).toBeHidden();
+  await expect(page.locator(".tick-group")).toBeHidden(); // Nothing of it may go.
+});
+
+test("one button of a group ticks all that may go, and takes the ticks away again", async ({ page }) => {
+  test.slow();
+  await add(page, await photosToSort(page));
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  const button = (of: string) => page.getByRole("button", { name: of }), remove = page.locator("#remove-ticked");
+  await expect(remove).toHaveAccessibleName("Remove 2 photos");
+  await button("Tick all, blurry").click();
+  await expect(remove).toHaveAccessibleName("Remove 4 photos");
+  await expect(status(page)).toHaveText("Ticked: 2 photos of this group. 4 photos ticked");
+  await button("Tick all, very dark").click();
+  await button("Untick all, alike").click();
+  await expect(remove).toHaveAccessibleName("Remove 3 photos");
+  await button("Tick all but the best, alike").click();
+  await expect(remove).toHaveAccessibleName("Remove 5 photos");
+
+  // With the keyboard, Tab leads from a photo to the button of its group.
+  await page.keyboard.press("End");
+  await expect(status(page)).toContainText("night.jpg");
+  await page.keyboard.press("Tab"); // The one that shows it large.
+  await page.keyboard.press("Tab");
+  await expect(button("Untick all, very dark")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button("Tick all, very dark")).toBeFocused();
+  await expect(remove).toHaveAccessibleName("Remove 4 photos");
+  await button("Tick all, very dark").click();
+
+  await remove.click();
+  await expect(count(page)).toHaveText("4 photos"); // The best one and three of other things.
+  await page.locator("#undo").click();
+  await expect(count(page)).toHaveText("9 photos");
+});
+
+test("one line and one list are for the photos of all pages, and removing them is one step", async ({ page }) => {
+  test.slow();
+  const [beach0, beach1, soft0, , , ...others] = await photosToSort(page);
+  const hills = await generatePhotos(page, [0, 0.003].map((x, i) => ({ width: 900, height: 600, name: `hill-${i}.jpg`, color: "#c02020", scene: { place: 3, x } })));
+  await add(page, [beach0!, beach1!, others[0]!, ...hills, soft0!].map((file, i) => taken(file, `2026:07:1${i < 3 ? 1 : 5} 1${i}:00:00`)));
+  await expect(note(page)).toContainText("2 photos look like others and could go.", LATER);
+  await spread(page, 2);
+  await expect(note(page)).toContainText("2 photos on 2 pages look like others and could go.", LATER);
+  // It stays on another page.
+  await page.locator("#page-strip li button").nth(1).click();
+  await expect(page.locator("#page-strip li button").nth(1)).toHaveAttribute("aria-current", /./);
+  await expect(note(page)).toBeVisible();
+  await look(page);
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.keyboard.press("End");
+  await expect(status(page)).toHaveText(/^Photo 5 of 5: soft-0\.jpg, blurry.*, page 2/);
+  await page.locator("#remove-ticked").click();
+  await page.locator("#all-photos-done").click();
+  await expect(note(page)).toBeHidden();
+  await expect(count(page)).toContainText("2 of 4 photos"); // From both pages.
+  await page.locator("#undo").click();
+  await expect(count(page)).toContainText("3 of 6 photos");
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(status(page)).toHaveText("5 photos, in 3 groups");
+});
+
+test("once the best one is gone, one of those left stays out of the group's button", async ({ page }) => {
+  await add(page, (await photosToSort(page)).filter(({ name }) => name.startsWith("beach"))); // All alike.
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await page.getByRole("button", { name: "Untick all" }).click();
+  await page.keyboard.press("Home");
+  await expect(status(page)).toContainText("the best of 3 alike");
+  await page.keyboard.press("Space");
+  await page.locator("#remove-ticked").click();
+  await expect(count(page)).toHaveText("2 photos");
+  await page.getByRole("button", { name: "Tick all but the best" }).click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  // Also when the best one is back, with its tick.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(count(page)).toHaveText("3 photos");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.getByRole("button", { name: "Tick all but the best" }).click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.keyboard.press("Home");
+  await expect(status(page)).toHaveText(/the best of 3 alike(?!.*ticked)/);
+});
+
+for (const alike of [2, 3]) test(`of ${alike} alike photos one stays when the best one is removed in the large view`, async ({ page }) => {
+  const files = await photosToSort(page);
+  await add(page, [...files.filter(({ name }) => name.startsWith("beach")).slice(0, alike), ...files.filter(({ name }) => name === "night.jpg")]);
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName(alike === 2 ? "Remove 1 photo" : "Remove 2 photos");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-look")).toBeVisible();
+  await page.keyboard.press("Delete");
+  await expect(count(page)).toHaveText(`${alike} photos`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Tick all, very dark" }).click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName(alike === 2 ? "Remove 1 photo" : "Remove 2 photos");
+  await page.locator("#remove-ticked").click();
+  await expect(count(page)).toHaveText("1 photo");
+});
+
+test("after an arrow key on a group's button, Space ticks the photo that was read out", async ({ page }) => {
+  await add(page, await photosToSort(page));
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Tick all, very dark" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(status(page)).toContainText("soft-0.jpg, blurry");
+  await page.keyboard.press("Space");
+  await expect(status(page)).toContainText("Ticked: soft-0.jpg");
+});
+
+test("one photo of somebody leaves the group of the same view when its face is found while that is open", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page), size = { width: 1200, height: 800, color: "#2050d0" };
+  await add(page, await generatePhotos(page, [
+    ...[0, 0.001, 0.002, 0.003].map((x, i): PhotoSpec => ({ ...size, name: `view-${i}.jpg`, scene: { place: 5, x } })),
+    { ...size, name: "anna.jpg", scene: { place: 5, x: 0.0015 }, faces: [[0.2, 0.4, 0.05]] },
+  ]));
+  await expect(note(page)).toBeVisible(LATER); // All are compared, and the line has waited long enough for faces.
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click();
+  await expect(list(page)).toHaveAttribute("aria-label", /^5 photos/);
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  bringFaceFinder();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 3 photos", LATER); // As when the groups are opened afterwards.
+  await expect(list(page)).toHaveAttribute("aria-label", /^4 photos/);
 });
 
 test("nothing is ticked until faces are found, nor where the people are others", async ({ page }) => {
@@ -229,6 +364,12 @@ test("nothing is ticked until faces are found, nor where the people are others",
     return status(page).textContent();
   }, LATER).toContain("the best of 2 alike. Maybe different people, so nothing is ticked");
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  await page.getByRole("button", { name: "Tick all but the best, alike, group 2" }).click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(status(page)).toContainText("the best of 2 alike. Maybe different people");
+  await expect(status(page)).not.toContainText("nothing is ticked");
 });
 
 test("what somebody unticked stays so when the groups are opened again", async ({ page }) => {
@@ -261,12 +402,7 @@ test("what somebody unticked stays so when the groups are opened again", async (
 
 test("alike photos that are found only once the list is open come into it", async ({ page }) => {
   test.slow();
-  let compare = () => {};
-  const untilAsked = new Promise<void>((resolve) => (compare = resolve));
-  await page.context().route(/alike-worker/, async (route) => {
-    await untilAsked;
-    await route.continue().catch(() => {});
-  });
+  const compare = await holdComparing(page);
   await add(page, await photosToSort(page));
   await page.locator("#show-all-photos").click();
   await page.locator("#sort-out").click(LATER);
@@ -277,6 +413,18 @@ test("alike photos that are found only once the list is open come into it", asyn
   await expect(page.locator("#sorting-hint")).toContainText("only a suggestion");
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos", LATER);
   await expect(list(page)).toBeFocused();
+});
+
+test("the title says only what is still there once blurry photos turned out to be alike", async ({ page }) => {
+  test.slow();
+  const compare = await holdComparing(page), [sharp, , , blurred, , ...others] = await photosToSort(page);
+  await add(page, [sharp!, blurred!, others[0]!, others[1]!]);
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(title(page)).toHaveText("Blurry");
+  compare();
+  await expect(title(page)).toHaveText("Alike", LATER);
+  await expect(page.locator(".tick-group")).toHaveCount(1);
 });
 
 test("the photo that all others form isn't ticked", async ({ page }) => {
@@ -340,10 +488,21 @@ for (const width of [320, 390])
       await page.waitForTimeout(500);
       const { x, y } = (await list(page).boundingBox())!;
       const hint = (await page.locator("#sorting-hint").boundingBox())!;
-      await page.touchscreen.tap(x + 40, y + hint.height + 8 + 40 + 35); // The best one.
+      await page.touchscreen.tap(x + 40, y + hint.height + 8 + 64 + 35); // The best one.
       await expect(page.locator("#remove-ticked")).not.toHaveAttribute("aria-label", before!);
     });
   });
+
+/** Alike photos are looked for only after the returned function was called. */
+async function holdComparing(page: Page): Promise<() => void> {
+  let compare = () => {};
+  const untilAsked = new Promise<void>((resolve) => (compare = resolve));
+  await page.context().route(/alike-worker/, async (route) => {
+    await untilAsked;
+    await route.continue().catch(() => {});
+  });
+  return () => compare();
+}
 
 async function add(page: Page, files: readonly PhotoFile[], all = files.length): Promise<void> {
   await page.locator("#choose-photos").setInputFiles([...files]);
