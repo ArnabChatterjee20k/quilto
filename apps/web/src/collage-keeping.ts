@@ -594,7 +594,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         worker.postMessage({ ...openRequest({ wantedId: ownId, lastOpenId: undefined }), inSecond, hasSecond: !inSecond && hasNotedSecond(), isBack: true } satisfies KeepingRequest);
       };
       let waiting = setTimeout(wait, ANSWER_MS);
-      /** What came after a collage that the page isn't ready for yet. Small copies would find no photos before it. */
+      /** What came after a collage that the page isn't ready for yet. */
       let held: { readonly data: KeepingNews }[] | undefined;
       let isReady: Promise<unknown> | undefined;
       const listen = (news: { readonly data: KeepingNews }) => {
@@ -604,10 +604,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         if (!isReady) return take(news);
         clearTimeout(waiting); // The storage has answered.
         held = [news];
-        isReady = isReady.then(() => {
-          const all = held!;
+        isReady = isReady.then(async () => {
+          for (let next = held!.shift(); next; next = held!.shift()) {
+            take(next);
+            await new Promise((resolve) => setTimeout(resolve)); // As without waiting: the page has the collage before its small copies come.
+          }
           held = undefined;
-          all.forEach(take);
         });
       };
       const take = ({ data }: { readonly data: KeepingNews }) => {
