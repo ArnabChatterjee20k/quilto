@@ -55,40 +55,50 @@
               <ui-segmented-control-item value="8">8 seconds</ui-segmented-control-item>
               <ui-segmented-control-item value="12">12 seconds</ui-segmented-control-item>
             </ui-segmented-control>
-            <p id="video-note"></p>
+            <p id="video-note"><span id="video-white-note" tabindex="-1"></span></p>
           </div>
           <ui-segmented-control id="export-pages" class="tabs" aria-label="Which pages" default-value="all" hidden>
             <ui-segmented-control-item value="all">All pages</ui-segmented-control-item>
             <ui-segmented-control-item value="this">This page</ui-segmented-control-item>
           </ui-segmented-control>
           <p id="export-pages-note" aria-live="polite"></p>
-          <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
-            <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
-            <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
-            <ui-segmented-control-item value="pdf"><strong>PDF</strong><span class="note">One file, to print</span></ui-segmented-control-item>
-          </ui-segmented-control>
-          <p id="jpeg-note" aria-live="polite"></p>
-          <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
-            <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
-          </ui-segmented-control>
+          <details id="export-file" class="folded" open>
+            <summary><span><span class="visually-hidden">File: </span><span id="export-file-name"></span> <span id="export-file-size" class="note"></span></span></summary>
+            <div>
+              <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
+                <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="pdf"><strong>PDF</strong><span class="note">One file, to print</span></ui-segmented-control-item>
+              </ui-segmented-control>
+              <p id="jpeg-note" tabindex="-1" aria-live="polite"></p>
+              <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
+                <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
+                <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
+                <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
+                <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
+              </ui-segmented-control>
+              <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
+            </div>
+          </details>
           <p id="notes-page"></p>
-          <p id="print-note" tabindex="-1" aria-live="polite"></p>
+          <div id="print-line">
+            <p id="print-note" tabindex="-1" aria-live="polite"></p>
+            <button type="button" id="choose-paper" hidden>Paper sizes</button>
+          </div>
           <button type="button" id="show-soft-photo" hidden></button>
-          <button type="button" id="choose-paper" hidden>Choose a paper size</button>
           <button type="button" id="blur-background" hidden>Blur the background</button>
           <p id="faces-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-cut-faces" hidden>See who is missing</button>
           <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
-          <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
-          <div id="collage-file">
-            <p>To go on later or on another device, save the collage itself, with its photos. <span id="collage-file-size"></span></p>
-            <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
-            <button type="button" id="save-collage-file">Save as a file…</button>
-          </div>
+          <details id="collage-file" class="folded" open>
+            <summary><span>Save the collage itself <span id="collage-file-row" class="note"></span></span></summary>
+            <div>
+              <p>To go on later or on another device, save the collage itself, with its photos. <span id="collage-file-size"><span id="collage-file-note" tabindex="-1"></span></span></p>
+              <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
+              <button type="button" id="save-collage-file">Save as a file…</button>
+            </div>
+          </details>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
