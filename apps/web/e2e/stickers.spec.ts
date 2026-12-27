@@ -63,9 +63,9 @@ test("the stickers that fit the preset come first, also after its look was chang
   const groups = page.locator("#sticker-group ui-segmented-control-item");
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
   await page.locator("#sticker-section > summary").click();
-  await expect(groups).toHaveText(["Hearts", "Party", "Holidays", "Travel", "Seasons", "Everyday", "Words"]);
+  await expect(groups).toHaveText(["Hearts", "Party", "Holidays", "Travel", "Seasons", "Everyday", "On a table", "Words"]);
   await preset("Travel").click();
-  await expect(groups).toHaveText(["Travel", "Hearts", "Party", "Holidays", "Seasons", "Everyday", "Words"]);
+  await expect(groups).toHaveText(["Travel", "Hearts", "Party", "Holidays", "Seasons", "Everyday", "On a table", "Words"]);
   await expect(page.locator("#sticker-group").getByRole("radio", { name: "Travel" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Add plane" })).toBeVisible();
   // The person's own choice stays while the preset does.
@@ -151,6 +151,7 @@ test("several keep off each other, and a text on one is picked first", async ({ 
 });
 
 test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it comes back after a reload", async ({ page }) => {
+  test.slow(); // Without a graphics card, the previews of the surfaces take seconds.
   await add(page, "Heart");
   await drag(page, await ring(page), { x: (await edge(page)).x + 90, y: (await edge(page)).y + 90 });
   const share = async () => {
@@ -174,6 +175,50 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
   await pickFirst(page);
   expect(await share()).toEqual(moved);
   expect(await count(page, RED)).toBeGreaterThan(200);
+});
+
+test("a preset on a surface brings its small things in one step, and they go with the next one unless somebody changed them", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds.
+  const summary = page.locator("#sticker-summary");
+  const choose = async (name: string) => {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await expect(page.locator("#preset-name")).toHaveText(name);
+  };
+  await page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "On a surface" }).click();
+  await choose("Dark walnut");
+  await expect(page.locator("#background-summary")).toHaveText("Dark walnut");
+  await expect(page.locator("#layout-summary")).toHaveText("Scatter");
+  await expect(summary).toHaveText("2 stickers");
+  await page.locator("#sticker-section > summary").click();
+  for (const name of ["Pressed leaves", "Paper tape"]) await expect(page.locator("#sticker-list").getByRole("button", { name })).toBeVisible();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+  await page.locator("#undo").click();
+  await expect(summary).toHaveText("None");
+  await expect(page.locator("#undo")).not.toHaveAttribute("title", "Undo: Preset"); // It was one step.
+
+  await choose("Blue denim");
+  await expect(summary).toHaveText("Paper clip");
+  await choose("Beach sand"); // It has none.
+  await expect(summary).toHaveText("None");
+
+  await choose("Blue denim");
+  await page.locator("#sticker-list button").first().click();
+  const before = await ring(page);
+  await drag(page, before, { x: before.x + 60, y: before.y + 70 });
+  const moved = await ring(page);
+  await choose("Cutting mat");
+  await expect(summary).toHaveText("3 stickers");
+  await expect(page.locator("#status")).toHaveText("Sticker: Paper clip"); // Still picked.
+  expect((await ring(page)).x).toBeCloseTo(moved.x, 0);
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#background-summary")).toHaveText("Cutting mat", { timeout: 30_000 });
+  await expect(summary).toHaveText("3 stickers");
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  await page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "All" }).click();
+  await choose("Classic");
+  await expect(summary).toHaveText("Paper clip"); // The mat's own things went with its layout.
 });
 
 test("words on a ribbon are typed there, and move, grow, turn and come back with it", async ({ page }) => {

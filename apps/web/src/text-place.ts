@@ -77,6 +77,54 @@ export function placeForSticker(width: number, height: number, seen: Area, { tex
   return places[canStay ? 0 : best]!;
 }
 
+/** The middle of the area, moved as little as possible to a place on the canvas where it covers none of the others. Undefined if there is no such place straight above, below or beside where it is. */
+export function nearestFree(area: Area, others: readonly Area[], canvas: CanvasSize, gap: number): Point | undefined {
+  const [width, height] = [area.right - area.left, area.bottom - area.top];
+  const middle = { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
+  const [byX, byY] = [width / 2 + gap, height / 2 + gap];
+  const places = [
+    ...others.flatMap(({ top, bottom }) => [top - byY, bottom + byY]).map((y) => ({ x: middle.x, y })),
+    ...others.flatMap(({ left, right }) => [left - byX, right + byX]).map((x) => ({ x, y: middle.y })),
+  ].filter(({ x, y }) => {
+    const there = areaOf(x, y, width, height, 0);
+    const isInside = (y === middle.y || (there.top >= 0 && there.bottom <= canvas.height)) && (x === middle.x || (there.left >= 0 && there.right <= canvas.width));
+    return isInside && isApart(there, others);
+  });
+  const farness = ({ x, y }: Point) => Math.hypot(x - middle.x, y - middle.y);
+  return places.reduce<Point | undefined>((best, place) => (best && farness(best) <= farness(place) ? best : place), undefined);
+}
+
+/** How far down each of these goes so that all are below each other between `from` and `to`, in the order they have now. Undefined if they are too high for that. */
+export function belowEachOther(areas: readonly Area[], from: number, to: number, gap: number): readonly number[] | undefined {
+  const heights = areas.map(({ top, bottom }) => bottom - top);
+  if (heights.reduce((sum, height) => sum + height + gap, gap) > to - from) return undefined;
+  const middles = areas.map(({ top, bottom }) => (top + bottom) / 2);
+  const inOrder = areas.map((_, i) => i).sort((one, other) => middles[one]! - middles[other]!);
+  let edge = from + gap;
+  for (const i of inOrder) {
+    middles[i] = Math.max(middles[i]!, edge + heights[i]! / 2);
+    edge = middles[i]! + heights[i]! / 2 + gap;
+  }
+  edge = to - gap;
+  for (const i of inOrder.toReversed()) {
+    middles[i] = Math.min(middles[i]!, edge - heights[i]! / 2);
+    edge = middles[i]! - heights[i]! / 2 - gap;
+  }
+  return middles;
+}
+
+/** How far down each of these goes when they are too high for that: evenly between `from` and `to`, so that something of each can be seen. */
+export function evenlyBetween(areas: readonly Area[], from: number, to: number): readonly number[] {
+  const middles = areas.map(({ top, bottom }) => (top + bottom) / 2);
+  const inOrder = areas.map((_, i) => i).sort((one, other) => middles[one]! - middles[other]!);
+  const half = (i: number) => (areas[i]!.bottom - areas[i]!.top) / 2;
+  const center = (from + to) / 2;
+  const first = Math.min(center, from + half(inOrder[0]!));
+  const last = Math.max(center, to - half(inOrder.at(-1)!));
+  for (const [at, i] of inOrder.entries()) middles[i] = inOrder.length === 1 ? center : first + ((last - first) * at) / (inOrder.length - 1);
+  return middles;
+}
+
 /** Whether a sticker, or one of its lines or corners, is on something that it should keep off. */
 export function coversNothing(sticker: Area, { texts, faces, captions }: Omit<TakenAreas, "largePhoto">): boolean {
   return [texts, faces, captions].every((areas) => isApart(sticker, areas));

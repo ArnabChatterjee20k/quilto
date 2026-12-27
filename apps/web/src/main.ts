@@ -8,7 +8,7 @@ import "@ui-sdk/web/progress";
 import { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
 import { chooseStops } from "./video-looks.ts";
 import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
+import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
@@ -96,6 +96,7 @@ import { listenForStickers } from "./later-stickers.ts";
 import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
+import { drawSheet } from "./surface-sheets.ts";
 import { createTextPanel, isTyping, loadShownFonts } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionPhoto } from "./caption-photo.ts";
@@ -116,6 +117,7 @@ import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
+import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
 import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
 import type { PlacedPhotos } from "./faces-on-collage.ts";
@@ -400,7 +402,7 @@ const editing = createEditing(startingChoices, (before) => {
   noteChange();
   arrowDates.sort();
 }, (after, before) => {
-  const written = withOwnLetters(fitting.fittedToTitles(after, before));
+  const written = withOwnLetters(fitting.fittedToSpace(after, before));
   const next = shapeLaying.begin(written, laidAnew(written, before), isDragging(), before);
   // Writing the same letters again gives another layout, in which nobody has moved.
   if (next !== written || (shapeLaying.isUnderway && next.layout !== before.layout) || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
@@ -642,11 +644,31 @@ const freeform = createFreeform(editing, layoutPlaces, {
   },
 });
 /** Also of a collage that isn't shown yet. */
-const otherCanvas = createOtherCanvas((choices) => {
+const photosPlacedIn = (choices: CollageChoices, before: CollageChoices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
-  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, choices);
+  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, fitting.fittedToSpace(choices, before)); // As they will be in the other size.
   return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, insideOf(choices));
-}, freeform);
+};
+const otherCanvas = createOtherCanvas((choices) => photosPlacedIn(choices, editing.choices), freeform, (after, before) => {
+  const page = fitting.fittedToSpace(after, before);
+  if (page.texts.length < 2) return page;
+  const { photoIds, placements, angles } = photosPlacedIn(page, page);
+  const collage = collageFrom(page, photoIds.length);
+  const outline = page.isFreeform && page.arrangement ? page.arrangement.outline ?? "rectangle" : outlineOf(collage);
+  const placed: PlacedPhotos = { collage: { ...collage, outline }, placements, angles };
+  const photos = new Map(photosWithFaces(page).map((photo) => [photo.id, photo]));
+  const facesOf = (id: string, index: number) => {
+    const [photo, faces] = [photos.get(id), library.facesOf(id)];
+    return photo && faces ? facesIn(placed, photo, index, faces) : [];
+  };
+  const largest = clearlyLargest(placements);
+  const texts = textsApart(page, before, {
+    faces: photomosaicIn(page) ? [] : photoIds.flatMap(facesOf),
+    largePhoto: largest === undefined ? undefined : tileAreaOf(placed, largest),
+    isBesidePhotos: (frame) => partBesidePhotos(frame, placements, angles) === 1,
+  }, otherCanvas.noteFound);
+  return { ...page, texts };
+});
 let backgroundPanel: BackgroundPanel;
 let photomosaicPanel: PhotomosaicPanel;
 const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
@@ -711,7 +733,7 @@ const pageStrip = createPageStrip(editing, choicesToLeave, {
   },
 }, openPage, addPage, announce);
 const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
-const pageSpreading = createPageSpreading(editing, choicesToLeave, spreadingDates, keepFocus, () => onLook("shuffle"), announce);
+const pageSpreading = createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), announce);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -820,6 +842,9 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get takenAreas() {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
+  },
+  get tiles() {
+    return drawn;
   },
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
@@ -1145,7 +1170,10 @@ const everybodyNote = createEverybodyNote({
   },
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
   lookAtThem: () => cutPhotos.start(),
-}, () => photoRounds.follow(), keepFocus, announce);
+}, () => {
+  photoRounds.follow();
+  presetStrip.notePeopleFound();
+}, keepFocus, announce);
 const coveringNote = createCoveringNote({
   find: () => textPicking.stickersOnFaces(),
   get choices() {
@@ -1596,6 +1624,8 @@ function startRenderer(): Renderer {
       get showsCheckerboard() {
         return !isClearInLight;
       },
+      onImproved: () => requestFrame(),
+      drawSheet,
       onPatternReady: () => requestFrame(),
       onShapeReady: () => requestFrame(),
       onRest: () => requestFrame(),
@@ -1818,7 +1848,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !isShown(focused)) || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && (!isShown(focused) || getComputedStyle(focused).visibility === "hidden")) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
@@ -1989,7 +2019,7 @@ function findEdge(): void {
 function shownChoices(): CollageChoices {
   const { waitingTitle } = textPicking;
   const { choices } = editing;
-  return waitingTitle ? fitting.fittedToTitles({ ...choices, texts: [...choices.texts, waitingTitle] }, choices) : choices;
+  return waitingTitle ? fitting.fittedToSpace({ ...choices, texts: [...choices.texts, waitingTitle] }, choices) : choices;
 }
 
 /** Its cells are too small for words. Until the first one is made, the layout from before is still drawn. */
@@ -2355,7 +2385,8 @@ function drawCollageFrame(): void {
     // blurry. A little is added, because browsers round down to parts of a pixel.
     for (const side of ["width", "height"] as const) stage.style.setProperty(`--drawn-${side}`, `${(canvas[side] + 0.005) / devicePixelRatio}px`);
     captionLayer.noteResized();
-    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
+    // Only where it is used: on the page, it would be worked out again for every element, for 5 ms in the first frame with photos.
+    element("collage-facts").style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
     hasMoved = true;
     makeRoomForMessages(); // They can have more lines now. Before this frame is drawn, so that the collage doesn't move right after it.

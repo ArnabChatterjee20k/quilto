@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Color } from "@quilto/engine";
 import { colorOf, contrast, solid } from "../src/background-choices.ts";
-import { createMarksBesideFaces, drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame, startingWords } from "../src/collage-frame.ts";
+import { createMarksBesideFaces, drawCollageFrame, drawnFrame, frameLimits, loadFrame, monthOf, placeOf, startingFrame, startingWords } from "../src/collage-frame.ts";
 import type { CollageFrame, Context, DrawnFrame, Rectangle } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
@@ -15,12 +15,13 @@ const portrait = { width: 1080, height: 1350 };
 const canvases = [{ width: 1080, height: 1920 }, portrait, { width: 1500, height: 1000 }, { width: 2000, height: 1000 }];
 const LONG = "Holiday by the glittering sea with grandpa Joseph and everybody else";
 
-/** Notes the words and lines that are drawn, with their style. Every letter is half as wide as it is high. */
+/** Notes the words and lines that are drawn, with their style. Every letter is half as wide as it is high, unless a test says otherwise. */
+let letterWidth = 50;
 function recording() {
   const words: { readonly text: string; readonly style: string }[] = [], strokes: string[] = [];
   const state: Record<string, unknown> = {
     getTransform: () => ({ a: 1, e: 0, f: 0 }),
-    measureText: (text: string) => ({ width: text.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }),
+    measureText: (text: string) => ({ width: text.length * letterWidth, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }),
     createLinearGradient: () => ({ addColorStop() {} }),
     fillText: (text: string) => words.push({ text, style: state.fillStyle as string }),
     stroke: () => strokes.push(state.strokeStyle as string),
@@ -30,6 +31,7 @@ function recording() {
 }
 
 beforeEach(async () => {
+  letterWidth = 50;
   vi.stubGlobal("OffscreenCanvas", class { getContext = () => recording().context; });
   await loadFrame(startingFrame("music", white));
 });
@@ -137,12 +139,22 @@ describe("the frames whose drawings come later", () => {
   });
 
   it("have a calendar page with every day of the month", () => {
-    expect(monthOf({ month: "2028-02" })).toEqual({ name: "February 2028", shortName: "Feb 2028", first: 1, days: 29 });
-    expect(monthOf({ month: "2026-12" })).toEqual({ name: "December 2026", shortName: "Dec 2026", first: 1, days: 31 });
+    expect(monthOf({ month: "2028-02" })).toEqual({ name: "February 2028", first: 1, days: 29 });
+    expect(monthOf({ month: "2026-12" })).toEqual({ name: "December 2026", first: 1, days: 31 });
     for (const canvas of canvases) {
       const { context, words } = recording();
       drawCollageFrame(context, frameWith("calendar", { month: "2027-08" }), canvas, 1); // Begins on a Sunday, so it needs six rows.
       expect(words.map(({ text }) => text)).toEqual(["August 2027", ...Array.from({ length: 31 }, (_, i) => `${i + 1}`)]);
+    }
+  });
+
+  it("have a calendar page with the whole month and year in every size and width, also beside many words", () => {
+    letterWidth = 62; // About as wide as they are there.
+    const { min, max } = frameLimits.width;
+    for (const canvas of [...canvases, { width: 1000, height: 3000 }, { width: 3000, height: 1000 }]) for (const width of [min, max]) for (const title of ["", "Lisbon", LONG]) for (const [month, name] of [["2026-05", "May 2026"], ["2026-09", "September 2026"], ["2026-12", "December 2026"]] as const) {
+      const { context, words } = recording();
+      drawCollageFrame(context, { ...frameWith("calendar", { month, ...(title && { title }) }), width }, canvas, 1);
+      expect(words[0]!.text, `${canvas.width}x${canvas.height}, ${width}, "${title}"`).toBe(name);
     }
   });
 });

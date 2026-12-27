@@ -1,6 +1,6 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type Collage, type Point, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View, type DistanceMap,
+  type Background, type CanvasSize, type Collage, type Point, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View, type DistanceMap,
 } from "@quilto/engine";
 import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
@@ -14,6 +14,8 @@ import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
   type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
 } from "./sharper-copies.ts";
+import type { DrawSheet } from "./surface-drawing.ts";
+import type { SurfaceSheet } from "./surface-painting.ts";
 import { turnOf } from "./turn.ts";
 import {
   coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk, SMALLEST_CHUNK_LAYERS,
@@ -136,6 +138,10 @@ export interface Renderer {
   prepareBlur(): Promise<void>;
   /** The same for a background that is more than one color, but not for a glow. */
   prepareBackgrounds(): Promise<void>;
+  /** The same for one surface. Rejects when that part of the program can't be loaded. */
+  prepareSurface(surface: SurfaceName): Promise<void>;
+  /** A finished drawing of this surface, which is used from then on, however close it comes. So a file only gets one with enough pixels. Throws when the graphics have no room for it. */
+  giveSurface(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void;
   /** The same for a background with two colors that glow out of a calm area. */
   prepareGlow(): Promise<void>;
   /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
@@ -156,9 +162,9 @@ export interface Renderer {
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
    * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
    * The rest is left clear. So start with level 0, and on each level lay this over the picture and then the level's
-   * photos, each in its `photoArea`. No thumbnails are needed.
+   * photos, each in its `photoArea`. No thumbnails are needed. With `size`, only so much from the top left is needed: a surface takes long for each pixel.
    */
-  drawUnderPhotos(level: number): void;
+  drawUnderPhotos(level: number, size?: CanvasSize): void;
   readonly stats: RendererStats;
   dispose(): void;
 }
@@ -240,12 +246,18 @@ const CHECK_SIZE = 8;
  */
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
-    onRestored(): void; onPatternReady?(): void;
+    onRestored(): void; onPatternReady?(): void; readonly showsCheckerboard?: boolean;
+    /**
+     * Called when drawing again would show a surface behind the photos better. With it, a surface is there within a moment and gets
+     * good over the next ones. Without it, as for a file, each drawing waits until it is as good as it can be, after `prepareSurface`.
+     */
+    onImproved?(): void;
+    /** Goes with `onImproved`. Draws surfaces elsewhere, with `createSheetDrawing`, so that the page never waits for one. */
+    readonly drawSheet?: DrawSheet;
     /** With it, the picture from before stays when photos go into a shape before the program for that is built, and this is called once it is. Without it, that drawing waits. */
     onShapeReady?(): void;
     /** With it, a costly background is moved and stretched while the view moves, and this is called once it rests and can be drawn sharp. */
     onRest?(): void;
-    readonly showsCheckerboard?: boolean;
     /** So that nothing is built for photos until there are some. */
     readonly startsWithoutPhotos?: boolean;
   },
@@ -299,6 +311,8 @@ export function createRenderer(
   let photoPlacements: Placements = placements;
   /** Set while only what lies under the photos of this level is drawn. */
   let levelToDraw: number | undefined;
+  /** Of the element, from its top left corner, when the rest isn't needed. */
+  let neededSize: CanvasSize | undefined;
   /** What the buffers hold. A whole photo comes after these, then its own shadow and tile if it has a style. */
   let tileInstanceCount = 0;
   let instanceCount = 0;
@@ -329,7 +343,7 @@ export function createRenderer(
   let blurPreparation: Promise<void> | undefined;
   let glowPreparation: Promise<void> | undefined;
   let backgroundPreparation: Promise<void> | undefined;
-  let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
+  let backgroundDrawing = startBackgroundDrawing();
   let finishedBackground = createFinishedBackground(gl);
   /** What the element shows a little beside its place or too soft, because the view moved. */
   let movedKey: string | undefined;
@@ -388,6 +402,14 @@ export function createRenderer(
   }
 
   /** Tells when the graphics have done all that they were asked for so far. */
+  function startBackgroundDrawing(): BackgroundDrawing {
+    const { onImproved } = options;
+    return createBackgroundDrawing(gl!, BACKGROUND_UNIT, { linked, finished }, onImproved && (() => {
+      isUpToDate = false;
+      onImproved();
+    }), options.drawSheet);
+  }
+
   function fence(): WebGLSync {
     const sync = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
     gl!.flush();
@@ -734,22 +756,21 @@ export function createRenderer(
     if (disposed || isWaitingForShape()) return;
     const startedAt = performance.now();
     drawCalls = 0;
-    if (collage) backgroundDrawing.prepare(background, wholeCanvas(collage), apart !== undefined);
     const { width: widthPx, height: heightPx } = apart ?? element;
+    const place = { scale: view.scale * pixelRatio, offsetX: view.offsetX * pixelRatio, offsetY: view.offsetY * pixelRatio };
+    // The background is also around a frame.
+    const outer = collage && wholeCanvas(collage);
+    const behind = { ...place, offsetX: place.offsetX - (collage?.within?.x ?? 0) * place.scale, offsetY: place.offsetY - (collage?.within?.y ?? 0) * place.scale };
+    if (outer && !levelToDraw) backgroundDrawing.prepare(background, outer, behind, neededSize ?? { width: widthPx, height: heightPx }, apart !== undefined);
     if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
     gl!.viewport(0, 0, widthPx, heightPx);
     gl!.disable(gl!.SCISSOR_TEST);
     gl!.clearColor(0, 0, 0, 0);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     if (collage) {
-      const scale = view.scale * pixelRatio;
-      const place = { scale, offsetX: view.offsetX * pixelRatio, offsetY: view.offsetY * pixelRatio };
-      // The background is also around a frame.
-      const outer = wholeCanvas(collage);
-      const behind = { scale, offsetX: place.offsetX - (collage.within?.x ?? 0) * scale, offsetY: place.offsetY - (collage.within?.y ?? 0) * scale };
-      const { offsetX, offsetY } = behind;
-      const right = offsetX + outer.width * scale;
-      const bottom = offsetY + outer.height * scale;
+      const { scale, offsetX, offsetY } = behind;
+      const right = offsetX + outer!.width * scale;
+      const bottom = offsetY + outer!.height * scale;
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
@@ -764,7 +785,7 @@ export function createRenderer(
         const plain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0 ? background.color : undefined;
         // Everything it depends on.
         const look = apart || (plain && !patternOnTop) ? undefined
-          : JSON.stringify([background, backgroundPictureCount, patternOnTop, outer, widthPx, heightPx, checkerPx]);
+          : JSON.stringify([background, backgroundPictureCount, backgroundDrawing.surfaceCount, patternOnTop, outer, widthPx, heightPx, checkerPx]);
         const key = look && JSON.stringify([look, behind]);
         const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
         const paint = (at: CanvasPlace) => {
@@ -773,18 +794,18 @@ export function createRenderer(
             gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
             gl!.clear(gl!.COLOR_BUFFER_BIT);
           } else {
-            backgroundDrawing.draw(background, outer, at, heightPx, checkerPx);
+            backgroundDrawing.draw(background, outer!, at, heightPx, checkerPx);
             drawCalls++;
           }
           // It goes with the background, so it is also around a frame.
           if (patternOnTop && !isMissing) {
-            patternDrawing.draw(patternOnTop, outer, at, heightPx);
+            patternDrawing.draw(patternOnTop, outer!, at, heightPx);
             drawCalls++;
           }
         };
         const partAt = (at: CanvasPlace) => {
-          const [x, y] = [Math.max(0, Math.floor(at.offsetX)), Math.max(0, heightPx - Math.ceil(at.offsetY + outer.height * at.scale))];
-          return { x, y, width: Math.min(widthPx, Math.ceil(at.offsetX + outer.width * at.scale)) - x, height: Math.min(heightPx, heightPx - Math.floor(at.offsetY)) - y };
+          const [x, y] = [Math.max(0, Math.floor(at.offsetX)), Math.max(0, heightPx - Math.ceil(at.offsetY + outer!.height * at.scale))];
+          return { x, y, width: Math.min(widthPx, Math.ceil(at.offsetX + outer!.width * at.scale)) - x, height: Math.min(heightPx, heightPx - Math.floor(at.offsetY)) - y };
         };
         // The squares of the checkerboard stay where they are on the screen.
         const canMove = options.onRest !== undefined && !isMissing && checkerPx === 0 && (patternOnTop !== undefined || COSTLY_BACKGROUNDS.has(background.kind));
@@ -1047,6 +1068,7 @@ export function createRenderer(
       gl!.uniform1f(uniforms.shadowStrength, strength);
       // Further out it changes a color by less than half a step.
       gl!.uniform1f(uniforms.shadowReach, Math.sqrt(2 * Math.log(Math.max(1, strength * 255 / 2))) + 0.1);
+      gl!.uniform1i(uniforms.isLying, shadow?.lying ? 1 : 0);
       gl!.uniform1i(uniforms.hasFrame, frame ? 1 : 0);
       gl!.uniform1i(uniforms.frameShape, frameShape());
       gl!.uniform1i(uniforms.leavesOutPhotos, levelToDraw === undefined ? 0 : 1);
@@ -1162,13 +1184,15 @@ export function createRenderer(
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
     const program = programNeeded();
+    const surface = background.kind === "surface" ? background : undefined, [outer, target] = [wholeCanvas(nextCollage), { width: width * (closer?.zoom ?? 1), height: height * (closer?.zoom ?? 1) }];
     const isGlow = background.kind === "glow";
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
+    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt)
+      && (!surface || backgroundDrawing.isSurfaceReadyApart(surface, outer, target)) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
     const image = isBuilt ? drawInto(width, height, nextCollage, closer) : undefined;
     ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurfaceApart(surface, outer, target)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
   };
 
   function drawInto(width: number, height: number, nextCollage: Collage, { zoom, fixed }: Closer = { zoom: 1, fixed: { x: 0, y: 0 } }): Promise<ImageData | undefined> {
@@ -1191,6 +1215,7 @@ export function createRenderer(
 
   function onContextLost(event: Event): void {
     event.preventDefault(); // allows the browser to restore it
+    backgroundDrawing.stop();
   }
 
   function onContextRestored(): void {
@@ -1199,7 +1224,7 @@ export function createRenderer(
     preparations.clear();
     blurPreparation = glowPreparation = backgroundPreparation = patternPreparation = undefined;
     patternDrawing = createPatternDrawing(gl!, PATTERN_UNIT);
-    backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
+    backgroundDrawing = startBackgroundDrawing();
     finishedBackground = createFinishedBackground(gl!);
     chunks = [];
     isFull = false;
@@ -1386,6 +1411,8 @@ export function createRenderer(
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
+    prepareSurface: (surface) => backgroundDrawing.prepareSurface(surface),
+    giveSurface: (sheet, surface, canvas) => backgroundDrawing.giveSurface(sheet, surface, canvas),
     prepareGlow,
     preparePattern,
     redrawPattern: () => void (isUpToDate = false),
@@ -1400,10 +1427,10 @@ export function createRenderer(
 
     draw,
 
-    drawUnderPhotos(level) {
-      levelToDraw = level;
+    drawUnderPhotos(level, size) {
+      [levelToDraw, neededSize] = [level, size];
       draw();
-      levelToDraw = undefined;
+      levelToDraw = neededSize = undefined;
     },
 
     drawApart,
@@ -1617,6 +1644,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shapeMapArea: gl.getUniformLocation(program, "shapeMapArea"),
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
+    isLying: gl.getUniformLocation(program, "isLying"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),
     edgeAlongShape: gl.getUniformLocation(program, "edgeAlongShape"),
     frameColor: gl.getUniformLocation(program, "frameColor"),
