@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { spread, start as startWithPhotos } from "./spread-pages.ts";
 
 const undo = (page: Page) => page.locator("#undo");
 const undoTitle = (page: Page, label: string) => expect(undo(page)).toHaveAttribute("title", `Undo: ${label}`);
@@ -160,6 +161,38 @@ test("with a collage there, the design is offered, and one Undo brings back how 
   await undoTitle(page, "Design from a link");
   await undo(page).click();
   await expect(layout(page, "Grid")).toBeChecked();
+});
+
+test("a preset on a table comes with its small things, and with several pages both sides hear what goes along", async ({ page }) => {
+  test.slow();
+  const things = page.locator("#sticker-summary"), preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  await startWithPhotos(page, [3, 2]);
+  await spread(page, 2);
+  const without = (await things.textContent())!;
+  await preset("Wooden desk").click();
+  await expect(things).not.toHaveText(without);
+  const withThings = (await things.textContent())!;
+  const link = await designLink(page), { hash } = new URL(link);
+  await expect(page.locator("#share-note")).toHaveText("Not in the link: the other pages.");
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await preset("Gallery").click();
+  await expect(things).toHaveText(without);
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await expect(page.locator("#design-text")).toContainText("This page gets its look, and all pages its size, background and colors.");
+  await expect(page.getByRole("img", { name: "Your photos in this design" })).toBeVisible(DRAWN);
+  await page.locator("#use-design").click();
+  await expect(things).toHaveText(withThings);
+  const friend = await friendWith(page, link);
+  await expect(friend.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
+  await friend.context().close();
+  await undoTitle(page, "Design from a link");
+
+  // An empty page is no start page.
+  await page.locator("#add-page").click();
+  await expect(page.locator("#fill-page button")).toBeVisible();
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await expect(question(page)).toBeVisible();
+  await expect(page.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
 });
 
 test("a link that is cut off, changed or far too long says so, and nothing else happens", async ({ page }) => {

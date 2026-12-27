@@ -5,6 +5,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
 import { CM_PER_INCH, unitsFor } from "./own-size.ts";
+import { setText } from "./set-text.ts";
 import { fieldOf, layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber, showNumberIn } from "./typed-number.ts";
@@ -133,11 +134,11 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
       showUnit();
       const isLocked = pickedId !== undefined && choices.lockedPhotoIds.includes(pickedId);
       const shape = pickedId === undefined || isLocked ? undefined : freeform.placeOf(pickedId);
-      hint.textContent = isLocked ? "This photo is locked. Unlock it to move it."
+      setText(hint, isLocked ? "This photo is locked. Unlock it to move it."
         : shape ? "Corners resize. Sides change the shape. The top handle turns it."
         : isZoomedIn ? "Pick a photo first, then drag it to move it. Its corners resize it."
-        : "Drag a photo to move it. Pick one to resize or turn it.";
-      again.textContent = `Start again from ${layoutNames[drawnLayout(choices).kind]}`;
+        : "Drag a photo to move it. Pick one to resize or turn it.");
+      setText(again, `Start again from ${layoutNames[drawnLayout(choices).kind]}`);
       pickedSliders.hidden = shape === undefined;
       if (shape) showShape();
     },

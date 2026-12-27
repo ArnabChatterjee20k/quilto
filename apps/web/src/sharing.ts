@@ -6,7 +6,7 @@ import { setText } from "./set-text.ts";
 
 /** The desktop app's own address opens nothing elsewhere. */
 const WEBSITE = "https://arnabchatterjee20k.github.io/quilto/";
-const numbers = new Intl.NumberFormat("en");
+const numbers = new Intl.NumberFormat("en"), lists = new Intl.ListFormat("en");
 
 /** Both know whether the device can share the file with the photos, or only save it. */
 export interface FileWithPhotos {
@@ -34,11 +34,14 @@ export function createSharing(editing: Editing, file: FileWithPhotos, announce: 
   }
 
   function noteAbout(over: number): string {
-    const { background, isFreeform } = editing.choices;
+    const { background, isFreeform, pages, captions, photoIds, ownAdjustments } = editing.choices;
+    const missing = [
+      ...(pages ? ["the other pages"] : []), ...(background.kind === "image" ? ["your own background picture"] : []), ...(isFreeform ? ["places by hand"] : []),
+      ...(photoIds.some((id) => captions[id]) ? ["captions"] : []), ...(photoIds.some((id) => ownAdjustments[id]) ? ["colors of single photos"] : []),
+    ];
     return [
       over > 0 && `This design is ${numbers.format(over)} ${over === 1 ? "letter" : "letters"} too long for a link. ${tick.checked ? "Leave out your texts, or use" : "Use"} fewer stickers.`,
-      background.kind === "image" && "Your own background picture isn’t in it.",
-      isFreeform && "Photos that you placed by hand go back to the layout.",
+      missing.length > 0 && `Not in the link: ${lists.format(missing)}.`,
     ].filter(Boolean).join(" ");
   }
 

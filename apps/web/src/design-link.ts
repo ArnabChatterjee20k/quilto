@@ -1,7 +1,7 @@
 import { isSame, stickerLimits, textLimits } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
 import { isTooDeep } from "./collage-file.ts";
-import { startingChoices } from "./collage-choices.ts";
+import { startingChoices, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { formatFor, isTooNew, readCollage, writtenDown } from "./kept-collage.ts";
 import { changesFrom, lookIn, namedOf, newLookId, readLook } from "./saved-looks.ts";
@@ -86,14 +86,14 @@ function readDesign(value: unknown): Design | undefined {
   };
 }
 
-/** What changes when a collage gets this design. Its own texts and stickers stay under the new ones. */
+/** What changes when a collage gets this design. Its own texts and stickers stay under the new ones. The small things of a preset only lie on what they came with. */
 export function changesFromDesign({ look, size, texts, stickers, frameWords }: Design, current: CollageChoices, photoCount: number): Partial<CollageChoices> {
   const next = { ...current, size };
-  const changes = changesFrom(look, next, photoCount);
+  const changes = changesFrom(look, next, photoCount), { keepLayout, keepBackground } = current;
   return {
     ...changes, size, presetId: null,
     texts: [...(changes.texts ?? current.texts), ...texts.map((text) => ({ ...text, id: crypto.randomUUID() }))].slice(0, textLimits.texts),
-    stickers: [...current.stickers, ...stickers.map((sticker) => ({ ...sticker, id: crypto.randomUUID() }))].slice(0, stickerLimits.stickers),
+    stickers: [...(keepLayout && keepBackground ? current.stickers : withoutThings(current.stickers)), ...(keepLayout || keepBackground ? withoutThings(stickers) : stickers).map((sticker) => ({ ...sticker, id: crypto.randomUUID() }))].slice(0, stickerLimits.stickers),
     frameWords: { ...current.frameWords, ...frameWords },
   };
 }

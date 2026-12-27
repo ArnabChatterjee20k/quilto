@@ -1,7 +1,7 @@
 import "@ui-sdk/web/dialog";
 import { changesFromDesign, isDesignLink, lostOf, openDesignLink } from "./design-link.ts";
 import type { Design } from "./design-link.ts";
-import { canvasOf } from "./collage-choices.ts";
+import { canvasOf, photoIdsOfAllPages } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { setText } from "./set-text.ts";
@@ -69,7 +69,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
   async function open(): Promise<void> {
     if (!isDesignLink(location.hash)) return;
     const [link] = await Promise.all([openDesignLink(location.hash), isReady]);
-    const isEmpty = editing.choices.photoIds.length === 0;
+    const isEmpty = photoIdsOfAllPages(editing.choices).length === 0; // Not only an empty page.
     if (link.kind === "damaged") {
       forgetAddress();
       if (isEmpty) element("before-start").textContent = DAMAGED;
@@ -84,7 +84,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     }
     forgetAddress();
     offered = design;
-    show("Use this design?", `Somebody shared a design with you. Your collage gets its look, and your photos stay. One Undo brings back how it is now.${design.texts.length > 0 ? " Its texts come too." : ""} ${lostText(design)}`.trim(), true);
+    show("Use this design?", `Somebody shared a design with you. ${editing.choices.pages ? "This page gets its look, and all pages its size, background and colors. Your photos stay." : "Your collage gets its look, and your photos stay."} One Undo brings back how it is now.${design.texts.length > 0 ? " Its texts come too." : ""} ${lostText(design)}`.trim(), true);
   }
 
   let offered: Design | undefined;
@@ -95,6 +95,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     element("leave-design").textContent = isOffer ? "Not now" : "OK";
     const image = element<HTMLImageElement>("offered-design");
     image.hidden = true;
+    image.alt = editing.choices.photoIds.length > 0 ? "Your photos in this design" : "The design, with drawn photos";
     if (isOffer) void showPicture(image, offered!, OFFERED_SIDE, () => dialog.open === true);
     dialog.open = true;
   }

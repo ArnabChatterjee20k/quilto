@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { collagePresets, drawingFrom, lookOf } from "@quilto/engine";
+import { collagePresets, drawingFrom, lookOf, stickerDrawings, surfaceColors, surfaceNames, textFonts } from "@quilto/engine";
 import type { CollageSticker, CollageText } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -7,6 +7,8 @@ import { createLayoutPlaces } from "../src/layout-places.ts";
 import { choicesOfPage, withPageAdded } from "../src/pages.ts";
 import { changesFromDesign, designLink, hasWords, isDesignLink, LONGEST_LINK, lostOf, openDesignLink } from "../src/design-link.ts";
 import type { Design } from "../src/design-link.ts";
+import { startingFrame } from "../src/collage-frame.ts";
+import { collageFrameKinds } from "../src/frame-kinds.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 
 const text = (id: string, more: Partial<CollageText> = {}): CollageText => ({ id, words: "Grandma’s garden", x: 0.25, y: 0.7, width: 0.4, size: 0.05, angle: 8, align: "left", font: "montserrat", color: [1, 1, 1, 1], backing: { kind: "none" }, ...more });
@@ -69,6 +71,35 @@ describe("a link to a design", () => {
     expect(next.layout.kind).toBe("shape");
     const before = choicesOfPage(next, 0);
     expect(before).toMatchObject({ photoIds: first.photoIds, layout: first.layout, texts: first.texts, stickers: [], background: full.background, size: full.size });
+  });
+
+  test("holds every surface, sticker, font and frame", async () => {
+    const other = collage();
+    const after = async (more: Partial<CollageChoices>) => {
+      const design = await open(await designLink(collage(more), true));
+      expect(design.lost, JSON.stringify(more).slice(0, 200)).toEqual([]);
+      return changesFromDesign(design, other, 3);
+    };
+    for (const surface of surfaceNames) expect(await after({ background: { kind: "surface", surface, centimeter: 50, angle: 0, color: surfaceColors[surface], grain: 0 } })).toMatchObject({ background: { kind: "surface", surface } });
+    const drawings = Object.keys(stickerDrawings) as CollageSticker["drawing"][];
+    for (let i = 0; i < drawings.length; i += 50) {
+      const some = drawings.slice(i, i + 50);
+      expect((await after({ stickers: some.map((drawing, k) => sticker(`s${k}`, { drawing })) })).stickers!.map(({ drawing }) => drawing)).toEqual(some);
+    }
+    expect((await after({ texts: textFonts.map((font, i) => text(`t${i}`, { font })) })).texts!.map(({ font }) => font)).toEqual(textFonts);
+    for (const kind of Object.keys(collageFrameKinds) as (keyof typeof collageFrameKinds)[]) expect(await after({ collageFrame: startingFrame(kind, startingChoices.background) }), kind).toMatchObject({ collageFrame: { kind } });
+  });
+
+  test("brings the small things of a preset only with what they lie on, and takes away those of the one before", async () => {
+    const thing = sticker("thing", { drawing: "pencil", fromPreset: true, findsPlace: true }), own = sticker("own");
+    const design = await open(await designLink(collage({ background: { kind: "surface", surface: "oak", centimeter: 50, angle: 0, color: [0.5, 0.4, 0.3, 1], grain: 0 }, stickers: [thing, sticker("star", { drawing: "star" })] }), false));
+    const drawingsIn = (more: Partial<CollageChoices>) => {
+      const current = collage({ stickers: [own, sticker("former", { drawing: "paper-clip", fromPreset: true })], ...more });
+      return changesFromDesign(design, current, 3).stickers!.map(({ drawing }) => drawing);
+    };
+    expect(drawingsIn({})).toEqual(["heart", "pencil", "star"]);
+    expect(drawingsIn({ keepBackground: true })).toEqual(["heart", "star"]);
+    expect(drawingsIn({ keepLayout: true, keepBackground: true })).toEqual(["heart", "paper-clip", "star"]);
   });
 
   test("leaves out the person's own picture behind the photos", async () => {
@@ -160,7 +191,7 @@ describe("a link from a stranger", () => {
       if (Array.isArray(value)) return value.map(damageValue);
       return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([key, each]) => [random() < 0.03 ? "kind" : key, damageValue(each)])) : value;
     };
-    const designs = [full, ...["paper-number", "afterglow", "living-room", "gallery"].flatMap((id) => collagePresets.filter((preset) => preset.id === id)).map((preset) => collage(lookOf(preset, { ids: full.photoIds, colors: [] })))];
+    const designs = [full, ...["paper-number", "afterglow", "living-room", "gallery", "wooden-desk"].flatMap((id) => collagePresets.filter((preset) => preset.id === id)).map((preset) => collage(lookOf(preset, { ids: full.photoIds, colors: [] })))];
     const photos = Array.from({ length: 12 }, (_, i) => ({ id: `photo-${i + 3}`, width: i % 3 ? 400 : 300, height: 300 }));
     const kinds = { design: 0, damaged: 0 };
     for (let i = 0; i < 1200; i++) {
