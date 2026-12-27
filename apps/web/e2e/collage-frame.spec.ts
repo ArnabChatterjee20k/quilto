@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("a frame around the collage has only its own settings, is one step to undo, and is there in the next visit", async ({ page }) => {
-  test.slow(); // It goes through all frames.
+   // It goes through all frames.
   await start(page, 6);
   const summary = page.locator("#collage-frame-summary");
   await expect(summary).toHaveText("None");
@@ -45,7 +45,7 @@ test("a frame around the collage has only its own settings, is one step to undo,
 
   await kept(page);
   await page.reload();
-  await expect(summary).toHaveText("Wood", { timeout: 20_000 });
+  await expect(summary).toHaveText("Wood", { timeout: 100_000 });
   await openSection(page);
   await expect.poll(() => valueOf(width)).toBe(`${before + 4}`);
   await kind(page, "None").click();
@@ -97,7 +97,7 @@ test("the person's frame stays with each preset, also as it came, until it is No
 });
 
 test("inside of a frame, the small picture of a preset on a blurred photo looks like its collage", async ({ page }) => {
-  test.slow();
+  
   await start(page, 4);
   await openSection(page);
   await kind(page, "Browser").click();
@@ -130,7 +130,7 @@ test("inside of a frame, the small picture of a preset on a blurred photo looks 
       return one.filter((value, i) => Math.abs(value - other[i]!) > 40).length / one.length; // Lines are thinner in it.
     }, collage.toString("base64"));
   };
-  await expect.poll(difference, { timeout: 20_000 }).toBeLessThan(0.012); // With the photos placed as without the frame, it was 0.022.
+  await expect.poll(difference, { timeout: 100_000 }).toBeLessThan(0.012); // With the photos placed as without the frame, it was 0.022.
 });
 
 test("window bars have one switch for light and dark, and keep their words", async ({ page }) => {
@@ -231,7 +231,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["phone 
 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 

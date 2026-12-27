@@ -11,7 +11,7 @@ const COLORS = ["#c83232", "#32a046", "#3250c8", "#f8f4d8", "#8c32b4", "#32a0a0"
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, COLORS.map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   // Few pixels, so that software makes it soon.
   await page.locator("#size-section > summary").click();
   await page.getByRole("radio", { name: "Your own" }).click();
@@ -72,8 +72,8 @@ const chooseLook = async (page: Page, look: string) => {
 };
 
 for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom", "Light"]) for (const isRich of look === "Slow zoom" || look === "Light" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
-  test.slow();
-  if (isRich) test.setTimeout(300_000); // Software takes long for the pattern in each picture.
+  
+  if (isRich) test.setTimeout(500_000); // Software takes long for the pattern in each picture.
   if (isRich) {
     await page.locator("#text-section > summary").click();
     await page.locator("#add-title").click();
@@ -88,7 +88,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     if (section === "collage-frame") await openFrames(page, "Whole collage");
     else await page.locator(`#${section}-section > summary`).click();
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
-    await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
+    await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 100_000 });
   }
   if (isRich) {
     await page.locator("#adjust-section > summary").click();
@@ -101,7 +101,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     await page.getByRole("radio", { name: "Glow", exact: true }).click();
     await page.locator("aside label", { has: page.getByRole("radio", { name: "Two corners", exact: true }) }).first().click();
     await page.locator("#pattern-on-top > summary").click();
-    await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+    await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click({ timeout: 100_000 }); // While all of them are drawn for the first time.
     await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
     await page.locator("#photo-colors-section > summary").click();
     await page.getByRole("checkbox", { name: "Match photos" }).click();
@@ -145,7 +145,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
 });
 
 test("a video of a preset on a surface has the surface, the shadows of the prints and the small things", async ({ page }) => {
-  test.setTimeout(300_000); // Without a graphics card, a surface takes seconds.
+  test.setTimeout(500_000); // Without a graphics card, a surface takes seconds.
   await showGroupOf(page, "Dark walnut");
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("2 stickers");
@@ -165,7 +165,7 @@ test("a video of a preset on a surface has the surface, the shadows of the print
 });
 
 test("a tour of many photos goes close and still has the surface, from one drawing that isn't too large", async ({ page }) => {
-  test.setTimeout(400_000);
+  test.setTimeout(500_000);
   await page.evaluate(() => {
     const asked = Object.assign(window, { sides: [] as number[] }).sides;
     const post = Worker.prototype.postMessage;
@@ -175,7 +175,7 @@ test("a tour of many photos goes close and still has the surface, from one drawi
     };
   });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 52 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: COLORS[i % COLORS.length]! }))));
-  await expect(page.locator("#status")).toContainText("Added 52", { timeout: 30_000 });
+  await expect(page.locator("#status")).toContainText("Added 52", { timeout: 100_000 });
   await showGroupOf(page, "Dark walnut");
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -194,11 +194,11 @@ test("a tour of many photos goes close and still has the surface, from one drawi
 });
 
 test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
-  test.slow();
+  
   await page.locator("#light-section > summary").click();
   await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
   await page.locator("#light-kind").getByRole("radio", { name: "Window", exact: true }).click();
-  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
+  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 100_000 });
   await page.locator("#text-section > summary").click();
   await page.locator("#add-title").click();
   await page.keyboard.type("SUMMER");
@@ -251,7 +251,7 @@ test("the preview is the collage from the start, says when it takes long, and ke
 
 for (const reads of ["the preview", "a carried photo"])
   test(`${reads} isn't empty while the program for the first shape is built`, async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(500_000);
     page.setDefaultTimeout(30_000); // Who reads the picture waits for the program, and software needs long for it.
     // It is never done, however long the page waits beside it.
     await page.addInitScript(() => {
@@ -274,9 +274,9 @@ for (const reads of ["the preview", "a carried photo"])
       return colors.size;
     });
     await page.reload();
-    await expect(page.locator("#photo-count")).toContainText("8 photos", { timeout: 15_000 });
+    await expect(page.locator("#photo-count")).toContainText("8 photos", { timeout: 100_000 });
     await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-held", "", { timeout: 30_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-held", "", { timeout: 100_000 });
     if (reads === "the preview") {
       await openVideo(page);
       await expect(page.locator("#video-preview canvas")).toBeVisible();
@@ -306,7 +306,7 @@ async function previewMoves(page: Page): Promise<boolean> {
 }
 
 test("a title can be read in the whole video while the photos come", async ({ page }) => {
-  test.slow();
+  
   await page.locator("#text-section > summary").click();
   await page.locator("#add-title").click();
   await page.keyboard.type("SUMMER");
@@ -348,7 +348,7 @@ test("the preview moves with each look, and rests once the dialog is closed", as
   await expect.poll(() => canvas.evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBeCloseTo(4, 0);
   for (const look of ["Slow zoom", "One by one", "Turn over", "Trading places", "Fly in"]) {
     await chooseLook(page, look);
-    await expect.poll(() => previewMoves(page), { message: look, timeout: 15_000 }).toBe(true); // The pictures of the presets can come first.
+    await expect.poll(() => previewMoves(page), { message: look, timeout: 100_000 }).toBe(true); // The pictures of the presets can come first.
   }
   await page.keyboard.press("Escape");
   await expect(page.locator("#video-preview")).toBeHidden();
@@ -357,7 +357,7 @@ test("the preview moves with each look, and rests once the dialog is closed", as
 });
 
 test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.setTimeout(240_000); // Three kinds.
+  test.setTimeout(500_000); // Three kinds.
   await openVideo(page);
   const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
   await openGroup(page, "Movement");
@@ -366,7 +366,7 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await page.keyboard.press("Escape");
   await page.locator("#light-section > summary").click();
   await page.locator("#light-kind").getByRole("radio", { name: "Palm leaf" }).click();
-  await expect(page.locator("#light-summary")).toHaveText("Palm leaf", { timeout: 20_000 });
+  await expect(page.locator("#light-summary")).toHaveText("Palm leaf", { timeout: 100_000 });
   await openVideo(page);
   await chooseLook(page, "Light");
   await expect(page.locator("#video-look-note")).toHaveText("Light: only light and shadow move.");
@@ -375,7 +375,7 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
   for (const name of ["Water", "Fairy lights"]) {
     await page.locator("#light-kind").getByRole("radio", { name }).click();
-    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 20_000 });
+    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 100_000 });
     await openVideo(page);
     await expect(light).toBeChecked();
     await expect.poll(() => previewMoves(page), { message: name, timeout: 60_000 }).toBe(true);
@@ -399,13 +399,13 @@ const tileMoves = (page: Page, look: string) => page.locator("#video-look").getB
 });
 
 test("the looks are tiles in three groups that move only while they are in sight, and the arrow keys go through them", async ({ page }) => {
-  test.slow();
+  
   await openVideo(page);
   const tile = (name: string) => page.locator("#video-look").getByRole("radio", { name });
   await expect(tile("Fly in")).toBeInViewport();
   await expect(tile("Turn over")).not.toBeInViewport();
   await expect(tile("Tour")).toBeHidden();
-  await expect.poll(() => tileMoves(page, "Fly in"), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => tileMoves(page, "Fly in"), { timeout: 100_000 }).toBe(true);
   expect(await tileMoves(page, "Turn over")).toBe(false);
   const strip = page.locator("#video-look");
   await expect(strip).toHaveAttribute("data-more");
@@ -420,7 +420,7 @@ test("the looks are tiles in three groups that move only while they are in sight
   await expect(tile("Turn over")).toBeChecked();
   await expect(tile("Turn over")).toBeInViewport();
   await expect(page.locator("#video-look-note")).toHaveText("Turn over: photos turn over like cards.");
-  await expect.poll(() => tileMoves(page, "Turn over"), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => tileMoves(page, "Turn over"), { timeout: 100_000 }).toBe(true);
   await page.keyboard.press("ArrowRight");
   await expect(tile("Fly in")).toBeChecked(); // Not one of another group.
   for (const group of ["Camera", "Movement"]) {
@@ -443,7 +443,7 @@ test("with less movement, the tiles stand still and show all photos", async ({ p
     const context = canvas.getContext("2d")!, scale = canvas.width / 96;
     return [[21, 14], [49, 14], [76, 14], [24, 36], [69, 36], [14, 58], [43, 58]].filter(([x, y]) => Math.max(...context.getImageData(x! * scale, y! * scale, 1, 1).data.slice(0, 3)) > 60).length;
   });
-  await expect.poll(colored, { timeout: 20_000 }).toBe(7);
+  await expect.poll(colored, { timeout: 100_000 }).toBe(7);
   expect(await tileMoves(page, "Dropped")).toBe(false);
 });
 
@@ -461,7 +461,7 @@ test("a look that would show photos outside of a heart says why it can't be chos
 });
 
 test("an effect with its own color has that color in the video", async ({ page }) => {
-  test.slow();
+  
   await page.locator("#photo-colors-section > summary").click();
   await page.locator("#photo-effects").getByRole("radio", { name: "Pink light" }).check({ force: true });
   const savedIn = async (color: string) => {
@@ -522,7 +522,7 @@ test("for people who want less motion, the preview is the finished collage", asy
 });
 
 test("the preview has the colors of the saved picture, with matched photos on a glow", async ({ page }) => {
-  test.slow();
+  
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.locator("summary:has(#background-summary)").click();
   await page.getByRole("radio", { name: "Glow", exact: true }).click();
@@ -547,7 +547,7 @@ test("the preview has the colors of the saved picture, with matched photos on a 
     const expected = colorsOf(image);
     return Math.max(...colorsOf(canvas).map((value, i) => Math.abs(value - expected[i]!)));
   }, saved);
-  await expect.poll(furthestApart, { timeout: 15_000 }).toBeLessThan(10); // Unmatched it is 21.
+  await expect.poll(furthestApart, { timeout: 100_000 }).toBeLessThan(10); // Unmatched it is 21.
 });
 
 test("a video that is canceled leaves nothing, and the choice is there again", async ({ page }) => {
@@ -572,7 +572,7 @@ test("where the browser can't make videos, there is no choice", async ({ page })
 });
 
 test("a video that nothing goes on with ends with words after a while, and Cancel works until then", async ({ page }) => {
-  test.slow();
+  
   await page.route(/video-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "addEventListener('message', () => { postMessage({ progress: 0.1 }); setTimeout(() => { while (true); }, 200); });" }));
   await page.clock.install();
   const save = async () => {

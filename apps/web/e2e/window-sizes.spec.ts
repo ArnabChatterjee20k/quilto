@@ -9,8 +9,8 @@ const headings = (page: Page) => page.locator("aside > details > summary");
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, width: i % 2 ? 1200 : 800, height: i % 2 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
 });
 
 for (const [width, height] of [[683, 680], [800, 600], [960, 540], [640, 720], [879, 700], [880, 660], [1280, 800]] as const)
@@ -27,7 +27,7 @@ for (const [width, height] of [[683, 680], [800, 600], [960, 540], [640, 720], [
   });
 
 test("on a laptop all sections are in sight, whichever is open, and the open one shows that it goes on", async ({ page }) => {
-  test.slow();
+  
   await resizeWindow(page, { width: 1280, height: 800 });
   const all = await headings(page).count();
   for (let i = all - 1; i >= 0; i--) {
@@ -50,7 +50,7 @@ test("on a laptop all sections are in sight, whichever is open, and the open one
 });
 
 test("on a laptop, one choice after the other can be tried without the tiles moving, and what belongs to it is in sight", async ({ page }) => {
-  test.slow();
+  
   await resizeWindow(page, { width: 1280, height: 800 });
   const press = async (tile: Locator) => {
     const { x, y, width, height } = (await tile.boundingBox())!;

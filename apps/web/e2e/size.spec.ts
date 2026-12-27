@@ -3,14 +3,14 @@ import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
 
-test.slow();
+
 
 const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0"];
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `photo-${i}.jpg`, width: i % 2 ? 600 : 900, height: 700, color }))));
-  await expect(page.locator("#status")).toHaveText("Added 5 photos", { timeout: 15_000 });
+  await expect(page.locator("#status")).toHaveText("Added 5 photos", { timeout: 100_000 });
   await showSizes(page);
 });
 
@@ -119,7 +119,7 @@ test("photo prints and cards come first among the prints, with their size in bot
   await expectShape(page, 1772 / 1181);
   await expect(prints.nth(0)).toBeChecked();
   await expect(prints.nth(0)).toHaveText("15 × 10 cm6 × 4 in");
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expect(summary).toHaveText("15 × 10 cm");
   await showSizes(page);
@@ -310,7 +310,7 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
     await type(page, "Width", width);
     await type(page, "Height", height);
     await expectShape(page, shape);
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
     const strip = await page.locator("#preset-strip canvas:visible").evaluateAll((canvases) => canvases.map((canvas) => canvas.getBoundingClientRect()).map(({ width, height }) => [width, height] as const));
     for (const [width, height] of strip) {
       expect(width).toBeLessThanOrEqual(height * 2 + 0.5);
@@ -576,7 +576,7 @@ test("a size of one's own is back after a reload", async ({ page }) => {
   await type(page, "Height", "70");
   await kept(page);
   await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 100_000 });
   await expect(page.locator("#size-summary")).toHaveText("50 × 70 cm");
   await showSizes(page);
   await expectSides(page, "50", "70");

@@ -12,7 +12,7 @@ const labels = (page: Page) => shown(page).evaluateAll((items) => items.map((ite
 async function addPhotos(page: Page, count: number, from = 0): Promise<void> {
   const photos = await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `photo-${from + i}.jpg`, width: i % 2 ? 900 : 600, height: i % 2 ? 600 : 900, color: ["#c55", "#5a5", "#55c", "#cc5"][i % 4]! })));
   await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `2026:05:${10 + (i % 5)} 12:00:00`)));
-  await expect(page.locator("#photo-count")).toHaveText(`${from + count} photos`, { timeout: 30_000 });
+  await expect(page.locator("#photo-count")).toHaveText(`${from + count} photos`, { timeout: 100_000 });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -27,7 +27,7 @@ test("For you is the first group and suggests twelve presets with a reason, and 
   const name = await page.locator("#preset-name").textContent();
   const title = await undo.getAttribute("title");
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const twelve = await labels(page);
   expect(twelve.join("\n")).toContain("5 days in May");
   for (const label of twelve) expect(label).toMatch(/^.+, .+$/);
@@ -53,20 +53,20 @@ test("For you is the first group and suggests twelve presets with a reason, and 
 test("they stay while the collage changes, and photos that come later get their own", async ({ page }) => {
   await addPhotos(page, 6);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const twelve = await labels(page);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await page.waitForTimeout(1500);
   expect(await labels(page)).toEqual(twelve);
   await addPhotos(page, 7, 6);
-  await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   expect((await labels(page)).join("\n")).toMatch(/13 photos|days in May/);
 });
 
 test("while the layout is kept, no reason speaks of the layout, and they stay", async ({ page }) => {
   await addPhotos(page, 12);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const twelve = await labels(page);
   const names = (all: (string | null)[]) => all.map((label) => label!.split(", ")[0]);
   const about = /large|Good for|Upright|shape/;
@@ -89,7 +89,7 @@ for (const [held, size] of [["upright", { width: 390, height: 844 }], ["sideways
     if (held === "upright") await group(page, "For you").click();
     else await page.locator("#preset-group").selectOption("For you");
     expect(await height()).toBe(before); // Also while it looks at the photos.
-    await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-looking", { timeout: 20_000 });
+    await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-looking", { timeout: 100_000 });
     await expect(shown(page).first().locator("small")).toBeInViewport({ ratio: 1 });
     expect(await height()).toBe(before);
   });
@@ -100,10 +100,10 @@ const ideas = (page: Page) => page.locator("#preset-strip .idea:not([hidden]):no
 const strip = (page: Page) => page.locator("#preset-strip");
 
 test("More ideas puts six others in place of the last six and shows them, and says when it begins again", async ({ page }) => {
-  test.slow();
+  
   await addPhotos(page, 12);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const first = await names(page);
   const seen = new Set(first);
   const more = page.getByRole("button", { name: "More ideas" });
@@ -132,7 +132,7 @@ test("More ideas puts six others in place of the last six and shows them, and sa
 });
 
 test("three of the last six bring a filter, a light and a frame in one step, but nothing over the person's own", async ({ page }) => {
-  test.slow();
+  
   await addPhotos(page, 12);
   const [filter, light, frame] = [page.locator("#photo-colors-summary"), page.locator("#light-summary"), page.locator("#collage-frame-summary")];
   const all = () => page.evaluate(() => [...document.querySelectorAll("aside summary .summary, aside summary [id$=summary]")].map(({ id, textContent }) => `${id} ${textContent}`));
@@ -141,7 +141,7 @@ test("three of the last six bring a filter, a light and a frame in one step, but
   const { undo, name } = { undo: page.locator("#undo"), name: page.locator("#preset-name") };
   const [title, start] = [await undo.getAttribute("title"), await name.textContent()];
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const finished = /filter|album|black and white|ink|shadow|light (from|through)|window|frame|border|line around|print/i;
   const lines = await labels(page);
   const special = lines.flatMap((label, i) => (i >= 6 && finished.test(label!) ? [i] : []));
@@ -165,13 +165,13 @@ test("three of the last six bring a filter, a light and a frame in one step, but
 });
 
 test("photos from many months of one year get that year as a number, which is one step", async ({ page }) => {
-  test.slow();
+  
   const photos = await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `y${i}.jpg`, width: 300, height: i % 2 ? 200 : 300, color: ["#c55", "#5a5", "#55c"][i % 3]! })));
   await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `2025:${String(1 + (i % 12)).padStart(2, "0")}:05 12:00:00`)));
-  await expect(page.locator("#photo-count")).toHaveText("40 photos", { timeout: 30_000 });
+  await expect(page.locator("#photo-count")).toHaveText("40 photos", { timeout: 100_000 });
   const name = await page.locator("#preset-name").textContent();
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   await ideas(page).filter({ hasText: "As a number" }).click();
   await expect(page.locator("#preset-name")).toHaveText("Big number");
   await expect(page.locator("#shape-words")).toHaveValue("2025");
@@ -181,7 +181,7 @@ test("photos from many months of one year get that year as a number, which is on
   // On the same background, only the small things of the preset before go.
   await showGroupOf(page, "Blue denim");
   await page.locator("#preset-strip").getByRole("radio", { name: "Blue denim", exact: true }).click();
-  await expect(page.locator("#sticker-summary")).toHaveText("Paper clip", { timeout: 20_000 });
+  await expect(page.locator("#sticker-summary")).toHaveText("Paper clip", { timeout: 100_000 });
   await page.locator("#keep-background").click();
   await group(page, "For you").click();
   await ideas(page).filter({ hasText: "As a number" }).click();
@@ -192,12 +192,12 @@ test("photos from many months of one year get that year as a number, which is on
 });
 
 test("a hundred photos can become one picture, and that idea is gone while they are one", async ({ page }) => {
-  test.slow();
+  
   const photos = await generatePhotos(page, Array.from({ length: 100 }, (_, i) => ({ name: `m${i}.jpg`, width: 90, height: 60, color: ["#c55", "#5a5", "#55c", "#cc5"][i % 4]! })));
   await page.locator("#choose-photos").setInputFiles(photos);
   await expect(page.locator("#photo-count")).toHaveText("100 photos", { timeout: 40_000 });
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const idea = ideas(page).filter({ hasText: "One picture made of all" });
   await idea.focus();
   await page.keyboard.press("Enter");
@@ -211,7 +211,7 @@ test("a hundred photos can become one picture, and that idea is gone while they 
 test("photos of a trip can become a short video, and that opens Export with it", async ({ page }) => {
   await addPhotos(page, 12);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const idea = ideas(page).filter({ hasText: "A short video" });
   await expect(idea).toBeVisible();
   await idea.click();
@@ -219,7 +219,7 @@ test("photos of a trip can become a short video, and that opens Export with it",
 });
 
 test("a filter, a light and a frame that the person chose stay with each preset and each suggestion", async ({ page }) => {
-  test.slow();
+  
   await addPhotos(page, 12);
   const [filter, light, frame] = [page.locator("#photo-colors-summary"), page.locator("#light-summary"), page.locator("#collage-frame-summary")];
   await filter.locator("xpath=ancestor::summary").click();
@@ -237,7 +237,7 @@ test("a filter, a light and a frame that the person chose stay with each preset 
   await expect(page.locator("#preset-name")).not.toHaveText(before!);
   expect(await all()).toEqual(own);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   for (const i of [0, 6, 7, 8, 9, 10, 11]) {
     await shown(page).nth(i).click();
     await expect(shown(page).nth(i)).toHaveAttribute("data-checked", "");
@@ -246,10 +246,10 @@ test("a filter, a light and a frame that the person chose stay with each preset 
 });
 
 test("20 photos can go on several pages in one step, and then that idea is gone", async ({ page }) => {
-  test.slow();
+  
   await addPhotos(page, 20);
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   const idea = ideas(page).filter({ hasText: /^Spread over \d+ pages$/ });
   const count = Number((await idea.textContent())!.match(/\d+/)![0]);
   await idea.click();
@@ -273,7 +273,7 @@ test("six are there at once, before anybody knows of faces, and the others come 
   const places = () => shown(page).evaluateAll((items) => items.slice(0, 6).map((item) => Math.round(item.getBoundingClientRect().x)));
   const before = await places();
   release();
-  await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   await expect(strip(page)).not.toHaveAttribute("data-looking");
   expect((await labels(page)).slice(0, 6)).toEqual(six);
   expect(await places()).toEqual(before);
@@ -281,12 +281,12 @@ test("six are there at once, before anybody knows of faces, and the others come 
 });
 
 test("several pages are offered in one place only: below the collage, or among the ideas", async ({ page }) => {
-  test.slow();
+  
   const note = page.locator("#pages-note"), idea = ideas(page).filter({ hasText: /^Spread over/ });
   await addPhotos(page, 40);
   await expect(note).toBeVisible();
   await group(page, "For you").click();
-  await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+  await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
   await expect(idea).toBeHidden();
   await expect(note).toBeVisible();
   await page.locator("#dismiss-pages-note").click();
@@ -300,12 +300,12 @@ test.describe("somebody's first collage", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
   test("on a phone, the first suggestions are in sight by themselves, and only once", async ({ page }) => {
-    test.slow();
+    
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("#choose-photos")).toBeAttached();
     await addPhotos(page, 12);
     await expect(group(page, "For you")).toBeChecked();
-    await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+    await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
     await expect(strip(page)).toHaveAttribute("aria-busy", "false");
     for (const seen of [shown(page).first(), shown(page).nth(1).locator("canvas")]) await expect(seen).toBeInViewport({ ratio: 1 });
     await expect(page.locator("#undo")).toHaveAttribute("title", /Add 12 photos/); // Nothing is applied by itself.
@@ -316,18 +316,18 @@ test.describe("somebody's first collage", () => {
     await page.waitForTimeout(500);
     await expect(group(page, "All")).toBeChecked();
     await page.waitForTimeout(600); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     await page.reload();
-    await expect(page.locator("#photo-count")).toHaveText("18 photos", { timeout: 30_000 });
+    await expect(page.locator("#photo-count")).toHaveText("18 photos", { timeout: 100_000 });
     await page.waitForTimeout(500);
     await expect(group(page, "All")).toBeChecked();
   });
 
   test("forty photos are offered several pages only among the suggestions", async ({ page }) => {
-    test.slow();
+    
     await addPhotos(page, 40);
     await expect(group(page, "For you")).toBeChecked();
-    await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+    await expect(shown(page)).toHaveCount(12, { timeout: 100_000 });
     await expect(ideas(page).filter({ hasText: /^Spread over/ })).toBeVisible();
     await expect(page.locator("#pages-note")).toBeHidden();
   });

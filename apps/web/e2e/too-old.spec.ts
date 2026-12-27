@@ -29,7 +29,7 @@ test("a browser that has everything sees nothing of it", async ({ page }) => {
 });
 
 test("without the functions that Safari 16.4 doesn't have yet, photos are added, removed and brought back", async ({ page }) => {
-  test.slow();
+  
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   await page.addInitScript(() => {

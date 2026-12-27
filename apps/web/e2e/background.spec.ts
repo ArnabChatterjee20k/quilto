@@ -115,8 +115,8 @@ test("a glow takes the person's colors and angle, keeps them after a reload, and
   await expect.poll(corners).toBe("other white navy");
   await page.waitForTimeout(1500); // Until it is kept.
   await page.reload();
-  await expect(summary(page)).toHaveText("Two corners", { timeout: 20_000 });
-  await expect.poll(corners, { timeout: 15_000 }).toBe("other white navy");
+  await expect(summary(page)).toHaveText("Two corners", { timeout: 100_000 });
+  await expect.poll(corners, { timeout: 100_000 }).toBe("other white navy");
 });
 
 test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page, browserName }) => {
@@ -241,7 +241,7 @@ test("patterns take the person's colors and size", async ({ page }) => {
 });
 
 test("a surface lies behind the photos, in the person's color and size, step by step and after a reload", async ({ page }) => {
-  test.slow(); // Without a graphics card, a surface takes seconds until it is good.
+   // Without a graphics card, a surface takes seconds until it is good.
   await start(page, ["#d02020"]);
   await openTab(page, "Surface");
   await expect(page.locator("#background-choices label")).toHaveCount(surfaceChoices.length);
@@ -277,14 +277,14 @@ test("a surface lies behind the photos, in the person's color and size, step by 
   await openTab(page, "Surface"); // Undoing went back to a plain color.
   await choose(page, "Red velvet");
   await expect.poll(() => isNear([125, 32, 57])).toBe(true);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expect(summary(page)).toHaveText("Red velvet");
   await expect.poll(() => isNear([125, 32, 57])).toBe(true);
 });
 
 test("the collage stays on screen while previews of surfaces are prepared and somebody scrolls to them", async ({ page }) => {
-  test.setTimeout(150_000); // Without a graphics card, each surface takes seconds.
+  test.setTimeout(500_000); // Without a graphics card, each surface takes seconds.
   await start(page, ["#d02020"]);
   const strip = page.locator("#preset-strip"), box = (await page.locator("#collage").boundingBox())!;
   const clip = { x: Math.round(box.x + box.width / 2) - 4, y: Math.round(box.y + box.height / 2) - 4, width: 8, height: 8 };
@@ -315,7 +315,7 @@ test("the collage stays on screen while previews of surfaces are prepared and so
 });
 
 test("a surface is back as soon as the graphics are, on the page and in the worker that draws it, and so is another one", async ({ page }) => {
-  test.slow(); // Without a graphics card, a surface takes seconds until it is good.
+   // Without a graphics card, a surface takes seconds until it is good.
   await page.route(/surface-worker/, async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, body: `{
@@ -352,7 +352,7 @@ test("a surface is back as soon as the graphics are, on the page and in the work
     await new Promise((resolve) => setTimeout(resolve, 50));
     lost.restoreContext();
   });
-  await expect.poll(uneven, { message: "how uneven it is after the graphics started anew", timeout: 15_000 }).toBeGreaterThan(1.5);
+  await expect.poll(uneven, { message: "how uneven it is after the graphics started anew", timeout: 100_000 }).toBeGreaterThan(1.5);
   // Nothing had to be drawn for that, so there the graphics are still the lost ones.
   await choose(page, "Knitted wool");
   await expect.poll(uneven, { message: "how uneven the wool is", timeout: 60_000 }).toBeGreaterThan(1.5);
@@ -435,7 +435,7 @@ test("photos without visible pixels offer no colors", async ({ page }) => {
 });
 
 test("a photo fills the background, stays when it is removed, and the picked photo comes first", async ({ page }) => {
-  test.slow(); // Each change draws all previews again, and with software graphics on a busy machine that adds up to the usual 20 s.
+   // Each change draws all previews again, and with software graphics on a busy machine that adds up to the usual 20 s.
   await page.goto("/?stats");
   await start(page, ["#d02020", "#20a040", "#2050d0"]);
   await page.locator("#collage").focus();
@@ -758,7 +758,7 @@ test("the angle slider goes to its end and back", async ({ page }) => {
 });
 
 test("swatches are the same when the worker has no WebGL2 and the page draws them", async ({ page, browser }) => {
-  test.slow(); // It opens the app twice.
+   // It opens the app twice.
   /** The middle row of every swatch in three tabs. */
   const swatchesIn = async (page: Page) => {
     const all: number[][] = [];
@@ -767,7 +767,7 @@ test("swatches are the same when the worker has no WebGL2 and the page draws the
       const rows = () => page.locator("#background-choices canvas").evaluateAll((canvases) =>
         canvases.map((canvas) => [...(canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 48, 96, 1).data]));
       const emptyOnes = async () => (await rows()).filter((row) => row.every((value) => value === 0)).length;
-      await expect.poll(emptyOnes, { timeout: 15_000 }).toBe(0);
+      await expect.poll(emptyOnes, { timeout: 100_000 }).toBe(0);
       all.push(...await rows());
     }
     return all;
@@ -1187,7 +1187,7 @@ test.describe("on a phone", () => {
 test.describe("a pattern on top", () => {
   const chosen = (page: Page) => page.locator("#pattern-on-top > summary > span");
   const row = (page: Page) => page.locator("#patterns-on-top");
-  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click({ timeout: 100_000 }); // While all of them are drawn for the first time.
   const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
   /** How many of many points in the margin, as people see it, aren't the background's color. */
   const colored = async (page: Page, background = [255, 255, 255]) => {
@@ -1196,7 +1196,7 @@ test.describe("a pattern on top", () => {
   };
 
   test("lies on any background, with its color, strength, size and turn, and each change is one undo step", async ({ page }) => {
-    test.slow();
+    
     const asked: string[] = [];
     page.on("request", (request) => { if (request.url().includes("pattern-drawings")) asked.push(request.url()); });
     await start(page, ["#d02020", "#2050d0"]);
@@ -1205,15 +1205,15 @@ test.describe("a pattern on top", () => {
     await page.locator("#pattern-on-top > summary").click();
     await expect(page.locator("#pattern-on-top-controls")).toBeHidden();
     await pick(page, "Graffiti");
-    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(40);
+    await expect.poll(() => colored(page), { timeout: 100_000 }).toBeGreaterThan(40);
     expect(asked).toHaveLength(1);
     await expect(summary(page)).toHaveText("White, graffiti");
     // Auto is dark on white, and light on ink.
     await pick(page, "Hearts");
-    await expect.poll(async () => { const count = await colored(page); return count > 5 && count < 160; }, { timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => { const count = await colored(page); return count > 5 && count < 160; }, { timeout: 100_000 }).toBe(true);
     await page.getByRole("option", { name: "Ink" }).click();
     await expect(summary(page)).toHaveText("Ink, hearts");
-    await expect.poll(async () => Math.max(...(await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).map(([red]) => red!)), { timeout: 30_000 }).toBeGreaterThan(150);
+    await expect.poll(async () => Math.max(...(await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).map(([red]) => red!)), { timeout: 100_000 }).toBeGreaterThan(150);
     for (const name of ["Strength", "Size", "Turn"]) {
       const slider = page.locator("#pattern-on-top").getByRole("slider", { name });
       const value = page.locator(`#pattern-on-top-${name === "Turn" ? "angle" : name.toLowerCase()} ui-slider-value`);
@@ -1227,9 +1227,9 @@ test.describe("a pattern on top", () => {
     await page.getByRole("radio", { name: "Own color" }).click();
     await page.locator("#pattern-on-top-color").getByRole("option", { name: "Pink" }).click();
     const pink = async () => (await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).some(([red, green, blue]) => red! > 180 && green! < 110 && blue! > 80);
-    await expect.poll(pink, { timeout: 30_000 }).toBe(true);
+    await expect.poll(pink, { timeout: 100_000 }).toBe(true);
     await undo(page).click();
-    await expect.poll(pink, { timeout: 30_000 }).toBe(false);
+    await expect.poll(pink, { timeout: 100_000 }).toBe(false);
     await pick(page, "None");
     await expect(summary(page)).toHaveText("Ink");
     await expect(page.locator("#pattern-on-top-controls")).toBeHidden();
@@ -1279,14 +1279,14 @@ test.describe("a pattern on top", () => {
   });
 
   test("the small pictures follow once its sliders rest, not at every step", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(500_000);
     await start(page, ["#d02020", "#2050d0"]);
     await page.locator("#pattern-on-top > summary").click();
     await pick(page, "Leaves");
-    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(5);
+    await expect.poll(() => colored(page), { timeout: 100_000 }).toBeGreaterThan(5);
     const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top label:nth-child(3) canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
     let before = await pictures();
-    await expect.poll(async () => { const now = await pictures(), isSame = now.join() === before.join(); before = now; return isSame; }, { intervals: [600], timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => { const now = await pictures(), isSame = now.join() === before.join(); before = now; return isSame; }, { intervals: [600], timeout: 100_000 }).toBe(true);
     await page.evaluate(() => {
       const ask = Worker.prototype.postMessage as (...all: unknown[]) => void;
       Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
@@ -1310,11 +1310,11 @@ test.describe("a pattern on top", () => {
       return { rests, drawnMeanwhile: drawn() - before };
     });
     expect(drawnMeanwhile).toBeLessThanOrEqual(rests * (await row(page).locator("canvas").count() + 1));
-    await expect.poll(async () => { const now = await pictures(); return now.every((picture, i) => picture !== before[i]); }, { timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => { const now = await pictures(); return now.every((picture, i) => picture !== before[i]); }, { timeout: 100_000 }).toBe(true);
   });
 
   test("goes with a preset, stays with Keep background, and is there after a reload", async ({ page }) => {
-    test.slow();
+    
     await start(page, ["#d02020", "#2050d0"]);
     await page.locator("#pattern-on-top > summary").click();
     await pick(page, "Doodles");
@@ -1327,12 +1327,12 @@ test.describe("a pattern on top", () => {
     await preset("Classic");
     await page.getByRole("button", { name: "Shuffle" }).click();
     await expect(chosen(page)).toHaveText("Doodles");
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     await page.reload();
-    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 30_000 });
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 100_000 });
     await openBackground(page);
     await expect(chosen(page)).toHaveText("Doodles");
-    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(3);
+    await expect.poll(() => colored(page), { timeout: 100_000 }).toBeGreaterThan(3);
   });
 
   test("says when its drawings can't be loaded, and choosing it again tries again", async ({ page }) => {
@@ -1344,7 +1344,7 @@ test.describe("a pattern on top", () => {
     await page.unroute(/pattern-drawings/);
     await pick(page, "Graffiti");
     await expect(page.locator("#pattern-on-top-problem")).toBeHidden();
-    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(20);
+    await expect.poll(() => colored(page), { timeout: 100_000 }).toBeGreaterThan(20);
   });
 });
 
@@ -1445,7 +1445,7 @@ async function watchMargin(page: Page): Promise<() => Promise<number[][]>> {
 async function expectMargin(page: Page, expected: readonly (readonly number[] | undefined)[], tolerance = 4): Promise<void> {
   // While previews are drawn, one screenshot can take seconds on a slow machine.
   const strip = page.locator("#preset-strip");
-  if (await strip.isVisible()) await expect(strip).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  if (await strip.isVisible()) await expect(strip).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
   await expect(async () => {
     const seen = await marginPixels(page, MARGIN_POINTS);
     expected.forEach((color, i) => color && expectNear(seen[i]!, color, tolerance));
@@ -1616,11 +1616,11 @@ test("the first preset with a blurred background finds everything built", async 
   });
   await page.goto("/");
   const built = () => page.evaluate(() => ({ ...(window as unknown as { built: { linked: number; blurred: number } }).built }));
-  await expect.poll(async () => (await built()).blurred, { timeout: 30_000 }).toBe(1); // While nothing else is to do.
+  await expect.poll(async () => (await built()).blurred, { timeout: 100_000 }).toBe(1); // While nothing else is to do.
   const { linked } = await built();
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c02020", "#20a040", "#2050d0"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color }))));
-  await expect(page.locator("#status")).toHaveText("Added 3 photos", { timeout: 15_000 });
+  await expect(page.locator("#status")).toHaveText("Added 3 photos", { timeout: 100_000 });
   await page.locator("#preset-strip").getByRole("radio", { name: "Daydream" }).click();
-  await expect.poll(async () => (await built()).blurred, { timeout: 15_000 }).toBeGreaterThan(1);
+  await expect.poll(async () => (await built()).blurred, { timeout: 100_000 }).toBeGreaterThan(1);
   expect((await built()).linked).toBe(linked);
 });

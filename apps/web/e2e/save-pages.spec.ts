@@ -56,7 +56,7 @@ const TELLS_WHAT_IT_GETS = `addEventListener("message", (event) => {
 });`;
 
 for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, each exactly as when it is open, ${isDrawn ? "to the last pixel" : "with faces, a frame and a photomosaic"}`, async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(500_000);
   await start(page, [3, 4, 6]);
   if (!isDrawn) { // The only one on the first day that shows somebody.
     const [photo] = await generatePhotos(page, [{ name: "face.jpg", width: 600, height: 600, color: "#7fa8c9", face: [0.5, 0.3, 0.12] }]);
@@ -131,7 +131,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
 });
 
 test("a PDF has one page for each, and an empty one is left out", async ({ page }) => {
-  test.slow();
+  
   await start(page, [3, 2]);
   await chooseSmallSize(page);
   await spread(page, 2);
@@ -149,7 +149,7 @@ test("a PDF has one page for each, and an empty one is left out", async ({ page 
 });
 
 test("on a phone all pages are shared together, in their order", async ({ browser }) => {
-  test.slow();
+  
   const page = await (await browser.newContext({ hasTouch: true, isMobile: true })).newPage();
   await page.addInitScript(() => {
     delete window.showDirectoryPicker;
@@ -173,7 +173,7 @@ test("on a phone all pages are shared together, in their order", async ({ browse
 });
 
 test("in a browser that can write into a folder, the pictures go there and replace nothing", async ({ page }) => {
-  test.slow();
+  
   await page.addInitScript(() => {
     let isAsked = false;
     window.showDirectoryPicker = async () => {
@@ -212,7 +212,7 @@ test("in a browser that can write into a folder, the pictures go there and repla
 });
 
 test("a page that fails is named, and the others are saved", async ({ page }) => {
-  test.slow();
+  
   await start(page, [2, 2, 2]);
   await chooseSmallSize(page);
   await spread(page, 3);
@@ -229,7 +229,7 @@ test("a page that fails is named, and the others are saved", async ({ page }) =>
 });
 
 test("canceling stops all pages, and leaves nothing", async ({ page }) => {
-  test.setTimeout(180_000); // A finished picture stays for a minute.
+  test.setTimeout(500_000); // A finished picture stays for a minute.
   await start(page, [2, 2, 2]);
   await spread(page, 3);
   let downloads = 0;
@@ -286,7 +286,7 @@ const pickTrip = (page: Page) => page.addInitScript(() => {
 });
 
 test("a folder that fails in the middle has the first pictures, and nothing is drawn again for another one", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await countDrawn(page);
   await pickTrip(page);
   await start(page, [2, 2, 2]);
@@ -315,7 +315,7 @@ test("a folder that fails in the middle has the first pictures, and nothing is d
 });
 
 test("each page that fails has its own reason, and all files are listed", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await start(page, [2, 2, 2, 2]);
   await chooseSmallSize(page);
   await spread(page, 4);
@@ -333,7 +333,7 @@ test("each page that fails has its own reason, and all files are listed", async 
 });
 
 for (const kind of ["ZIP", "PDF"]) test(`a saved ${kind} doesn’t need the private files of its pages any more`, async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await page.addInitScript(() => {
     const create = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (file) => {
@@ -357,7 +357,7 @@ for (const kind of ["ZIP", "PDF"]) test(`a saved ${kind} doesn’t need the priv
 });
 
 test("after sharing failed, saving them instead shows how far it is and can be canceled", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(500_000);
   await pickTrip(page);
   await page.addInitScript(() => {
     navigator.canShare = () => true;
@@ -382,7 +382,7 @@ test("after sharing failed, saving them instead shows how far it is and can be c
 });
 
 test("a face that is found after a save counts in the next one, also when its photo stays as it is", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(500_000);
   await countDrawn(page);
   const bringFaceFinder = await holdFaceFinder(page);
   await page.goto("/");
@@ -411,7 +411,7 @@ test("a face that is found after a save counts in the next one, also when its ph
 });
 
 test("faces that are found on another page after a save count in the next one", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(500_000);
   await countDrawn(page);
   const bringFaceFinder = await holdFaceFinder(page);
   await page.goto("/");

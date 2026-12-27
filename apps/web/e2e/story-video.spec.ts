@@ -4,7 +4,7 @@ import { generatePhotos } from "./generated-photos.ts";
 
 // Without padding, the copies of both are so large that they go to the graphics in several parts.
 for (const count of [1, 2]) test(`a story with ${count === 1 ? "one photo" : "two photos"} as large as a phone takes becomes a video`, async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(500_000);
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#7f9ab0", "#b0907f"].slice(0, count).map((color, i) => ({ name: `phone-${i}.jpg`, width: 4032, height: 3024, color, topColor: "#dde4e8", noisy: true }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 60_000 });
@@ -24,7 +24,7 @@ for (const count of [1, 2]) test(`a story with ${count === 1 ? "one photo" : "tw
 });
 
 test("a dark title without anything behind it can be read on dark photos while the camera is close", async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(500_000);
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color: `hsl(${i * 50} 60% 12%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 60_000 });

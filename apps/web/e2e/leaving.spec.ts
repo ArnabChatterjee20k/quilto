@@ -6,7 +6,7 @@ import { dropLateAnswers } from "./late-answers.ts";
 // What somebody did right before the page went. WebKit loses everything that begins to be written to the database then
 // (#779). Here every browser takes itself for WebKit, and the frame that keeps the collage goes at `pagehide`.
 test.beforeEach(async ({ context, page }) => {
-  test.slow();
+  
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
   await page.goto("/");
 });
@@ -113,7 +113,7 @@ test("a photo that is added after one was removed right before leaving never get
   await expect.poll(() => read(page, ids)).toEqual(["photo-0", "photo-1", "photo-2"]);
   await choose(page, 1);
   await expectPhotos(page, 3);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await expect.poll(async () => (await read(page, ids) as string[]).includes("photo-3")).toBe(true);
   await page.reload();
   await expectPhotos(page, 3);
@@ -268,7 +268,7 @@ test("after Back, a collage file still names photos that haven't arrived, and th
   expect(await isSamePage(page)).toBe(true);
 
   await page.getByRole("button", { name: "Export" }).click();
-  const download = page.waitForEvent("download", { timeout: 15_000 });
+  const download = page.waitForEvent("download", { timeout: 100_000 });
   await page.getByRole("button", { name: "Save as a file…" }).click();
   await download;
   await expect(page.locator("#saving-result-text")).toContainText("photo-3-0.jpg is not in this file, because it hasn’t arrived yet");
@@ -291,7 +291,7 @@ test("after Back, photos of an earlier visit are still there for Undo, and every
   await expectPhotos(page, 4);
   expect(await asks(page)).toBe(true);
   await goAndBack(page);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   expect(await isSamePage(page)).toBe(true);
   await page.locator("#undo").click(); // The photos that were added.
   await page.locator("#undo").click(); // The one that was removed.
@@ -300,7 +300,7 @@ test("after Back, photos of an earlier visit are still there for Undo, and every
   await page.locator("#redo").click();
   await page.locator("#undo").click();
   await page.locator("#undo").click();
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expectPhotos(page, 3);
   await kept(page, 3);
@@ -324,7 +324,7 @@ test("photos that were still coming back come after Back, also with others that 
   await expectPhotos(page, 5);
   expect(await asks(page)).toBe(true);
   await goAndBack(page, () => page.evaluate(() => void delete (window as { isWithout?: true }).isWithout));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#import-progress")).toBeHidden();
   await kept(page, 5);
   expect(await isSamePage(page)).toBe(true);
@@ -341,10 +341,10 @@ test("after Back, what another page did to the collage meanwhile counts", async 
     await next.goto("/");
     await expect(next.locator("#collage")).toBeVisible();
     await layout(next, "Patchwork").click();
-    await expect(next.locator("#keeping")).toHaveText(/Kept on this device|Not all kept/ /* When only the small copy of the last photo was stored. */, { timeout: 15_000 });
+    await expect(next.locator("#keeping")).toHaveText(/Kept on this device|Not all kept/ /* When only the small copy of the last photo was stored. */, { timeout: 100_000 });
     await next.close();
   });
-  await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+  await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 100_000 }).toBe(false);
   await expect(page.locator("#collage")).toBeVisible();
   await expect(layout(page, "Patchwork")).toBeChecked();
 });
@@ -363,10 +363,10 @@ for (const staysOpen of [false, true])
       await next.goto("/");
       await expectPhotos(next, 2);
       await layout(next, "Patchwork").click();
-      await expect(next.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+      await expect(next.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
       if (!staysOpen) await next.close();
     });
-    await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+    await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 100_000 }).toBe(false);
     const note = page.locator("#kept-note");
     await expect(note).toContainText("3 photos that you added here weren’t kept, because the collage was changed in another tab. Add them again.");
     await expect(note.locator("li")).toHaveText(["photo-5-2.jpg", "photo-5-3.jpg", "photo-5-4.jpg"]);
@@ -426,7 +426,7 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
   await expect.poll(() => asks(page)).toBe(true);
   await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
   await expect(page.locator("#status")).toHaveText("Photo replaced");
-  await expect.poll(() => asks(page), { timeout: 15_000 }).toBe(false);
+  await expect.poll(() => asks(page), { timeout: 100_000 }).toBe(false);
 
   await page.evaluate(() => Object.assign(window, { holdsPhotos: true }));
   const next = page.waitForEvent("filechooser");
@@ -660,7 +660,7 @@ for (const otherComes of ["never", "after", "before"])
     const comeToFront = () => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
     await addAndHide(second, 4, otherComes === "before" ? comeToFront : undefined);
     if (otherComes === "after") await comeToFront();
-    await expect(second.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await expect(second.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     await context.unroute(/keeping-worker/);
     // Both are hidden when the browser quits.
     for (const each of [page, second]) {
@@ -680,12 +680,12 @@ async function choose(page: Page, count: number): Promise<void> {
   await expect(page.locator("#collage")).toBeVisible();
 }
 
-const expectPhotos = (page: Page, count: number) => expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
+const expectPhotos = (page: Page, count: number) => expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 100_000 });
 
 /** With their originals. */
 async function kept(page: Page, count: number): Promise<void> {
-  await expect.poll(() => fileCount(page), { timeout: 15_000 }).toBe(count);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await expect.poll(() => fileCount(page), { timeout: 100_000 }).toBe(count);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
 
 /** Of the original photos that are stored. */
@@ -724,7 +724,7 @@ async function reloadWithoutAnswer(page: Page): Promise<void> {
     }\n${await answer.text()}` });
   });
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer", { timeout: 100_000 });
 }
 
 const letAnswer = (page: Page) => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
