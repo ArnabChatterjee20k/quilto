@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { collagePresets, drawingFrom, lookOf } from "@quilto/engine";
 import type { CollageSticker, CollageText } from "@quilto/engine";
-import { startingChoices } from "../src/collage-choices.ts";
+import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { createLayoutPlaces } from "../src/layout-places.ts";
 import { choicesOfPage, withPageAdded } from "../src/pages.ts";
 import { changesFromDesign, designLink, hasWords, isDesignLink, LONGEST_LINK, lostOf, openDesignLink } from "../src/design-link.ts";
 import type { Design } from "../src/design-link.ts";
@@ -145,6 +146,37 @@ describe("a link from a stranger", () => {
     const next = { ...many, ...changesFromDesign(await open(await designLink(many, true)), many, 3) };
     expect([next.texts.length, next.stickers.length]).toEqual([50, 100]);
     expect(next.texts.slice(0, 40).map(({ id }) => id)).toEqual(many.texts.map(({ id }) => id));
+  });
+
+  test("with random damage is refused, or gives a collage that can be drawn", { timeout: 60_000 }, async () => {
+    vi.stubGlobal("OffscreenCanvas", class { getContext() { return { font: "", letterSpacing: "", measureText: (words: string) => ({ width: words.length * 50, fontBoundingBoxAscent: 80, fontBoundingBoxDescent: 20, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 0 }) }; } });
+    let seed = 1443;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const oneOf = <T,>(some: readonly T[]) => some[Math.floor(random() * some.length)]!;
+    const LETTERS = "ABCXYZabcxyz0189-_%<\u{1F600} ";
+    const VALUES = [null, true, -1, 0, 1e308, -1e308, 1e-320, 65535.5, "", "constructor", "__proto__", "<b>", "x".repeat(5000), [], {}, [[]], [NaN], { kind: "shape" }, { kind: "grid", columns: 1e9 }];
+    const damageValue = (value: unknown): unknown => {
+      if (random() < 0.06) return oneOf(VALUES);
+      if (Array.isArray(value)) return value.map(damageValue);
+      return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([key, each]) => [random() < 0.03 ? "kind" : key, damageValue(each)])) : value;
+    };
+    const designs = [full, ...["paper-number", "afterglow", "living-room", "gallery"].flatMap((id) => collagePresets.filter((preset) => preset.id === id)).map((preset) => collage(lookOf(preset, { ids: full.photoIds, colors: [] })))];
+    const photos = Array.from({ length: 12 }, (_, i) => ({ id: `photo-${i + 3}`, width: i % 3 ? 400 : 300, height: 300 }));
+    const kinds = { design: 0, damaged: 0 };
+    for (let i = 0; i < 1200; i++) {
+      const link = await designLink(oneOf(designs), true);
+      const at = "#design=".length + Math.floor(random() * (link.length - 8));
+      const damaged = i % 3 === 0 ? link.slice(0, at) + oneOf([...LETTERS]) + link.slice(at + Math.floor(random() * 3)) : await linkOf(damageValue(JSON.parse(await textIn(link))) ?? null);
+      const opened = await openDesignLink(damaged);
+      kinds[opened.kind]++;
+      if (opened.kind === "damaged") continue;
+      const own = collage({ photoIds: photos.map(({ id }) => id) }), next = { ...own, ...changesFromDesign(opened.design, own, photos.length) };
+      const { canvas } = collageFrom(next, photos.length), { placements } = createLayoutPlaces().place(photos, next);
+      expect([canvas.width, canvas.height, ...placements].every((each) => Number.isFinite(each) && Math.abs(each) < 1e5), damaged).toBe(true);
+      expect([next.photoIds, next.texts.length <= 50, next.stickers.length <= 100], damaged).toEqual([own.photoIds, true, true]);
+    }
+    expect(Math.min(kinds.design, kinds.damaged)).toBeGreaterThan(100); // Both happen.
+    vi.unstubAllGlobals();
   });
 
   test("of a newer Quilto says so", async () => {

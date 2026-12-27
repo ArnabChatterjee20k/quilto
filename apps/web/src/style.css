@@ -907,7 +907,7 @@ button.kept-collage:hover {
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) :is(#sample-photos, #waiting-design) {
     display: none;
   }
 }
@@ -970,6 +970,43 @@ button.kept-collage:hover {
   container-type: size;
   flex: 0 1 300px;
   width: 100%;
+}
+
+/* The usual drawing stays until the design is drawn. */
+#empty:has(#waiting-design[src]:not([hidden])) #sample-photos {
+  display: none;
+}
+
+#waiting-design {
+  flex: 0 1 300px;
+  min-height: 0;
+  max-width: min(560px, 86vw);
+  object-fit: contain;
+}
+
+#waiting-design:not([src]) {
+  width: 100%;
+  visibility: hidden;
+}
+
+/* Beside the list of collages there is no drawing, so it keeps its place. */
+#empty:not(:has(#kept-collages:not([hidden]))) #waiting-design:not([src]) {
+  display: none;
+}
+
+#offered-design {
+  flex: none;
+  width: 100%;
+  max-height: min(260px, 34vh);
+  object-fit: contain;
+}
+
+#offered-design:not([src]) {
+  visibility: hidden;
+}
+
+:is(#waiting-design, #offered-design)[hidden] {
+  display: none;
 }
 
 #sample-photos div {

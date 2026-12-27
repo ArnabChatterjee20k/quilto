@@ -42,9 +42,9 @@ export const copiesFirst = () => !window.saveFile && !window.showSaveFilePicker;
 /**
  * First asks where the file should go, except in browsers that only know Downloads. Call it right after a press, or the browser doesn't ask. Then
  * `make` makes the file, and gives nothing when that was canceled. Never the whole file in memory: 1,000 photos can have several GB.
- * Aborting leaves nothing behind. Then only "emptied chosen file" still has a meaning, and what was saved has to be released.
+ * With `isToSend` it goes nowhere, and is only made ready to share. Aborting leaves nothing behind. Then only "emptied chosen file" still has a meaning, and what was saved has to be released.
  */
-export async function saveCollageFile(name: string, make: () => Promise<File | undefined>, signal: AbortSignal, onProgress: (part: number) => void): Promise<Outcome> {
+export async function saveCollageFile(name: string, make: () => Promise<File | undefined>, signal: AbortSignal, onProgress: (part: number) => void, isToSend = false): Promise<Outcome> {
   try {
     if (window.saveFile) {
       const folder = await saveFile(make, name, signal, onProgress);
@@ -54,7 +54,7 @@ export async function saveCollageFile(name: string, make: () => Promise<File | u
     if (chosen === "canceled") return chosen;
     if (chosen) return await saveToChosen(chosen, make, signal, onProgress);
     const file = await make();
-    return file ? await saveToDownloads(file, signal, onProgress) : "canceled";
+    return file ? await saveToDownloads(file, signal, onProgress, isToSend) : "canceled";
   } catch (error) {
     return problemOf(error);
   }
@@ -118,7 +118,7 @@ async function removeEmpty(handle: FileSystemFileHandle): Promise<void> {
 
 const untilAborted = (signal: AbortSignal) => new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true }));
 
-async function saveToDownloads(file: File, signal: AbortSignal, onProgress: (part: number) => void): Promise<Outcome> {
+async function saveToDownloads(file: File, signal: AbortSignal, onProgress: (part: number) => void, isToSend: boolean): Promise<Outcome> {
   if (!(await hasRoomToCopy(file.size))) return { kind: "no room" };
   await areFilesHeld;
   if (signal.aborted) return "canceled";
@@ -135,6 +135,7 @@ async function saveToDownloads(file: File, signal: AbortSignal, onProgress: (par
     release();
     return "canceled";
   }
+  if (isToSend) return { kind: "saved", where: "ready to send", copy };
   await saveFile(copy.file, file.name, signal);
   return { kind: "saved", where: "now in Downloads", copy };
 }

@@ -103,6 +103,8 @@ export interface Exporting {
   readonly isSaving: boolean;
   /** The whole collage with its photos, as its button in the dialog does it. The message about it has Share, where the device can take such a file. */
   saveAsFile(): Promise<void>;
+  /** The same file for another app, and nowhere else. Only when `canShareCollageFile`. */
+  sendFile(): Promise<void>;
   /** Says so when an earlier page was closed in the middle of a save. `backIds` are the photos of the collage that came back. */
   tellCutOff(backIds: readonly string[]): Promise<void>;
   /** One is being made, or it is ready and its message is there. */
@@ -160,6 +162,8 @@ interface CollageFileSaved extends Pick<SavedCollageFile, "where" | "copy"> {
   readonly names: readonly string[];
   readonly absentCount: number;
   readonly areStillComing: boolean;
+  /** It is in no folder, only made for another app. */
+  readonly isToSend: boolean;
 }
 
 export type PictureScale = keyof typeof pictureScales;
@@ -718,7 +722,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     shorterButton.hidden = (secondsLeft <= LONG_WAIT_SECONDS && shorterButton.hidden) || choices.video!.seconds <= SHORTEST_VIDEO_SECONDS || isOfEarlierCollage;
   }
 
-  async function saveAsFile(): Promise<void> {
+  /** What is being made is only for another app. */
+  let isSending = false;
+  async function saveAsFile(isToSend = false): Promise<void> {
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
     if (isChoosingPlace) return;
@@ -733,12 +739,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (current) return undefined;
       hasBegun = true;
       choices = { ...choices, forSharing: false, isCollageFile: true, video: undefined };
+      isSending = isToSend;
       begin(() => writing.abort());
       packed = await collage.asFile();
       return packed && new File([packed.file], name, { type: "application/octet-stream" });
     };
     const leaving = watchLeaving();
-    const saved = await saveCollageFile(name, make, writing.signal, (part) => !writing.signal.aborted && showPart(part));
+    const saved = await saveCollageFile(name, make, writing.signal, (part) => !writing.signal.aborted && showPart(part), isToSend);
     if (saved !== "canceled" && saved.kind !== "saved") await leaving.hasStayed(); // If the page goes, the next visit tells of it.
     leaving.end();
     isChoosingPlace = false;
@@ -756,10 +763,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else if (isOutdated) tellNewVersion(whatFailed());
     else if (!isSaved) showResult(saved);
     else {
-      packed!.noteSaved();
+      if (!isToSend) packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
       if (!isShareable) saved.copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing });
+      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing, isToSend });
+      if (isToSend && !shareButton.hidden && navigator.userActivation?.isActive !== false) shareButton.click(); // After a longer while, the browser wants one more press.
     }
   }
 
@@ -804,7 +812,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return place === "canceled" ? place : undefined;
   }
 
-  const verb = () => (isTryingAgain ? "Retrying" : choices.forSharing ? "Preparing" : "Saving");
+  const verb = () => (isTryingAgain ? "Retrying" : choices.forSharing || (choices.isCollageFile && isSending) ? "Preparing" : "Saving");
 
   function showWhichCollage(): void {
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
@@ -880,11 +888,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${isOfEarlierCollage ? `The ${what} of the earlier collage` : page ? `The ${what} of page ${page.number} of ${page.count}` : `Your ${what}`} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
   }
 
-  function fileNewsOf({ where, sharing, names, absentCount, areStillComing }: CollageFileSaved): string {
+  function fileNewsOf({ where, sharing, names, absentCount, areStillComing, isToSend }: CollageFileSaved): string {
     if (sharing === "unanswered") return `It is ${where}. If it wasn’t shared, share it again.`;
-    if (sharing === "failed") return `Sharing didn’t work, but it is ${where}.`;
+    if (sharing === "failed") return isToSend ? "Sharing didn’t work. Save the collage as a file in Export instead." : `Sharing didn’t work, but it is ${where}.`;
     const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
-    if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
+    if (names.length === 0) return isToSend ? `${text}.` : isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
     const [absent, small] = [names.slice(0, absentCount), names.slice(absentCount)];
     const photos = (some: readonly string[]) => (some.length === 1 ? some[0]! : `${some.length} photos`);
     const reason = !areStillComing ? `the ${small.length === 1 ? "file" : "files"} can’t be read now` : small.length === 1 ? "the file hasn’t arrived yet" : "not all files have arrived yet";
@@ -941,7 +949,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   return {
-    saveAsFile,
+    saveAsFile: () => saveAsFile(),
+    sendFile: () => saveAsFile(true),
     follow(nowIds, nowPossible, waitsFor = "") {
       photoIds = nowIds;
       isPossible = nowPossible;

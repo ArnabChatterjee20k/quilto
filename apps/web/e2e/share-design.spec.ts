@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
 const undo = (page: Page) => page.locator("#undo");
@@ -33,6 +33,16 @@ async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${color.slice(1)}-${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
 }
+
+/** The first drawing also builds what the graphics need. */
+const DRAWN = { timeout: 30_000 };
+/** How many quite different colors a picture has. */
+const colorsIn = (picture: Locator) => picture.evaluate((image: HTMLImageElement) => {
+  const context = new OffscreenCanvas(60, 40).getContext("2d")!;
+  context.drawImage(image, 0, 0, 60, 40);
+  const { data } = context.getImageData(0, 0, 60, 40);
+  return new Set(Array.from({ length: data.length / 4 }, (_, i) => [0, 1, 2].map((part) => data[i * 4 + part]! >> 5).join())).size;
+});
 
 /** Circles, with a text. */
 async function makeDesign(page: Page): Promise<void> {
@@ -99,8 +109,14 @@ test("whoever opens the link sees that a design waits, and gets it with their ph
   await expect(start(friend)).toBeVisible();
   await friend.reload(); // It is still in the address.
   await expect(start(friend)).toBeVisible();
+  // The design is there with drawn photos, in place of the usual drawing.
+  const picture = friend.getByRole("img", { name: "The design, with drawn photos" });
+  await expect(picture).toBeVisible(DRAWN);
+  await expect(friend.locator("#sample-photos")).toBeHidden();
+  expect(await colorsIn(picture)).toBeGreaterThan(20);
   await addPhotos(friend, ["#d0a030", "#8020c0"]);
   await expect(layout(friend, "Circles")).toBeChecked();
+  await expect(picture).toBeHidden();
   expect(await withText(friend)).toBe(true);
   expect(new URL(friend.url()).hash).toBe("");
   await undoTitle(friend, "Design from a link");
@@ -126,6 +142,10 @@ test("with a collage there, the design is offered, and one Undo brings back how 
   await layout(page, "Grid").click();
   await page.evaluate((hash) => (location.hash = hash), hash);
   await expect(question(page)).toBeVisible();
+  const picture = page.getByRole("img", { name: "Your photos in this design" });
+  await expect(picture).toBeVisible(DRAWN);
+  expect(await colorsIn(picture)).toBeGreaterThan(2);
+  await expect(layout(page, "Grid")).toBeChecked(); // Only a picture.
   await page.locator("#leave-design").click();
   await expect(layout(page, "Grid")).toBeChecked();
   expect(new URL(page.url()).hash).toBe("");
@@ -192,12 +212,16 @@ test("a browser that doesn't let the page copy shows the link to copy by hand", 
   await expect(page.locator("#share-note")).toContainText("copy the link from here");
 });
 
-test("a phone shares the collage file with its photos itself", async ({ page }) => {
-  await page.addInitScript(() => {
+for (const isQuick of [true, false]) test(`a phone sends the collage file to another app, ${isQuick ? "at once" : "with one more press after a longer while"}, and saves it nowhere`, async ({ page }) => {
+  test.slow();
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.addInitScript((isActive) => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive } });
     delete window.showSaveFilePicker;
     navigator.canShare = () => true;
     navigator.share = async ({ files }: ShareData = {}) => void ((window as unknown as { shared: string }).shared = files![0]!.name);
-  });
+  }, isQuick);
   await page.reload();
   await makeDesign(page);
   await designLink(page);
@@ -205,8 +229,13 @@ test("a phone shares the collage file with its photos itself", async ({ page }) 
   const button = page.locator("#send-with-photos");
   await expect(button).toHaveText("Send with photos…");
   await button.click();
-  await page.getByRole("button", { name: "Share", exact: true }).click({ timeout: 40_000 });
-  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string }).shared)).toMatch(/\.quilto$/);
+  if (!isQuick) {
+    await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is ready to send.", { timeout: 40_000 });
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+  }
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string }).shared), { timeout: 40_000 }).toMatch(/\.quilto$/);
+  await expect(page.locator("#status")).toHaveText("Shared");
+  expect(downloads).toEqual([]);
 });
 
 for (const width of [320, 390])
