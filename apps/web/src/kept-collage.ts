@@ -79,9 +79,11 @@ export const SMALLER_TEXTS_FORMAT = 31;
 export const LYING_PRINTS_FORMAT = 32;
 /** Has a shape whose rows of photos were found for another space than the one it has now. Older versions would move its photos. */
 export const KEPT_ROWS_FORMAT = 34;
-export const NEWEST_FORMAT = KEPT_ROWS_FORMAT;
+/** Has a text whose Hindi or Bengali letters go with its font. Older versions would show the device's, and keep the collage so. */
+export const OWN_LETTERS_FORMAT = 36;
+export const NEWEST_FORMAT = OWN_LETTERS_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [25, 28, 33];
+const OTHERS_FORMATS: readonly number[] = [25, 28, 33, 35];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -114,7 +116,9 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   // Layout, stickers and texts are each page's own. All pages share the background and how photos look.
   const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers, texts } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
-  if (allPages.some((page) => Array.isArray(page?.texts) && page.texts.some((text: Partial<CollageText> | null) => text?.madeSmaller))) return SMALLER_TEXTS_FORMAT;
+  const isAnyText = (is: (text: Partial<CollageText> | null) => unknown) => allPages.some((page) => Array.isArray(page?.texts) && page.texts.some(is));
+  if (isAnyText((text) => text?.ownLetters)) return OWN_LETTERS_FORMAT;
+  if (isAnyText((text) => text?.madeSmaller)) return SMALLER_TEXTS_FORMAT;
   const layouts = allPages.map((page) => page?.layout);
   if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;
   if ((background?.kind === "surface" && LATER_SURFACES.includes(background.surface)) || photoStyle?.shadow?.lying || layouts.some((one) => one?.kind === "scatter" && one.prints)) return LYING_PRINTS_FORMAT;

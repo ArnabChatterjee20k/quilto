@@ -32,6 +32,11 @@ describe("Hindi and Bengali letters that go with the font", () => {
     expect(changeText(own, "a", { words: "Mia" })[0]).not.toHaveProperty("ownLetters");
   });
 
+  it("can go back to a kept text as it was", () => {
+    const typed = changeText([text("প্যার")], "a", { words: "প্যার গান" });
+    expect(changeText(typed, "a", { words: "প্যার", ownLetters: undefined })).toEqual([text("প্যার")]);
+  });
+
   it("reads the mark, and only where it can mean something", () => {
     expect(isOwn(parseTexts([text("प्यार", { ownLetters: true })]).texts)).toBe(true);
     expect(isOwn(parseTexts([text("प्यार")]).texts)).toBeUndefined();

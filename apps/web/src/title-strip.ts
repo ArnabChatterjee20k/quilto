@@ -93,7 +93,7 @@ export function noteOpenedTitles(titles: readonly CollageText[], canvas: CanvasS
 }
 
 const heightGoesBy = (titles: readonly CollageText[], { width, height }: CanvasSize, margin: number) =>
-  JSON.stringify([titles.map(({ id, words, size, font, backing, titleAt, clearOfApps }) => [id, words, size, font, backing.kind, titleAt, clearOfApps]), width, height, margin]);
+  JSON.stringify([titles.map(({ id, words, size, font, ownLetters, backing, titleAt, clearOfApps }) => [id, words, size, font, ownLetters, backing.kind, titleAt, clearOfApps]), width, height, margin]);
 
 /**
  * The texts with a `titleAt` between the canvas's edges and the photos, those at the same edge below each other. Each strip takes part of the margin, so

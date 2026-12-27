@@ -1,5 +1,5 @@
 import type { CanvasSize, CollageText } from "@quilto/engine";
-import { textLimits } from "@quilto/engine";
+import { textLimits, withOwnLetters } from "@quilto/engine";
 import { EDGE_MARGIN, placeOnCanvas, SMALLEST_TEXT } from "./text-dragging.ts";
 import { textFit, textFrame } from "./text-drawing.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
@@ -18,9 +18,9 @@ const TITLE_STEP = 0.005;
  * leaves a trace. A line that was never broken gets wider until it fills the canvas. A word that is too long makes the text smaller, and isn't cut.
  */
 export function withWords(before: CollageText, words: string, canvas: CanvasSize): CollageText {
-  if (before.titleAt) return textFit({ ...before, width: WIDEST }).isBroken ? { ...before, words } : withTitleWords(before, words);
-  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded({ ...before, words }), canvas);
-  const text = { ...before, words };
+  const text = words === before.words ? before : withOwnLetters({ ...before, words });
+  if (before.titleAt) return textFit({ ...before, width: WIDEST }).isBroken ? text : withTitleWords(text);
+  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded(text), canvas);
   const widest = Math.max(WIDEST, before.width);
   const { widthForLines } = textFit(text);
   const width = textFit(before).isBroken ? before.width : Math.max(before.width, Math.min(widest, widthForLines));
@@ -53,8 +53,7 @@ export function withFirstWords(empty: CollageText, words: string, canvas: Canvas
 }
 
 /** A title fits its strip by itself, so only its size matters: as few lines as possible, and then letters as large as possible. */
-function withTitleWords(before: CollageText, words: string): CollageText {
-  const text = { ...before, words };
+function withTitleWords(text: CollageText): CollageText {
   const { widthForLines } = textFit({ ...text, width: WIDEST });
   if (widthForLines <= WIDEST) return text;
   const size = Math.floor((text.size * WIDEST) / widthForLines / TITLE_STEP) * TITLE_STEP;
@@ -63,11 +62,11 @@ function withTitleWords(before: CollageText, words: string): CollageText {
 
 /** The text in another font, with as many lines as before if they fit on the canvas. */
 export function withFont(before: CollageText, font: CollageText["font"], canvas: CanvasSize): CollageText {
-  if (before.titleAt) return { ...before, font };
-  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded({ ...before, font }), canvas);
+  const text = font === before.font ? before : withOwnLetters({ ...before, font });
+  if (before.titleAt) return text;
+  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded(text), canvas);
   const { lineCount } = textFit(before);
   const widest = Math.max(WIDEST, before.width);
-  const text = { ...before, font };
   let [tooNarrow, width] = [0, Math.min(widest, textFit(text).widthForLines)];
   if (textFit({ ...text, width }).lineCount <= lineCount)
     while (width - tooNarrow > 0.002) {
@@ -105,7 +104,7 @@ export function snug(text: CollageText, canvas: CanvasSize): CollageText {
 
 /** Texts whose size and width were chosen while another font could stand in for theirs. */
 const fittedOnScreen = new Set<string>();
-const shapeOf = ({ id, words, font, size, width }: CollageText) => JSON.stringify([id, words, font, size, width]);
+const shapeOf = ({ id, words, font, ownLetters, size, width }: CollageText) => JSON.stringify([id, words, font, ownLetters, size, width]);
 const onScreen = new WeakMap<CollageText, { readonly key: string; readonly text: CollageText }>();
 
 /** From now on, `withWordsWhole` makes room for its words as long as nobody changes its shape. What is kept stays as it is. */

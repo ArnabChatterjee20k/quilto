@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import { hasScripts, addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, CollagePreset, CollageSticker, Idea, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, SuggestedPreset, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -425,7 +425,10 @@ export function createPresetStrip(
     for (const { item } of ownPreviews.toReversed()) if (myLooks.hint.nextElementSibling !== item) myLooks.hint.after(item);
     if (myLooks.isSaving) unsaved.drawnFor = "";
     previews = [unsaved, ...ownPreviews, ...presetPreviews];
-    void loadTextFonts(myLooks.looks.flatMap(({ choices }) => (choices.texts ?? []).map(({ font }) => ({ font, words: editing.choices.texts.map(({ words }) => words).join("") })))).catch(() => undefined); // Or their letters would come after the look.
+    void loadTextFonts(myLooks.looks.flatMap(({ choices }) => (choices.texts ?? []).map(({ font }) => {
+      const words = editing.choices.texts.map(({ words }) => words).join(" ");
+      return { font, words, ownLetters: hasScripts(words) || undefined };
+    }))).catch(() => undefined); // Or their letters would come after the look.
     showOnlyGroup(String(groups.value ?? ALL));
     if (editing.choices.photoIds.length > 0) show(editing.choices);
   }

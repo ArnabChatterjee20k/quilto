@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, isTooNew, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, OWN_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -81,6 +81,19 @@ describe("a kept collage with several pages", () => {
     }
     expect(formatFor({ ...startingChoices, texts: [text("t1")] })).toBe(KEPT_FORMAT);
     for (const texts of ["many", [null]]) expect(formatFor({ ...startingChoices, texts } as never)).toBe(KEPT_FORMAT);
+  });
+
+  it("has its own format once Hindi or Bengali letters of a text on any page go with its font, and keeps older ones as they are", () => {
+    const old = { ...text("t1"), words: "ভালোবাসা" }, own: CollageText = { ...old, ownLetters: true };
+    expect(formatFor({ ...startingChoices, texts: [old] })).toBe(KEPT_FORMAT);
+    expect(read(keptAs({ ...three(), texts: [old] })).choices.texts).toEqual([old]);
+    const choices = withPageOpen({ ...three(), texts: [own] }, 1);
+    for (const open of [0, 1, 2]) {
+      const other = withPageOpen(choices, open);
+      expect(formatFor(other)).toBe(OWN_LETTERS_FORMAT);
+      expect(choicesOfPage(read({ ...keptAs(other), format: OWN_LETTERS_FORMAT }).choices, 1).texts).toEqual([own]);
+    }
+    expect(isTooNew(35)).toBe(true); // Something else, which this version doesn't know.
   });
 
   it("has the format of letters with neat rows, or of strips in rows, on any page", () => {

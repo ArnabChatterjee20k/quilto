@@ -58,7 +58,7 @@ export type { ShapePlace } from "./photo-shape.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";
-export { addText, captionLimits, changeText, fontForOlder, hasScripts, keptFont, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
+export { addText, captionLimits, changeText, fontForOlder, hasScripts, keptFont, textFonts, textLimits, usableCaption, usableWords, withOwnLetters } from "./text.ts";
 export type { CollageText, FirstPlace, MadeSmaller, TextAlign, TextBacking, TextFont } from "./text.ts";
 export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";

@@ -163,10 +163,10 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, withShadow, hasUsualColor, clearOfApps, madeSmaller, ...always } = text;
+  const { titleAt, followsBackground, withShadow, hasUsualColor, clearOfApps, madeSmaller, ownLetters, ...always } = text;
   const kept = {
     ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground !== undefined && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
-    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }), ...(madeSmaller && !("madeSmaller" in changes) && { madeSmaller }),
+    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }), ...(madeSmaller && !("madeSmaller" in changes) && { madeSmaller }), ...(ownLetters && !("ownLetters" in changes) && { ownLetters }),
   };
   let changed = withinLimits({ ...kept, ...asked, id: textId }, text);
   if (madeSmaller?.first && !("madeSmaller" in changes)) {
@@ -175,11 +175,12 @@ export function changeText(
     const isChanged = changed.words !== text.words || changed.font !== text.font || changed.angle !== text.angle || changed.backing.kind !== text.backing.kind;
     changed = { ...changed, madeSmaller: { ...others, ...(!isMoved && { first, ...(isChanged && { isChanged }) }) } };
   }
-  if (changed.words !== text.words || changed.font !== text.font) changed = withOwnLetters(changed);
+  if (!("ownLetters" in changes) && (changed.words !== text.words || changed.font !== text.font)) changed = withOwnLetters(changed);
   return isSame(text, changed) ? texts : texts.with(index, changed);
 }
 
-function withOwnLetters({ ownLetters: _, ...text }: CollageText): CollageText {
+/** For a text with other words or another font. `changeText` does it by itself, unless `ownLetters` is among the changes. */
+export function withOwnLetters({ ownLetters: _, ...text }: CollageText): CollageText {
   return hasScripts(text.words) ? { ...text, ownLetters: true } : text;
 }
 

@@ -1,4 +1,4 @@
-import { isSame } from "@quilto/engine";
+import { hasScripts, isSame } from "@quilto/engine";
 import type { Background, CollageText } from "@quilto/engine";
 import { colorsOf } from "./background-choices.ts";
 import { scrollInRow } from "./settings.ts";
@@ -36,8 +36,11 @@ export function createTextLookRow(row: HTMLElementTagNameMap["ui-segmented-contr
   let wasOpened = false;
   let marked: string | undefined;
 
+  /** As after choosing another look. */
+  const lettersOf = (words: string) => (hasScripts(words) ? { ownLetters: true as const } : {});
+
   function load(words: string, retries: boolean): void {
-    void loadTextFonts(names.map((name) => ({ font: textLooks[name].on("photo").font, words })), retries).catch(() => undefined); // Until then, and if it fails, in the device's fonts.
+    void loadTextFonts(names.map((name) => ({ font: textLooks[name].on("photo").font, words, ...lettersOf(words) })), retries).catch(() => undefined); // Until then, and if it fails, in the device's fonts.
   }
 
   function draw(text: CollageText, words: string, background: Background | undefined): void {
@@ -50,7 +53,7 @@ export function createTextLookRow(row: HTMLElementTagNameMap["ui-segmented-contr
       context.fillStyle = behind;
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.fillRect(0, 0, width, height);
-      const sample: CollageText = { ...text, ...lookOn(name, background), words, x: 0.5, y: 0.5, width: 1.5, size: 0.2, angle: 0, align: "center" };
+      const sample: CollageText = { ...text, ...lookOn(name, background), words, ...lettersOf(words), x: 0.5, y: 0.5, width: 1.5, size: 0.2, angle: 0, align: "center" };
       // As large as the tile lets it be, but short words no larger than others.
       const size = Math.min(0.2, (0.2 * 0.97) / textFit(sample).widthForLines);
       drawTexts(context, [{ ...sample, size, width: 1 }], picture, { scale: 1, offsetX: 0, offsetY: 0 });
