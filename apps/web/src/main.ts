@@ -1313,12 +1313,31 @@ const noteOpened = listenForBack([
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
+const isTyped = (part: Element | null) => part?.matches("textarea, input:not([type=range], [type=checkbox], [type=color])") ?? false;
+/** The panel that has this in a narrow window. */
+const panelIn = (part: Element | null) => part?.closest("#presets") ? "presets" : part?.closest("aside") ? panelOf[document.querySelector("aside > details[open]")?.id ?? ""] ?? "settings" : undefined;
+/** What it was before somebody began to type. */
+let panelBefore: { readonly name: string | undefined } | undefined;
+// Known before the window changes: a browser can hide a field a moment before it tells the page, and then the field loses the focus.
+document.addEventListener("focusin", ({ target }) => {
+  const panel = !phone.matches && isTyped(target as Element) ? panelIn(target as Element) : undefined;
+  if (!panel) return;
+  panelBefore ??= { name: document.body.dataset.panel };
+  document.body.dataset.panel = panel;
+});
+document.addEventListener("focusout", () => {
+  if (!panelBefore || !document.hasFocus()) return; // The whole window lost it, and the field gets it back.
+  if (!phone.matches) {
+    if (panelBefore.name) document.body.dataset.panel = panelBefore.name;
+    else delete document.body.dataset.panel;
+  }
+  panelBefore = undefined;
+});
 phone.addEventListener("change", () => {
   // What somebody has open beside the collage stays in sight below it. The layouts are open from the start.
   const section = document.querySelector<HTMLElement>("aside > details[open]"), open = section?.id ?? "", isPanelShown = (document.body.dataset.panel ?? "presets") !== "presets";
-  const inUse = document.activeElement, isWriting = inUse?.matches("textarea, input:not([type=range], [type=checkbox], [type=color])");
-  if (phone.matches && isWriting && inUse!.closest("#presets")) showPanel("presets");
-  else if (phone.matches && (isPanelShown || (open && open !== "layout-section") || (isWriting && inUse!.closest("aside")))) showPanel(panelOf[open] ?? "settings");
+  const panel = isTyped(document.activeElement) ? panelIn(document.activeElement) : undefined;
+  if (phone.matches && (panel || isPanelShown || (open && open !== "layout-section"))) showPanel(panel ?? panelOf[open] ?? "settings");
   if (section && isShown(section)) showFromTop(section);
   noteOpened();
 });
