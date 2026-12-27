@@ -168,8 +168,7 @@ export function createSettings(
     cutRow();
     showFromTop(section);
   }));
-  // What sets how strong or wide it is lies below all choices, which can be below the edge.
-  bringSettingsUp([["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]]);
+  keepChosenInSight([["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]]);
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -333,7 +332,7 @@ export function sightOf(part: Element): { readonly panel: HTMLElement; readonly 
   return { panel, top: top + (name && getComputedStyle(name).position === "sticky" ? name.offsetHeight : 0), bottom };
 }
 
-/** In CSS pixels, after scrolling: above the choice, for its ring, and below what comes into sight. */
+/** In CSS pixels, after scrolling: round a choice, for its ring, and below what comes into sight. */
 const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
 /** Scrolls down to what is below a choice, but only as far as the choice stays in sight. */
@@ -343,24 +342,28 @@ export function showBelow(choice: Element, below: Element): void {
   panel.scrollTop += Math.max(0, Math.min(missing, most));
 }
 
-/** After a choice, brings the setting that belongs to it into sight. It can come later, but not once the person does something else. */
-function bringSettingsUp(pairs: readonly (readonly [choices: string, setting: string])[]): void {
+/**
+ * On a computer, the setting that belongs to a choice stays at the lower edge while its own place is out of sight. Choosing scrolls
+ * nothing, so that one can be tried after the other, unless that line would cover the chosen one. The line can come later than the
+ * choice, but then not once the person does something else.
+ */
+function keepChosenInSight(pairs: readonly (readonly [choices: string, setting: string])[]): void {
   let awaited: string | undefined;
   for (const type of ["pointerdown", "wheel", "keydown"]) addEventListener(type, () => (awaited = undefined), { capture: true, passive: true });
   for (const [choicesId, id] of pairs) {
     const [choices, setting] = [document.getElementById(choicesId)!, document.getElementById(id)!];
-    // After the section has its new height.
-    const bringUp = () => requestAnimationFrame(() => setTimeout(() => {
-      const chosen = choices.querySelector("[data-checked]");
-      if (awaited !== id || !chosen || !setting.checkVisibility()) return;
+    const uncover = () => requestAnimationFrame(() => setTimeout(() => { // After the section has its new height.
+      const chosen = choices.querySelector("[data-checked]")?.getBoundingClientRect();
+      if (awaited !== id || !chosen || !setting.checkVisibility() || getComputedStyle(setting).position !== "sticky") return;
       awaited = undefined;
-      showBelow(chosen, setting);
+      const line = setting.getBoundingClientRect();
+      if (chosen.bottom > line.top && chosen.top < line.bottom) sightOf(setting).panel.scrollTop += chosen.bottom + ROOM_ABOVE - line.top;
     }));
     choices.addEventListener("valuechange", () => {
       awaited = id;
-      bringUp();
+      uncover();
     });
-    new ResizeObserver(() => awaited === id && bringUp()).observe(setting);
+    new ResizeObserver(() => awaited === id && uncover()).observe(setting);
   }
 }
 

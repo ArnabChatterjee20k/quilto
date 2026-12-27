@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -48,21 +49,50 @@ test("on a laptop all sections are in sight, whichever is open, and the open one
   }
 });
 
-test("on a laptop, what belongs to a choice comes into sight with it, also with the keys", async ({ page }) => {
+test("on a laptop, one choice after the other can be tried without the tiles moving, and what belongs to it is in sight", async ({ page }) => {
+  test.slow();
+  await resizeWindow(page, { width: 1280, height: 800 });
+  const press = async (tile: Locator) => {
+    const { x, y, width, height } = (await tile.boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(tile).toBeChecked();
+    await page.waitForTimeout(400); // Time for what would scroll.
+  };
+  for (const [heading, choices, setting, group] of [["Light and shadow", "#light-kind", "#light-strength", ""], ["Frames", "#collage-frame-kind", "#collage-frame-width", "Whole collage"], ["Filters", "#photo-looks", "#filter-strength", ""], ["Filters", "#photo-effects", "#effect-strength", ""]] as const) {
+    const section = headings(page).filter({ hasText: heading }).locator("..");
+    if (!(await section.evaluate((details: HTMLDetailsElement) => details.open))) await section.locator("> summary").click();
+    if (group) await page.getByRole("radio", { name: group }).click();
+    const tiles = page.locator(`${choices} [role=radio]:visible`), line = page.locator(setting);
+    await tiles.nth(1).scrollIntoViewIfNeeded();
+    if (choices === "#photo-effects") await section.evaluate((section) => (section.scrollTop += document.querySelector("#photo-effects")!.getBoundingClientRect().top - section.getBoundingClientRect().top - 60));
+    // Those that can be pressed as the section is now, with room for the line.
+    const { bottom } = await section.evaluate((section) => section.getBoundingClientRect());
+    const count = await tiles.evaluateAll((all, bottom) => all.filter((tile) => tile.getBoundingClientRect().bottom < bottom - 60).length, bottom);
+    expect(count, choices).toBeGreaterThanOrEqual(3);
+    const places = () => tiles.evaluateAll((all) => all.map((tile) => Math.round(tile.getBoundingClientRect().top)));
+    const before = await places();
+    for (let i = 1; i < Math.min(count, 6); i++) {
+      await press(tiles.nth(i));
+      expect(await places(), `${choices} ${i}`).toEqual(before);
+      if (await line.isVisible()) await expect(line.locator("ui-slider-track")).toBeInViewport({ ratio: 0.99 });
+    }
+    await expect(line).toBeVisible();
+  }
+});
+
+test("on a laptop, the line at the edge doesn't cover what was chosen with the keys, and is in its own place further down", async ({ page }) => {
   await resizeWindow(page, { width: 1280, height: 800 });
   await headings(page).filter({ hasText: "Light and shadow" }).click();
-  const shadows = page.locator("#light-kind [role=radio]:visible"), strength = page.locator("#light-strength ui-slider-track");
+  const shadows = page.locator("#light-kind [role=radio]:visible"), strength = page.locator("#light-strength");
   await shadows.nth(1).click();
-  for (let i = 1; i < await shadows.count(); i++) {
-    if (i > 1) await page.keyboard.press("ArrowRight");
-    await expect(shadows.nth(i)).toBeChecked();
-    await expect(shadows.nth(i)).toBeInViewport({ ratio: 0.99 });
-  }
   await expect(strength).toBeInViewport({ ratio: 0.99 });
-  await headings(page).filter({ hasText: "Frames" }).click();
-  await page.locator("#frame").getByRole("radio", { name: "Torn" }).click();
-  await expect(page.locator("#to-border")).toBeInViewport({ ratio: 0.99 });
-  await expect(headings(page).filter({ hasText: "Frames" })).toBeInViewport({ ratio: 1 });
+  for (let i = 2; i < await shadows.count(); i++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(shadows.nth(i)).toBeChecked();
+    await expect.poll(async () => (await shadows.nth(i).boundingBox())!.y + (await shadows.nth(i).boundingBox())!.height - (await strength.boundingBox())!.y).toBeLessThanOrEqual(0);
+  }
+  await page.locator("#light-section").evaluate((section) => (section.scrollTop = section.scrollHeight));
+  await expect.poll(() => page.evaluate(() => document.querySelector("#light-strength")!.getBoundingClientRect().bottom <= document.querySelector("#light-brightness")!.getBoundingClientRect().top)).toBe(true);
 });
 
 test("the wheel moves only the open section, also at its end", async ({ page }) => {
@@ -116,6 +146,46 @@ test("a window that gets narrow and wide again keeps what is open and what is be
   await tab("Presets").click();
   await resizeWindow(page, wide);
   await expect(page.locator("#frame")).toBeInViewport();
+});
+
+for (const [name, open, field, first, more] of [
+  ["letters of a shape", async (page: Page) => {
+    await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
+    await page.locator("#shape-form").getByRole("radio", { name: "Number or letters", exact: true }).click();
+  }, "#shape-words", "AB", "C"],
+  ["words on the frame", async (page: Page) => {
+    await openFrames(page, "Whole collage");
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window" }).click();
+  }, "#collage-frame-words-part input >> nth=0", "Our sum", "m"],
+  ["a side of the size", async (page: Page) => {
+    await headings(page).filter({ hasText: "Size" }).click();
+    await page.locator("#size").getByRole("radio", { name: "Your own" }).click();
+  }, "#size-width input", "12", "3"],
+  ["the padding", async (page: Page) => headings(page).filter({ hasText: "Adjust" }).click(), "[aria-label='Padding as a number']", "1", "2"],
+] as const)
+  test(`${name}: what is being typed goes on in another window size`, async ({ page }) => {
+    const wide = { width: 1280, height: 800 }, half = { width: 683, height: 680 };
+    await resizeWindow(page, wide);
+    await open(page);
+    const words = page.locator(field);
+    await words.click();
+    await words.selectText();
+    await page.keyboard.type(first);
+    await resizeWindow(page, half);
+    await expect(words).toBeFocused();
+    await page.keyboard.type(more);
+    await expect(words).toHaveValue(first + more);
+    await resizeWindow(page, wide);
+    await expect(words).toBeFocused();
+    await expect(words).toBeInViewport({ ratio: 0.99 });
+  });
+
+test("after a low window, all names are in sight again in a high one", async ({ page }) => {
+  await resizeWindow(page, { width: 960, height: 540 });
+  await headings(page).filter({ hasText: "Stickers" }).click();
+  await expect.poll(() => page.locator("aside").evaluate((panel) => panel.scrollTop)).toBeGreaterThan(50);
+  await resizeWindow(page, { width: 1280, height: 800 });
+  for (let i = 0; i < 9; i++) await expect(headings(page).nth(i)).toBeInViewport({ ratio: 1 });
 });
 
 for (const [width, height] of [[640, 720], [960, 1000]] as const)

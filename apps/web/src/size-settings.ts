@@ -40,9 +40,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const [layoutSection, adjustSection] = [element("layout-section"), element("adjust-section")];
   const usualNext = adjustSection.nextElementSibling!;
   const putInPlace = () => {
-    const focused = [section, adjustSection].some((one) => one.contains(document.activeElement)) ? (document.activeElement as HTMLElement) : undefined;
-    for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
-    focused?.focus();
+    // What moves loses the focus, and a number that is being typed. So where one of them is in use, the other part moves.
+    if (![section, adjustSection].some((one) => one.contains(document.activeElement))) for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
+    else if (phone.matches) adjustSection.after(layoutSection);
+    else section.before(layoutSection);
   };
   putInPlace();
   onOpenOrClose(section, () => section.open && showFields(tiles.value === "own"));
