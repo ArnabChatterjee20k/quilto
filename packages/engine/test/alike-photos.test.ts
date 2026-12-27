@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alikePhotos } from "../src/index.ts";
+import { alikePhotos, NEARLY_SAME } from "../src/index.ts";
 import type { Thumbnail } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
 
@@ -30,7 +30,8 @@ function photoOf(seed: number, { at = [0.5, 0.5], width: shown = 0.7, size: [wid
   return { width, height, pixels };
 }
 
-const pairsIn = (photos: readonly Thumbnail[]) => [...alikePhotos(photos)].flatMap((others, i) => others.map((other) => [other, i]));
+const othersIn = (photos: readonly Thumbnail[], knownCount?: number) => [...alikePhotos(photos, knownCount)].map((others) => others.map(({ other }) => other));
+const pairsIn = (photos: readonly Thumbnail[]) => [...alikePhotos(photos)].flatMap((others, i) => others.map(({ other }) => [other, i]));
 
 test("the next moments of the same thing look alike", () => {
   const places = [1, 2, 3, 4, 5, 6];
@@ -41,6 +42,13 @@ test("the next moments of the same thing look alike", () => {
     const found = places.filter((place) => pairsIn([photoOf(place), photoOf(place, other)]).length === 1);
     expect(found.length, JSON.stringify(other)).toBeGreaterThanOrEqual(5);
   }
+});
+
+test("the next moment is nearly the same picture, and other things in the same colors never are", () => {
+  const mostOf = (one: Thumbnail, other: Thumbnail) => Math.max(0, ...[...alikePhotos([one, other])].flat().map(({ likeness }) => likeness));
+  const places = [1, 2, 3, 4, 5, 6];
+  expect(places.filter((place) => mostOf(photoOf(place), photoOf(place, { at: [0.51, 0.49], light: 0.93 })) >= NEARLY_SAME).length).toBeGreaterThanOrEqual(5);
+  for (const one of places) for (const other of places) if (one !== other) expect(mostOf(photoOf(one, {}, 1), photoOf(other, {}, 1)), `${one} ${other}`).toBeLessThan(NEARLY_SAME);
 });
 
 test("photos of other things count as different, also in the same colors", () => {
@@ -84,7 +92,7 @@ test("photos with hardly anything in them don't look like anything", () => {
 
 test("photos that were compared before aren't compared again", () => {
   const photos = [photoOf(1), photoOf(1, { width: 0.6 }), photoOf(2), photoOf(1, { width: 0.65 })];
-  expect([...alikePhotos(photos)]).toEqual([[], [0], [], expect.arrayContaining([0, 1])]);
-  expect([...alikePhotos(photos, 3)]).toEqual([expect.arrayContaining([0, 1])]);
-  expect([...alikePhotos(photos, 4)]).toEqual([]);
+  expect(othersIn(photos)).toEqual([[], [0], [], expect.arrayContaining([0, 1])]);
+  expect(othersIn(photos, 3)).toEqual([expect.arrayContaining([0, 1])]);
+  expect(othersIn(photos, 4)).toEqual([]);
 });

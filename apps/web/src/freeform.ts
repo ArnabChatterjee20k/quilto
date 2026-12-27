@@ -1,5 +1,5 @@
 import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
-import type { Arrangement, CanvasSize, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
+import type { Arrangement, CanvasSize, Collage, Photo, Point, SnapGuide, Tile, TileDrag, View } from "@quilto/engine";
 import { collageFrom, insideOf, marginFor, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { MOST_FIRSTS, withFirsts } from "./first-arrangements.ts";
@@ -58,6 +58,8 @@ export interface Freeform {
    * also in a later visit.
    */
   arrangementIn(before: CollageChoices, after: CollageChoices): Arrangement | null;
+  /** The photos that aren't where the layout had them that Freeform started from. All, when nobody knows that any more. */
+  readonly movedIds: ReadonlySet<string>;
   /** What this one was made from in another size, or itself. */
   firstOf(arrangement: Arrangement | null): Arrangement | null;
   /** What to write down when photos come or go, so the others stay where they are. Null if nothing was changed by hand. */
@@ -139,6 +141,25 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     return { ...startedIn, photoIds: [...startedIn.photoIds.filter((id) => now.has(id)), ...photoIds.filter((id) => !then.has(id))] };
   }
 
+  /** Of a size that an arrangement has. A frame is already outside of that. */
+  const inside = (choices: CollageChoices, { width, height }: CanvasSize) => ({ ...choices, size: { width, height, unit: "px" as const }, collageFrame: null, margin: marginFor(choices) });
+  const startedFrom = (first: Arrangement, choices: CollageChoices): CollageChoices => ({ ...choices, ...startingLayout(first, choices), arrangement: null });
+
+  let moved: { arrangement: Arrangement | null; photoIds: ReadonlySet<string> } = { arrangement: null, photoIds: new Set() };
+  function movedIds(): ReadonlySet<string> {
+    const { choices } = editing;
+    const arrangement = choices.isFreeform ? firstOf(choices.arrangement) : null;
+    if (moved.arrangement === arrangement) return moved.photoIds;
+    const start = arrangement?.startedIn && inside(startedFrom(arrangement, choices), arrangement);
+    const before = new Map(start && layOut(start, now.photosOf(start)).tiles.map((tile) => [tile.photoId, tile]));
+    const isWhereItWas = (tile: Tile) => {
+      const old = before.get(tile.photoId);
+      return old !== undefined && (["x", "y", "width", "height", "angle"] as const).every((part) => Math.abs(old[part] - tile[part]) < 1);
+    };
+    moved = { arrangement, photoIds: new Set(arrangement?.tiles.filter((tile) => !isWhereItWas(tile)).map(({ photoId }) => photoId)) };
+    return moved.photoIds;
+  }
+
   const arrangementNow = () => handMade() ?? fromLayout();
 
   function placeOf(photoId: string): TilePlace | undefined {
@@ -192,14 +213,15 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
         const back = arrangedAnew(first, { ...first, tiles: asMade }, matchPhotos(madeFrom.first, photos), true);
         if (back) return made(back, first);
       }
-      /** Of a size that an arrangement has. A frame is already outside of that. */
-      const inside = (choices: CollageChoices, { width, height }: CanvasSize) => ({ ...choices, size: { width, height, unit: "px" as const }, collageFrame: null, margin: marginFor(choices) });
-      const [startedBefore, startedAfter] = [before, after].map((choices) => ({ ...choices, ...startingLayout(first, choices), arrangement: null })) as [CollageChoices, CollageChoices];
+      const [startedBefore, startedAfter] = [before, after].map((choices) => startedFrom(first, choices)) as [CollageChoices, CollageChoices];
       const [inFirst, inAfter] = [inside(startedBefore, first), startedAfter].map((choices) => layOut(choices, now.photosOf(choices))) as [Arrangement, Arrangement];
       const anew = arrangedAnew(first, inFirst, inAfter, false, (arrangement) => now.missingIn(inside(after, arrangement), arrangement));
       return anew ? made(anew, first) : first;
     },
     firstOf,
+    get movedIds() {
+      return movedIds();
+    },
     get kept() {
       return editing.choices.isFreeform ? handMade() : editing.choices.arrangement;
     },
