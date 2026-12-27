@@ -12,6 +12,7 @@ import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openAllFonts } from "./fonts.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
@@ -289,6 +290,7 @@ test("texts are saved as they are on screen", async ({ page, browserName }) => {
   for (const [words, backing, font] of [["Mia is 7!", "Box", "Montserrat"], ["Kraków, 14 July, with everyone 🎉", "Shadow", "Caveat"], ["Ваш текст", "Outline", "Oswald"]] as const) {
     await page.locator("#add-text").click();
     await page.keyboard.type(words);
+    await openAllFonts(page);
     await page.getByRole("radio", { name: font }).click();
     await page.locator("#text-backing").getByRole("radio", { name: backing }).click();
   }
