@@ -320,6 +320,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const showTextButton = element<HTMLButtonElement>("show-text");
   let firstTextToMend: string | undefined;
   const [fileRow, collageFileRow] = [element<HTMLDetailsElement>("export-file"), element<HTMLDetailsElement>("collage-file")];
+  const [jpegNote, videoWhiteNote, collageFileNote] = [element("jpeg-note"), element("video-white-note"), element("collage-file-note")];
   let isPossible = false;
   let current: Pick<PictureSaving, "cancel"> | undefined;
   let photoIds: readonly string[] = [];
@@ -382,7 +383,6 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showForFormat();
   };
   const showForFormat = () => {
-    const jpegNote = element("jpeg-note");
     jpegNote.textContent = format.value !== "png" && isSeeThrough() ? `A ${format.value === "pdf" ? "PDF" : "JPEG"} can’t be see-through, so the background turns white.` : "";
     if (jpegNote.textContent) fileRow.open = true;
     element("jpeg-credit").hidden = format.value === "png";
@@ -438,7 +438,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     areLooksShown = true;
     preview.play(picture, looks.chosen, Number(length.value));
     const [{ width, height, bitsPerSecond }] = videoKinds(wholeCanvas(picture.collage));
-    element("video-note").textContent = `${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.${isSeeThrough() ? " A video can’t be see-through, so the background turns white." : ""}${pagesChoice.hidden ? "" : " It has only the page that is open."}`;
+    videoWhiteNote.textContent = isSeeThrough() ? " A video can’t be see-through, so the background turns white." : "";
+    element("video-note").replaceChildren(`${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.`, videoWhiteNote, pagesChoice.hidden ? "" : " It has only the page that is open.");
+    showNoteButton();
   };
   let isVideoAsked = false;
   /** Videos are only there where this browser can make them. */
@@ -452,6 +454,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showKind();
   };
 
+  /** With several pages, how many of them there are. `sizeText` is about the page that is open. */
+  const whatIsSaved = (sizeText: string) => {
+    const count = pagesFor(chosenPages()).length;
+    if (chosenPages() === "this" || count < 2) return sizeText.replace("This page ", "");
+    const what = format.value === "pdf" ? `One file with ${count} pages` : `${count} pictures`;
+    if (sizeText.startsWith("This page ")) return `${what}, page ${openPage().number} has ${sizeText.slice("This page ".length).split(",")[0]}`;
+    return sizeText.endsWith(" each") ? `${what}, each ${sizeText.slice(0, -" each".length)}` : `${what}, ${sizeText.split(",")[0]}`;
+  };
   const showSizes = () => {
     const picture = collage.picture();
     if (!picture) return;
@@ -463,19 +473,22 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }
     const shown = scale.value as PictureScale;
     element("export-file-name").textContent = `${{ png: "PNG", jpeg: "JPEG", pdf: "PDF" }[format.value as FileFormat]}, ${shortPurposeOf(collage.size, shown, scaleOf(picture, shown))}`;
-    element("export-file-size").textContent = scaleItems[shown].lastElementChild!.textContent;
+    element("export-file-size").textContent = whatIsSaved(scaleItems[shown].lastElementChild!.textContent!);
   };
 
   const showFileSize = async () => {
     const bytes = collage.fileSize;
     const count = collage.smallCopyCount;
     const absent = collage.absentCount;
-    const size = `The file has about ${sizeText(bytes)}.${absent > 0 ? ` ${absent === 1 ? "1 photo" : `${absent} photos`} won’t be in it, because ${absent === 1 ? "it hasn’t" : "they haven’t"} arrived yet.` : ""}${count > 0 ? ` Of ${count === 1 ? "1 photo" : `${count} photos`} it has only a small copy.` : ""}`; // So that it isn't saved over a better one.
-    element("collage-file-size").textContent = size;
-    if (absent > 0 || count > 0) collageFileRow.open = true;
-    if (!copiesFirst() || (await hasRoomToCopy(bytes))) return;
-    element("collage-file-size").textContent = `${size} This device hasn’t enough room for it now.`;
-    collageFileRow.open = true;
+    const say = (warning: string) => {
+      collageFileNote.textContent = warning;
+      element("collage-file-size").replaceChildren(`The file has about ${sizeText(bytes)}.`, collageFileNote);
+      if (warning) collageFileRow.open = true;
+      showNoteButton();
+    };
+    const lacking = `${absent > 0 ? ` ${absent === 1 ? "1 photo" : `${absent} photos`} won’t be in it, because ${absent === 1 ? "it hasn’t" : "they haven’t"} arrived yet.` : ""}${count > 0 ? ` Of ${count === 1 ? "1 photo" : `${count} photos`} it has only a small copy.` : ""}`; // So that it isn't saved over a better one.
+    say(lacking);
+    if (copiesFirst() && !(await hasRoomToCopy(bytes))) say(`${lacking} This device hasn’t enough room for it now.`);
   };
 
   let isPrintSoft = false;
@@ -519,7 +532,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("faces-note").textContent = missingText(count);
     element("show-cut-faces").hidden = count === 0;
   };
-  const notes = [element("print-note"), element("faces-note"), element("text-note")];
+  /** What has to be known before saving, in the order in which it stands there. */
+  const notes = [videoWhiteNote, jpegNote, element("print-note"), element("faces-note"), element("text-note"), collageFileNote];
   const goToNoteButton = element<HTMLButtonElement>("go-to-note");
   const warnings = () => notes.filter((note) => note.textContent !== "" && isShown(note) && (isPrintSoft || note !== element("print-note")));
   /** The first one that is too far down to be seen. */
@@ -531,6 +545,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     // Reaching it with the keyboard scrolls already, and it must not go then.
     goToNoteButton.hidden = noteBelow() === undefined && document.activeElement !== goToNoteButton;
   };
+  /** Scrolls down until the end of it is above the buttons, or its beginning is at the top. */
+  const bringInSight = (part: HTMLElement) => {
+    const { top, bottom } = part.getBoundingClientRect();
+    const hiddenPart = bottom + 8 - goToNoteButton.parentElement!.getBoundingClientRect().top;
+    content.scrollTop += Math.max(0, Math.min(hiddenPart, top - 8 - content.getBoundingClientRect().top));
+  };
+  for (const row of [fileRow, collageFileRow])
+    row.firstElementChild!.addEventListener("click", () => requestAnimationFrame(() => row.open && bringInSight(row))); // By then it is open.
   const sizes = new ResizeObserver(showNoteButton);
   for (const part of [content, scale, fileRow, collageFileRow, ...notes]) sizes.observe(part);
   content.addEventListener("scroll", showNoteButton);
@@ -578,7 +600,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return preview.stop();
     }
     content.removeAttribute("final-focus");
-    requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
+    requestAnimationFrame(() => {
+      content.scrollTop = 0; // It keeps where it was the last time.
+      if (!isFolded.matches || !jpegNote.textContent || !isShown(jpegNote)) return;
+      bringInSight(jpegNote); // Its row opened for this sentence.
+    });
     collage.loadFonts();
     for (const row of [fileRow, collageFileRow]) row.open = !isFolded.matches; // What asks for attention opens it below.
     const kind = kindOfSize();
