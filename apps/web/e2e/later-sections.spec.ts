@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 import { openRow } from "./export-rows.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
+import { spread, start } from "./spread-pages.ts";
 
 /** Export and All photos, which come right after the start. */
 const LATER = /\/assets\/sections-[^/]*\.js/;
@@ -130,25 +132,65 @@ test("without an answer the page says so, and asks once more beside the first re
   await addPhotos(page);
   await expect(message(page)).toHaveText(/Export and All photos are still loading\.\s*Try again/, { timeout: 15_000 });
   expect(asked).toHaveLength(1);
-  await message(page).getByRole("button").click();
+  await message(page).getByRole("button", { name: /^(Try|Load) again$/ }).click();
   await canOpen(page);
   await expect(message(page)).toBeHidden();
   expect(asked.length).toBeGreaterThan(1); // On a slow computer, it asks a third time by itself.
   await page.context().unrouteAll({ behavior: "ignoreErrors" }); // The first one is still open.
 });
 
-for (const hasPhotos of [false, true]) test(`when they can’t be loaded ${hasPhotos ? "beside a collage" : "on the start page"}, a line says so, and Try again brings them`, async ({ page }) => {
+test("when they can’t be loaded, a line says so beside a collage, not on the start page, and Try again brings them", async ({ page }) => {
+  test.slow();
   let isThere = false;
   await page.context().route(LATER, (route) => (isThere ? route.continue() : isGone(route)));
   await page.goto("/");
-  if (hasPhotos) await addPhotos(page);
-  await expect(message(page)).toHaveText(/Export and All photos couldn’t be loaded\. Check your connection\.\s*Try again/, { timeout: 15_000 });
+  await expect(page.locator("#part-missing span")).toHaveCount(1);
+  await page.waitForTimeout(3000);
+  await expect(message(page)).toBeHidden(); // Nobody there knows Export yet.
+  await addPhotos(page);
+  await expect(message(page)).toHaveText(/Export and All photos couldn’t be loaded\. Check your connection\.\s*Try again\s*Dismiss/, { timeout: 15_000 });
   await expect(message(page)).toBeVisible();
   isThere = true;
-  await message(page).getByRole("button").click();
+  await page.locator("#load-part").evaluate((button: HTMLButtonElement) => button.click()); // They may come by themselves just before.
   await expect(message(page)).toBeHidden();
-  if (!hasPhotos) await addPhotos(page);
   await canOpen(page);
+});
+
+test("the line can be dismissed, and doesn’t come back for the same reason", async ({ page }) => {
+  test.slow();
+  const asked = await fail(page, 1000, isGone);
+  await page.goto("/");
+  await addPhotos(page);
+  await expect(message(page)).toBeVisible({ timeout: 15_000 });
+  await message(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(message(page)).toBeHidden();
+  const before = asked.length;
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(before + 1);
+  await expect(message(page)).toBeHidden();
+  await page.getByRole("button", { name: "Zoom in" }).click(); // It lay on that.
+});
+
+test("a collage that is opened without its stickers says that they come, and other pages have their picture", async ({ page }) => {
+  test.slow();
+  await start(page, [3, 3]);
+  await canOpen(page);
+  await spread(page, 2);
+  await page.locator("#sticker-section > summary").click();
+  await page.getByRole("button", { name: "Add heart", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#sticker-summary")).toHaveText("Heart");
+  await kept(page);
+  let isThere = false;
+  await page.context().route(/later-stickers/, (route) => (isThere ? route.continue() : route.abort()));
+  await page.reload();
+  const pictures = page.locator("#page-strip li img");
+  await expect(message(page)).toContainText("Your stickers can’t be shown yet. They come once there is a connection.", { timeout: 30_000 });
+  await expect(message(page)).toBeVisible();
+  await expect(pictures.nth(1)).toBeVisible({ timeout: 30_000 });
+  await expect(pictures.first()).toBeHidden();
+  isThere = true;
+  await expect(message(page)).toBeHidden({ timeout: 20_000 }); // They come by themselves.
+  await expect(pictures.first()).toBeVisible({ timeout: 30_000 });
 });
 
 test("they come by themselves when the connection is back", async ({ page }) => {
@@ -177,7 +219,7 @@ test("on a page from before an update, loading it again stays on offer after the
   await page.context().unroute(LATER);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   const loaded = page.waitForEvent("load");
-  await message(page).getByRole("button").click();
+  await message(page).getByRole("button", { name: /^(Try|Load) again$/ }).click();
   await loaded;
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
   await canOpen(page);

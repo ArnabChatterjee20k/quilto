@@ -58,6 +58,7 @@ import { createLaterCode } from "./later-code.ts";
 import { areToolsReady, askForTools, laterTool, tools, toolsReady, tryToolsNow } from "./later-tools.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
 import type { LaterState } from "./later-file.ts";
+import { keepForLater, makeRoomForPhotos } from "./without-connection.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
@@ -100,7 +101,7 @@ import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { listenForPatterns, loadPattern } from "./later-patterns.ts";
-import { listenForStickers } from "./later-stickers.ts";
+import { listenForStickers, loadStickers } from "./later-stickers.ts";
 import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
@@ -153,6 +154,8 @@ const SAY_CLOSING_AFTER_MS = 1000;
 const PREPARE_AFTER_MS = 100;
 /** After photos have arrived. */
 const LOAD_PARTS_AFTER_MS = 1000;
+/** The first visit must not be slower for it, so its photos come before. */
+const KEEP_FILES_AFTER_MS = 5000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -981,8 +984,10 @@ listenForPatterns(() => {
 listenForStickers(() => {
   if (editing.choices.stickers.length > 0) exporting.noteChange();
   stickerPanel.showLaterDrawings();
+  areStickersMissing = false;
+  showPartMissing();
   requestFrame();
-}, () => laterStickers.load());
+}, findStickers);
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -1330,7 +1335,7 @@ const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingN
   get isSaying() {
     return performance.now() - saidAt < TIME_TO_READ_MS || isMosaicDue || library.isImporting || [...document.querySelectorAll("#stage .message:not(#sorting-note)")].some(isShown);
   },
-}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["add", "ask"]);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["ask"], ["add"]);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const photoRounds = laterTool<{ showCut(): void; showSmall(): void; follow(): void }>(({ createPhotoRounds }) => {
@@ -1519,9 +1524,7 @@ element("load-again").addEventListener("click", () => void leave(() => {
   location.reload();
 }));
 const partMissing = element("part-missing");
-const [partMissingText, partMissingButton] = [partMissing.querySelector("span")!, partMissing.querySelector("button")!];
-/** Only loading the page again helps. */
-let needsLoading = false;
+const partMissingText = partMissing.querySelector("span")!;
 type Missing = "slow" | "missing" | "failed" | "updated";
 let whyMissing: Missing = "slow";
 /** What comes after the start and isn't there yet, although it was asked for. */
@@ -1530,6 +1533,10 @@ const missingParts = new Map<string, readonly string[]>();
 let isCollageWaiting = false;
 /** The storage has answered, but what it has waits for a part. Also when the page went on without it. */
 let isHeldBack = false;
+let areStickersMissing = false;
+/** Only loading the page again helps. */
+let needsLoading = false;
+let dismissedProblem = "";
 const inWords = new Intl.ListFormat("en");
 const PARTS_MISSING: Readonly<Record<Missing, string>> = {
   slow: "are still loading.", missing: "couldn’t be loaded. Check your connection.", failed: "couldn’t be started.", updated: "are missing until the page is loaded again.",
@@ -1540,25 +1547,43 @@ const COLLAGE_WAITS: Readonly<Record<Missing, string>> = {
   failed: "Quilto couldn’t be started completely. Your collage is still on this device. Load the page again to open it.",
   updated: "There is a new version of Quilto. Your collage is still on this device and opens once the page is loaded again.",
 };
+function partsProblem(): string {
+  if (missingParts.size === 0) return "";
+  if (isCollageWaiting) return COLLAGE_WAITS[whyMissing];
+  const names = inWords.format([...missingParts.values()].flat());
+  return `${names[0]!.toUpperCase()}${names.slice(1)} ${PARTS_MISSING[whyMissing]}`;
+}
+/** Says what of the collage or of Quilto isn't loaded. The start page has nothing of it yet, unless a collage waits. */
+function showPartMissing(): void {
+  const isStickerMissing = areStickersMissing && editing.choices.stickers.length > 0;
+  const parts = partsProblem();
+  const problem = [
+    isStickerMissing && (needsLoading ? "Your stickers are missing until the page is loaded again." : "Your stickers can’t be shown yet. They come once there is a connection."),
+    parts,
+  ].filter(Boolean).join(" ");
+  const isWaiting = isCollageWaiting && parts !== "";
+  element("opening").toggleAttribute("data-told", isWaiting);
+  const isHidden = problem === "" || problem === dismissedProblem || (!isWaiting && document.body.hasAttribute("data-empty"));
+  if (isHidden) return partMissing.hidden ? undefined : keepFocus(() => (partMissing.hidden = true));
+  const isNews = partMissing.hidden || (isWaiting && partMissingText.textContent !== problem);
+  setText(partMissingText, problem);
+  setText(element("load-part"), needsLoading ? "Load again" : "Try again");
+  partMissing.hidden = false;
+  if (isNews) announce(problem);
+}
 function sayPartMissing(why: Missing): void {
   whyMissing = why;
-  const names = inWords.format([...missingParts.values()].flat());
-  const text = isCollageWaiting ? COLLAGE_WAITS[why] : `${names[0]!.toUpperCase()}${names.slice(1)} ${PARTS_MISSING[why]}`;
-  partMissingButton.textContent = needsLoading ? "Load again" : "Try again";
-  element("opening").toggleAttribute("data-told", isCollageWaiting);
-  if (partMissing.hidden || (isCollageWaiting && partMissingText.textContent !== text)) announce(text);
-  partMissingText.textContent = text;
-  partMissing.hidden = false;
+  showPartMissing();
 }
 function notePart(part: string, names: readonly string[], state: LaterState): void {
   if (state === "ready") {
     missingParts.delete(part);
-    if (partMissing.hidden) return;
-    return missingParts.size > 0 ? sayPartMissing(whyMissing) : keepFocus(() => (partMissing.hidden = true));
+    return showPartMissing();
   }
+  const isFirst = missingParts.size === 0;
   missingParts.set(part, names);
   if (needsLoading) return;
-  if (state === "slow") return void (partMissing.hidden && sayPartMissing("slow"));
+  if (state === "slow") return sayPartMissing(isFirst ? "slow" : whyMissing);
   needsLoading = state === "failed" || window.takeCollageFile !== undefined; // The desktop app has them on this device.
   if (needsLoading) return sayPartMissing("failed");
   sayPartMissing("missing");
@@ -1574,7 +1599,30 @@ function noteSections(state: LaterState): void {
 function noteTools(state: LaterState): void {
   notePart("pages", ["some other tools"], state);
 }
-partMissingButton.addEventListener("click", () => (needsLoading ? element("load-again").click() : (trySectionsNow(), tryToolsNow())));
+/** Without a word, somebody would think that they are lost. */
+async function findStickers(): Promise<string> {
+  try {
+    return await laterStickers.load();
+  } catch (error) {
+    areStickersMissing = true;
+    showPartMissing();
+    void hasNewVersion().then((isNew) => {
+      needsLoading ||= isNew;
+      showPartMissing();
+    });
+    throw error;
+  }
+}
+element("load-part").addEventListener("click", () => {
+  if (needsLoading) return element("load-again").click();
+  trySectionsNow();
+  tryToolsNow();
+  if (areStickersMissing) void loadStickers(editing.choices.stickers).catch(() => {});
+});
+element("dismiss-part-missing").addEventListener("click", () => {
+  dismissedProblem = partMissingText.textContent!;
+  showPartMissing();
+});
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
@@ -1653,8 +1701,7 @@ addEventListener("resize", noteResize); // Also fires when only the pixel ratio 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
-// With photos from before it is there, on a slow connection, it knows only the last ones that came together.
-const photosAddedTwice = later<PhotosAddedTwice>(({ createPhotosAddedTwice }) => createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce), { noteAdding() {}, noteImported() {}, noteChange() {} }, ["noteAdding", "noteImported"]);
+const photosAddedTwice = later<PhotosAddedTwice>(({ createPhotosAddedTwice }) => createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce), { noteAdding() {}, noteImported() {}, noteChange() {} }, ["noteImported"], ["noteAdding"]);
 const keepingNotes = createKeepingNotes(keepFocus);
 const { leave, noteChange: noteWhatIsLost } = createLeaving({
   async whenKept() {
@@ -1679,6 +1726,8 @@ const collageList = createCollageList({
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state, keeping.inFile);
+  // Writing fails without room, too. A storage that doesn't answer is something else.
+  if (state.kind === "not kept" ? !state.waiting && !state.neverOpened : state.kind === "kept" && state.hasNoRoom) makeRoomForPhotos();
   if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
     saysWhenKept = false;
     announce(keepingNotes.showKept());
@@ -1693,6 +1742,7 @@ loadSections(comeBack, noteSections);
 void sectionsReady.then(() => askForTools(noteTools));
 void toolsReady.then(noteFacesToSort); // Groups that are open wait for people to be compared.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
+void Promise.allSettled([comeBack, sectionsReady]).then(() => setTimeout(keepForLater, KEEP_FILES_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const collageOpening = laterTool<CollageOpening>(({ createCollageOpening }) => createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
@@ -1713,7 +1763,7 @@ function untilShowable({ pages }: CollageChoices): Promise<unknown> | undefined 
   isHeldBack = true;
   const noteWaiting = (isWaiting: boolean) => {
     isCollageWaiting = isWaiting;
-    if (!partMissing.hidden) sayPartMissing(whyMissing); // It can have been about the part alone.
+    showPartMissing(); // It can have been about the part alone.
   };
   if (document.body.hasAttribute("data-opening")) noteWaiting(true); // Else the page began without it.
   return Promise.all(parts).then(() => {
@@ -3073,6 +3123,7 @@ function showScreen(): void {
   keepingNotes.follow(!isEmpty);
   exporting.follow(allPhotoIds(), (count > 0 || isPageWithout) && !library.isImporting && !isMosaicDue, isPageWithout ? (isPageEmpty({ photoIds: allPhotoIds() }) ? whyNoPicture() : "") : isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
+  showPartMissing();
   if (isOrderDue(editing.choices)) setTimeout(() => arrowDates.sort()); // Photos have come.
   const { undoSteps, redoSteps, gesture } = editing.history;
   if (textPanel.awaited) showStep(undoButton, "Undo", true, textPanel.awaited);

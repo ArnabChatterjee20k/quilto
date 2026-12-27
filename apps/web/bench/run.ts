@@ -365,8 +365,8 @@ async function openPage(url: string): Promise<Page> {
   const pixelRatio = options["pixel-ratio"];
   const page = await browser.newPage(
     options.visible && !pixelRatio
-      ? { viewport: null } // The window's own size and pixel ratio.
-      : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(pixelRatio ?? 1) },
+      ? { viewport: null, serviceWorkers: "block" } // The window's own size and pixel ratio.
+      : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(pixelRatio ?? 1), serviceWorkers: "block" }, // Keeping files would be measured, too.
   );
   await page.addInitScript(() => {
     window.drawnFrames = [];

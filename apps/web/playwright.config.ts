@@ -23,6 +23,7 @@ export default defineConfig({
     baseURL: `http://localhost:${port}`,
     // As for somebody who has made a collage before, so that all presets are there at once.
     storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: HAD_COLLAGE, value: "yes" }] }] },
+    serviceWorkers: "block", // It would answer requests that a test wants to change. `without-connection.spec.ts` has it.
     viewport: { width: 1200, height: 800 },
     ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
   },
