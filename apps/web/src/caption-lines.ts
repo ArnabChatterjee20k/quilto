@@ -1,7 +1,8 @@
 import { breakLines, widthsNeeded } from "@quilto/engine";
-import type { TextFont, TextLine } from "@quilto/engine";
-import { prepareLetters } from "./text-drawing.ts";
-import { fontShapes, loadedFileCount } from "./text-fonts.ts";
+import type { TextLine } from "@quilto/engine";
+import { measureLetters, prepareLetters } from "./text-drawing.ts";
+import { inFont, loadedFileCount, shapesOf } from "./text-fonts.ts";
+import type { FontForAll } from "./text-fonts.ts";
 
 /** At the font size `EM`. */
 export interface CaptionLine extends TextLine {
@@ -25,7 +26,7 @@ interface Fit {
 
 /** Measured for one font. The other files of a font can come later. */
 let measured: ReturnType<typeof nothingMeasured> | undefined;
-const nothingMeasured = (font: TextFont, fileCount: number) => ({
+const nothingMeasured = (font: FontForAll, fileCount: number) => ({
   font, fileCount, lines: new Map<string, CaptionLine>(), halves: new Map<string, readonly CaptionLine[]>(), ends: new Map<string, readonly number[]>(), widest: new Map<string, number>(),
   shortened: new Map<string, Fit[]>(), widths: new Map<string, number>(), inTwo: new Map<string, readonly CaptionLine[]>(),
 });
@@ -37,7 +38,7 @@ const MOST_LINES = 5000;
 /** No file arrives before the running task ends, and counting them for each of many captions takes long. */
 let fileCountNow: number | undefined;
 
-function measuredFor(font: TextFont) {
+function measuredFor(font: FontForAll) {
   if (fileCountNow === undefined) queueMicrotask(() => (fileCountNow = undefined));
   const fileCount = (fileCountNow ??= loadedFileCount());
   if (measured?.font !== font || measured.fileCount !== fileCount || measured.lines.size > MOST_LINES || measured.widths.size + measured.inTwo.size > MOST_LINES * 4) measured = nothingMeasured(font, fileCount);
@@ -45,21 +46,21 @@ function measuredFor(font: TextFont) {
 }
 
 /** All in one line. */
-export function lineOf(words: string, font: TextFont): CaptionLine {
+export function lineOf(words: string, font: FontForAll): CaptionLine {
   const { lines } = measuredFor(font);
   let line = lines.get(words);
   if (!line) {
     const context = measuringContext(font);
-    const baseline = fontShapes[font].baseline * EM;
-    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = context.measureText(words);
-    line = { ...breakLines(words, Infinity, (part) => context.measureText(part).width)[0]!, reach: Math.max(up - baseline, down + baseline) };
+    const baseline = shapesOf(font).baseline * EM;
+    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = measureLetters(context, inFont(font), words);
+    line = { ...breakLines(words, Infinity, (part) => measureLetters(context, inFont(font), part).width)[0]!, reach: Math.max(up - baseline, down + baseline) };
     lines.set(words, line);
   }
   return line;
 }
 
 /** A line that is narrower would break it. */
-export function widestWord(words: string, font: TextFont): number {
+export function widestWord(words: string, font: FontForAll): number {
   const { widest } = measuredFor(font);
   let width = widest.get(words);
   if (width === undefined) widest.set(words, (width = widthsNeeded(words, measureFor(font)).word));
@@ -67,7 +68,7 @@ export function widestWord(words: string, font: TextFont): number {
 }
 
 /** In two lines that are about as long, or in one when there is no place to break it. */
-export function halvesOf(words: string, font: TextFont): readonly CaptionLine[] {
+export function halvesOf(words: string, font: FontForAll): readonly CaptionLine[] {
   const { halves } = measuredFor(font);
   let lines = halves.get(words);
   if (!lines) {
@@ -80,7 +81,7 @@ export function halvesOf(words: string, font: TextFont): readonly CaptionLine[] 
 }
 
 /** The first part of a line that is wider than `room`, with a sign that there is more. */
-export function shortened(words: string, font: TextFont, room: number): CaptionLine {
+export function shortened(words: string, font: FontForAll, room: number): CaptionLine {
   const { shortened: known } = measuredFor(font);
   let fits = known.get(words);
   if (!fits) known.set(words, (fits = []));
@@ -93,7 +94,7 @@ export function shortened(words: string, font: TextFont, room: number): CaptionL
   return line;
 }
 
-function shortenedAnew(words: string, font: TextFont, room: number): CaptionLine {
+function shortenedAnew(words: string, font: FontForAll, room: number): CaptionLine {
   const { ends: known } = measuredFor(font);
   let ends = known.get(words);
   if (!ends) known.set(words, (ends = Array.from(characters.segment(words), ({ index }) => index)));
@@ -108,7 +109,7 @@ function shortenedAnew(words: string, font: TextFont, room: number): CaptionLine
 }
 
 /** As much of the words as fits in two lines of this width, with a sign that there is more. */
-export function shortenedInTwo(words: string, font: TextFont, room: number): readonly CaptionLine[] {
+export function shortenedInTwo(words: string, font: FontForAll, room: number): readonly CaptionLine[] {
   const { inTwo } = measuredFor(font);
   const key = `${room} ${words}`;
   let lines = inTwo.get(key);
@@ -121,18 +122,18 @@ export function shortenedInTwo(words: string, font: TextFont, room: number): rea
   return lines;
 }
 
-function measureFor(font: TextFont): (part: string) => number {
+function measureFor(font: FontForAll): (part: string) => number {
   const { widths } = measuredFor(font);
   let context: OffscreenCanvasRenderingContext2D | undefined;
   return (part) => {
     let width = widths.get(part);
-    if (width === undefined) widths.set(part, (width = (context ??= measuringContext(font)).measureText(part).width));
+    if (width === undefined) widths.set(part, (width = measureLetters((context ??= measuringContext(font)), inFont(font), part).width));
     return width;
   };
 }
 
-function measuringContext(font: TextFont): OffscreenCanvasRenderingContext2D {
+function measuringContext(font: FontForAll): OffscreenCanvasRenderingContext2D {
   const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
-  prepareLetters(context, { font });
+  prepareLetters(context, inFont(font));
   return context;
 }

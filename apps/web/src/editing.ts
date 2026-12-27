@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Layout, Tile } from "@quilto/engine";
-import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos, withReadableCaptions, withThingsOnTheirGround } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withLettersOnFrame, withoutPhotos, withReadableCaptions, withThingsOnTheirGround } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
@@ -65,7 +65,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       else {
         settle(changed);
         // A length without the look it came with is the person's own.
-        const next = placed(withAllTitlesFollowing(withReadableCaptions(withKeepLayout(withThingsOnTheirGround({
+        const next = placed(withLettersOnFrame(withAllTitlesFollowing(withReadableCaptions(withKeepLayout(withThingsOnTheirGround({
           ...history.current,
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
           ...("gap" in changed && history.current.collageFrame ? { margin: marginFor(history.current) } : {}), // Without the look, a frame doesn't make it smaller any more.
@@ -73,7 +73,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
           ...(history.current.fromLook.some((part) => part in changed) ? { fromLook: history.current.fromLook.filter((part) => !(part in changed)) } : {}), // It is the person's own now.
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
-        }, history.current, changed), history.current), history.current), history.current), history.current);
+        }, history.current, changed), history.current), history.current), history.current), history.current), history.current);
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;

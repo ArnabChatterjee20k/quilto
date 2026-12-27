@@ -1,10 +1,11 @@
 import { breakLines, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
-import type { CanvasSize, CollageSticker, CollageText, Color, Point, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
+import type { CanvasSize, CollageSticker, Color, Point, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
 import { hasLaterStickers, partsOfSticker } from "./later-stickers.ts";
 import { contrast, INK, WHITE } from "./background-choices.ts";
-import { kept, prepareLetters } from "./text-drawing.ts";
+import { kept, measureLetters, prepareLetters, writeLetters } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import { fontShapes, loadedFileCount } from "./text-fonts.ts";
+import type { WordsInFont } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -107,14 +108,14 @@ export function drawStickerWords(context: Context, sticker: CollageSticker, word
 }
 
 /** What a font is needed for, as texts. */
-export function wordsOnStickers(stickers: readonly CollageSticker[]): readonly Pick<CollageText, "words" | "font">[] {
-  return stickers.flatMap(({ words }) => (words ? [{ words: words.text, font: words.font }] : []));
+export function wordsOnStickers(stickers: readonly CollageSticker[]): readonly WordsInFont[] {
+  return stickers.flatMap(({ words }) => (words ? [{ words: words.text, font: words.font, ownLetters: words.ownLetters }] : []));
 }
 
-function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirrored }: CollageSticker, words: StickerWords, canvas: CanvasSize): void {
+function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirrored }: CollageSticker, onSticker: StickerWords, canvas: CanvasSize): void {
   const { box: [left, top, width, height], room } = stickerDrawings[drawing];
   if (!room || !hasLaterStickers()) return; // Words alone would look like a mistake.
-  const { lines, size: lettersSize } = fitted(drawing, words);
+  const { lines, size: lettersSize } = fitted(drawing, onSticker);
   const [areaLeft, areaTop, areaWidth, areaHeight] = room.area;
   const [right, down] = [areaLeft + areaWidth / 2 - left - width / 2, areaTop + areaHeight / 2 - top - height / 2];
   const scale = (size * canvas.width) / Math.max(width, height);
@@ -124,11 +125,11 @@ function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirr
   context.scale(scale, scale);
   context.translate(isMirrored ? -right : right, down);
   context.scale(lettersSize / EM, lettersSize / EM);
-  prepareLetters(context, words);
+  prepareLetters(context, onSticker);
   const eachLine = (draw: (words: string, x: number, y: number) => void) =>
     lines.forEach((line, i) => {
       context.direction = line.rightToLeft ? "rtl" : "ltr";
-      draw(line.words, -line.width / 2, baselineOf(i, lines.length, words.font));
+      draw(line.words, -line.width / 2, baselineOf(i, lines.length, onSticker.font));
     });
   const behind = room.on.map((tone) => stickerTones(color)[tone]);
   const letters = behind.length > 0 ? clearestLetters(behind) : contrast(color, WHITE) >= WHITE_CONTRAST ? color : INK;
@@ -136,10 +137,10 @@ function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirr
     context.lineJoin = "round";
     context.lineWidth = OUTLINE * EM;
     context.strokeStyle = cssColor(behind[0] ?? WHITE);
-    eachLine((words, x, y) => context.strokeText(words, x, y));
+    eachLine((words, x, y) => writeLetters(context, "strokeText", onSticker, words, x, y));
   }
   context.fillStyle = cssColor(letters);
-  eachLine((words, x, y) => context.fillText(words, x, y));
+  eachLine((words, x, y) => writeLetters(context, "fillText", onSticker, words, x, y));
   context.restore();
 }
 
@@ -166,11 +167,11 @@ let measuring: OffscreenCanvasRenderingContext2D | undefined;
 
 /** As large as they fit into the drawing's room, in three lines at most and without breaking a word. */
 function fitted(drawing: StickerDrawingId, words: StickerWords): FittedWords {
-  return kept(fittedWords, JSON.stringify([drawing, words.text, words.font, loadedFileCount()]), () => {
+  return kept(fittedWords, JSON.stringify([drawing, words.text, words.font, words.ownLetters, loadedFileCount()]), () => {
     const [, , width, height] = stickerDrawings[drawing].room!.area;
     const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
     prepareLetters(context, words);
-    const measure = (words: string) => context.measureText(words).width;
+    const measure = (part: string) => measureLetters(context, words, part).width;
     const { word, paragraph } = widthsNeeded(words.text, measure);
     const { lineHeight } = fontShapes[words.font];
     let best: FittedWords = { lines: [], size: 0 };
@@ -186,7 +187,7 @@ function fitted(drawing: StickerDrawingId, words: StickerWords): FittedWords {
       // Letters with marks, and swashes, reach out of their line.
       const reaches = lines.map((line, i) => {
         context.direction = line.rightToLeft ? "rtl" : "ltr";
-        const { actualBoundingBoxLeft: left, actualBoundingBoxRight: right, actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = context.measureText(line.words);
+        const { actualBoundingBoxLeft: left, actualBoundingBoxRight: right, actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = measureLetters(context, words, line.words);
         const base = baselineOf(i, lines.length, words.font);
         return { across: Math.max(line.width / 2, left + line.width / 2, right - line.width / 2), along: Math.max(up - base, down + base) };
       });

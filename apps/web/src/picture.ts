@@ -1,4 +1,5 @@
-import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, TextFont, Thumbnail } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, Thumbnail } from "@quilto/engine";
+import type { FontForAll } from "./text-fonts.ts";
 import { wholeCanvas } from "@quilto/engine";
 import type { SurfaceSheet } from "@quilto/renderer";
 import type { CaptionSize } from "./collage-choices.ts";
@@ -55,7 +56,7 @@ export interface Picture {
   readonly stickers: readonly CollageSticker[];
   /** By index, as `photos`. Undefined for a photo without one. */
   readonly captions: readonly (string | undefined)[];
-  readonly captionFont: TextFont;
+  readonly captionFont: FontForAll;
   readonly hasOneSize: boolean;
   readonly captionSize?: CaptionSize | undefined;
   readonly captionSides: readonly (CaptionSide | undefined)[];

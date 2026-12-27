@@ -430,3 +430,20 @@ test("knows which photos the person swapped, and not those that Shuffle did", ()
   editing.undo();
   expect(swapped()).toEqual([]);
 });
+
+test("Hindi and Bengali letters of captions and on the frame go with their font once the person changes something about them", () => {
+  const captions = { a: { words: "ভালোবাসা" }, b: { words: "Mia" } }, frameWords = { title: "जन्मदिन" }, usual: CollageChoices = { ...startingChoices, photoIds: ["a", "b"], captions, frameWords };
+  const after = (changed: Partial<CollageChoices>, before = usual) => {
+    const editing = createEditing(before, () => {});
+    editing.change("Something", changed);
+    return editing.choices;
+  };
+  expect(after({ gap: 3 })).toMatchObject({ captionLook: usual.captionLook, frameWords });
+  expect(after({ gap: 3 }).frameWords).toEqual(frameWords);
+  expect(after({ captions: { ...captions, b: { words: "Mira" } } }).captionLook).toMatchObject({ ownLetters: true });
+  expect(after({ captionLook: { font: "caveat", size: "large" } }).captionLook).toEqual({ font: "caveat", size: "large", ownLetters: true });
+  expect(after({ captionLook: { font: "caveat", size: "large" } }, { ...usual, captions: { b: captions.b } }).captionLook).toEqual({ font: "caveat", size: "large" });
+  expect(after({ frameWords: { title: "जन्म" } }).frameWords).toEqual({ title: "जन्म", ownLetters: true });
+  expect(after({ frameWords: { title: "Mia" } }).frameWords).toEqual({ title: "Mia" });
+  expect(after({ collageFrame: startingFrame("card", startingChoices.background) }).frameWords).toEqual({ ...frameWords, ownLetters: true });
+});

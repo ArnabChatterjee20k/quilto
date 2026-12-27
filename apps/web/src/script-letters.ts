@@ -1,6 +1,5 @@
 import type { Script, TextFont } from "@quilto/engine";
-import { addFace, cssFont, failedBeforeComeBack, familyOfScript, isScriptThere } from "./text-fonts.ts";
-import type { WordsInFont } from "./text-fonts.ts";
+import type { FontsForScripts, WordsInFont } from "./text-fonts.ts";
 
 /** The letters of a script that go with one of our fonts. Lengths are shares of the text's size. */
 export interface ScriptFont {
@@ -74,55 +73,66 @@ export function partsIn(words: string, font: TextFont): readonly WordsPart[] {
   return parts;
 }
 
-/** The names of the files that these words need, if they go with the font. */
-export const facesOf = ({ words, font, ownLetters }: WordsInFont): readonly string[] => (ownLetters ? partsIn(words, font).flatMap(({ letters }) => letters?.name ?? []) : []);
+const files = () => import.meta.glob<string>("./fonts/scripts/*.woff2", { query: "?url&no-inline", import: "default", eager: true });
+const addressOf = (name: string): string => files()[`./fonts/scripts/${name}.woff2`]!;
 
-/** Fails when one can't be read, which is asked for again only with `retries` or when the person came back since. */
-export async function loadFaces(texts: readonly WordsInFont[], retries: boolean): Promise<void> {
-  await Promise.all(Array.from(new Set(texts.flatMap(facesOf)), (name) =>
-    addFace(`${name} script`, familyOfScript(name), {}, (face) => failedBeforeComeBack(face) || (retries && face.status === "error"), (texts) => texts.some((text) => facesOf(text).includes(name))).load()));
-}
+/** The names of the files that these words need, if they go with the font. */
+const facesOf = ({ words, font, ownLetters }: WordsInFont): readonly string[] => (ownLetters ? partsIn(words, font).flatMap(({ letters }) => letters?.name ?? []) : []);
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Reach = Pick<TextMetrics, "width" | "actualBoundingBoxLeft" | "actualBoundingBoxRight" | "actualBoundingBoxAscent" | "actualBoundingBoxDescent">;
 
-/** The letters of these scripts are never joined with others, so parts beside each other are as wide as together. Until a file is there, the device draws its letters. */
-function eachPart(context: Context, words: string, font: TextFont, use: (words: string, bolder: number) => void): void {
-  for (const { words: part, letters } of partsIn(words, font)) {
-    const own = letters && isScriptThere(letters.name) ? letters : undefined;
-    context.font = own ? `400 ${own.size * 100}px ${familyOfScript(own.name)}` : cssFont(font);
-    use(part, own ? own.bolder * 100 : 0);
+/** It gets what it needs from `text-fonts.ts`, because importing that from here would make a file more for everybody. */
+export function createScriptLetters({ addFace, cssFont, failedBeforeComeBack, familyOfScript, isScriptThere }: FontsForScripts) {
+  /** Fails when one can't be read, which is asked for again only with `retries` or when the person came back since. */
+  async function loadFaces(texts: readonly WordsInFont[], retries: boolean): Promise<void> {
+    await Promise.all(Array.from(new Set(texts.flatMap(facesOf)), (name) =>
+      addFace(`${name} script`, familyOfScript(name), {}, (face) => failedBeforeComeBack(face) || (retries && face.status === "error"), (texts) => texts.some((text) => facesOf(text).includes(name))).load()));
   }
-  context.font = cssFont(font);
-}
 
-/** As `measureText`, for a context that is prepared for this font. */
-export function measureInParts(context: Context, words: string, font: TextFont): Reach {
-  let width = 0;
-  const reach = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
-  eachPart(context, words, font, (part, bolder) => {
-    const letters = context.measureText(part), more = bolder / 2;
-    reach.left = Math.max(reach.left, letters.actualBoundingBoxLeft - width + more);
-    reach.right = Math.max(reach.right, letters.actualBoundingBoxRight + width + more);
-    reach.up = Math.max(reach.up, letters.actualBoundingBoxAscent + more);
-    reach.down = Math.max(reach.down, letters.actualBoundingBoxDescent + more);
-    width += letters.width;
-  });
-  if (reach.left === -Infinity) return context.measureText(words);
-  return { width, actualBoundingBoxLeft: reach.left, actualBoundingBoxRight: reach.right, actualBoundingBoxAscent: reach.up, actualBoundingBoxDescent: reach.down };
-}
-
-/** As `fillText` or `strokeText` with letters that begin at `x`. */
-export function writeInParts(context: Context, how: "fillText" | "strokeText", words: string, x: number, y: number, font: TextFont): void {
-  const { lineWidth, strokeStyle, lineJoin } = context;
-  eachPart(context, words, font, (part, bolder) => {
-    if (bolder > 0) {
-      context.lineWidth = how === "strokeText" ? lineWidth + bolder : bolder;
-      if (how === "fillText") [context.strokeStyle, context.lineJoin] = [context.fillStyle, "round"];
-      context.strokeText(part, x, y);
-      [context.lineWidth, context.strokeStyle, context.lineJoin] = [lineWidth, strokeStyle, lineJoin];
+  /** The letters of these scripts are never joined with others, so parts beside each other are as wide as together. Until a file is there, the device draws its letters. */
+  function eachPart(context: Context, words: string, font: TextFont, use: (words: string, bolder: number) => void): void {
+    for (const { words: part, letters } of partsIn(words, font)) {
+      const own = letters && isScriptThere(letters.name) ? letters : undefined;
+      context.font = own ? `400 ${own.size * 100}px ${familyOfScript(own.name)}` : cssFont(font);
+      use(part, own ? own.bolder * 100 : 0);
     }
-    if (bolder === 0 || how === "fillText") context[how](part, x, y);
-    x += context.measureText(part).width;
-  });
+    context.font = cssFont(font);
+  }
+
+  /** As `measureText`, for a context that is prepared for this font. */
+  function measureInParts(context: Context, words: string, font: TextFont): Reach {
+    let width = 0;
+    const reach = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
+    eachPart(context, words, font, (part, bolder) => {
+      const letters = context.measureText(part), more = bolder / 2;
+      reach.left = Math.max(reach.left, letters.actualBoundingBoxLeft - width + more);
+      reach.right = Math.max(reach.right, letters.actualBoundingBoxRight + width + more);
+      reach.up = Math.max(reach.up, letters.actualBoundingBoxAscent + more);
+      reach.down = Math.max(reach.down, letters.actualBoundingBoxDescent + more);
+      width += letters.width;
+    });
+    if (reach.left === -Infinity) return context.measureText(words);
+    return { width, actualBoundingBoxLeft: reach.left, actualBoundingBoxRight: reach.right, actualBoundingBoxAscent: reach.up, actualBoundingBoxDescent: reach.down };
+  }
+
+  /** As `fillText` or `strokeText` with `x` as the context's alignment says. */
+  function writeInParts(context: Context, how: "fillText" | "strokeText", words: string, x: number, y: number, font: TextFont): void {
+    const { lineWidth, strokeStyle, lineJoin, textAlign } = context;
+    if (textAlign === "center" || textAlign === "right") x -= measureInParts(context, words, font).width * (textAlign === "center" ? 0.5 : 1);
+    context.textAlign = "left";
+    eachPart(context, words, font, (part, bolder) => {
+      if (bolder > 0) {
+        context.lineWidth = how === "strokeText" ? lineWidth + bolder : bolder;
+        if (how === "fillText") [context.strokeStyle, context.lineJoin] = [context.fillStyle, "round"];
+        context.strokeText(part, x, y);
+        [context.lineWidth, context.strokeStyle, context.lineJoin] = [lineWidth, strokeStyle, lineJoin];
+      }
+      if (bolder === 0 || how === "fillText") context[how](part, x, y);
+      x += context.measureText(part).width;
+    });
+    context.textAlign = textAlign;
+  }
+
+  return { addressOf, facesOf, loadFaces, measureInParts, writeInParts };
 }

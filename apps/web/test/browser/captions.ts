@@ -9,7 +9,7 @@ import type { CaptionStrips, Collage, PhotoFrame } from "@quilto/engine";
 import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../../src/captions.ts";
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
 import { HARD_TO_READ, isSizeInVain, sizeGroupsOf, stripsInDrag } from "../../src/caption-strips.ts";
-import { loadTextFonts } from "../../src/text-fonts.ts";
+import { inFont, loadTextFonts } from "../../src/text-fonts.ts";
 import { drawCollageFrame, drawnFrame, startingFrame } from "../../src/collage-frame.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -21,7 +21,7 @@ const captioned = (changes: Partial<CaptionsOfPhotos> = {}): CaptionsOfPhotos =>
 });
 
 async function placed(photos: CaptionsOfPhotos) {
-  await loadTextFonts([{ font: photos.captionFont, words: "Aя" }]);
+  await loadTextFonts([{ ...inFont(photos.captionFont), words: "Aя" }]);
   return placeCaptions(photos);
 }
 
@@ -358,7 +358,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     const least = 0.0115 * Math.sqrt(CANVAS.width * CANVAS.height);
     const on = async (words: string, changes: Partial<CaptionsOfPhotos> = {}, isUnder = false) => {
       const photos = captioned({ captions: [words], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium", ...changes });
-      await loadTextFonts([{ font: photos.captionFont, words }]);
+      await loadTextFonts([{ ...inFont(photos.captionFont), words }]);
       return (await placed(isUnder ? withStrips(photos) : photos))[0]!;
     };
     const outlines = [undefined, "circle", "hexagon"] as const;

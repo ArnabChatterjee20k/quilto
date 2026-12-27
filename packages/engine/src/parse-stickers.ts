@@ -69,5 +69,5 @@ function wordsOf(value: unknown, name: string): StickerWords {
   const from = fields(value, name);
   const { text } = from;
   if (typeof text !== "string" || text.length > captionLimits.length) throw new InvalidValue(`${name}.text must be text of at most ${captionLimits.length} characters.`);
-  return { text, font: oneOf(keptFont(from), `${name}.font`, textFonts) };
+  return { text, font: oneOf(keptFont(from), `${name}.font`, textFonts), ...(from.ownLetters === true && { ownLetters: true }) };
 }

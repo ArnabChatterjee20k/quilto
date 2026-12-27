@@ -96,6 +96,21 @@ describe("a kept collage with several pages", () => {
     expect(isTooNew(35)).toBe(true); // Something else, which this version doesn't know.
   });
 
+  it("has that format for captions, words on the frame and words on stickers, too", () => {
+    const words = "ভালোবাসা", id = startingChoices.photoIds[0] ?? "photo-1", photoIds = [id];
+    const sticker = { id: "s", drawing: "bubble", x: 0.5, y: 0.5, size: 0.2, angle: 0, color: [1, 0, 0, 1], words: { text: words, font: "caveat", ownLetters: true } } as const;
+    for (const own of [
+      { captions: { [id]: { words } }, captionLook: { size: "medium", ownLetters: true } }, { frameWords: { title: words, ownLetters: true } }, { stickers: [sticker] },
+    ] as const satisfies readonly Partial<CollageChoices>[]) {
+      const choices: CollageChoices = { ...startingChoices, photoIds, ...own };
+      expect(formatFor(choices)).toBe(OWN_LETTERS_FORMAT);
+      expect(read({ ...keptAs(choices), format: OWN_LETTERS_FORMAT })).toMatchObject({ isRepaired: false, choices: own });
+      expect(formatFor(JSON.parse(JSON.stringify(choices).replaceAll(',"ownLetters":true', "").replaceAll('"ownLetters":true', "")) as CollageChoices)).toBeLessThan(OWN_LETTERS_FORMAT);
+    }
+    const inLatin: CollageChoices = { ...startingChoices, photoIds, captions: { [id]: { words: "Mia" } }, captionLook: { ownLetters: true }, frameWords: { title: "Mia", ownLetters: true } };
+    expect(formatFor(inLatin)).toBeLessThan(OWN_LETTERS_FORMAT);
+  });
+
   it("has the format of letters with neat rows, or of strips in rows, on any page", () => {
     for (const [layout, format] of [
       [{ kind: "shape", form: "letters", words: "A", isNeat: true }, NEAT_LETTERS_FORMAT],

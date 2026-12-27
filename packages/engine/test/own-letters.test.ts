@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addText, changeText, hasScripts, parseTexts } from "../src/index.ts";
-import type { CollageText } from "../src/index.ts";
+import { addSticker, addText, changeSticker, changeText, hasScripts, parseStickers, parseTexts } from "../src/index.ts";
+import type { CollageSticker, CollageText } from "../src/index.ts";
 
 const text = (words: string, more: Partial<CollageText> = {}): CollageText => ({
   id: "a", words, x: 0.5, y: 0.5, width: 0.8, size: 0.08, angle: 0, font: "caveat", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" }, ...more,
@@ -42,5 +42,20 @@ describe("Hindi and Bengali letters that go with the font", () => {
     expect(isOwn(parseTexts([text("प्यार")]).texts)).toBeUndefined();
     expect(isOwn(parseTexts([text("Mia", { ownLetters: true })]).texts)).toBeUndefined();
     expect(isOwn(parseTexts([{ ...text("प्यार"), ownLetters: "yes" }]).texts)).toBeUndefined();
+  });
+
+  it("marks the words on a sticker in the same way", () => {
+    const old: CollageSticker = { id: "a", drawing: "bubble", x: 0.5, y: 0.5, size: 0.2, angle: 0, color: [1, 0, 0, 1], words: { text: "प्यार", font: "caveat" } };
+    const own = { ...old, words: { ...old.words!, ownLetters: true } };
+    expect(addSticker([], old)).toEqual([own]);
+    const kept = parseStickers([old]).stickers;
+    expect(kept).toEqual([old]);
+    expect(changeSticker(kept, "a", { x: 0.2 })[0]!.words).toEqual(old.words);
+    expect(changeSticker(kept, "a", { words: { text: "प्यार", font: "caveat" } })).toBe(kept);
+    expect(changeSticker(kept, "a", { words: { text: "प्यार", font: "anton" } })[0]!.words).toEqual({ text: "प्यार", font: "anton", ownLetters: true });
+    expect(changeSticker([own as CollageSticker], "a", { x: 0.2, words: { text: "प्यार", font: "caveat" } })[0]!.words).toEqual(own.words);
+    expect(changeSticker([own as CollageSticker], "a", { words: { text: "Mia", font: "caveat" } })[0]!.words).toEqual({ text: "Mia", font: "caveat" });
+    expect(parseStickers([own]).stickers).toEqual([own]);
+    expect(parseStickers([{ ...own, words: { ...own.words, text: "Mia" } }]).stickers[0]!.words).toEqual({ text: "Mia", font: "caveat" });
   });
 });

@@ -1,11 +1,12 @@
 import { captionPlaceOnPhoto, cornerRadiusOf, outlineOf, photoArea, rimsOfStrip, wholeCanvas } from "@quilto/engine";
-import type { CaptionStrips, Collage, Color, PlacedTile, TextFont } from "@quilto/engine";
+import type { CaptionStrips, Collage, Color, PlacedTile } from "@quilto/engine";
 import { WHITE } from "./background-choices.ts";
 import { EM, halvesOf, lineOf, PADDING, shortened, shortenedInTwo, widestWord, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
 import type { CaptionsOfPhotos } from "./captions.ts";
 import type { CaptionSize } from "./collage-choices.ts";
-import { fontShapes } from "./text-fonts.ts";
+import { shapesOf } from "./text-fonts.ts";
+import type { FontForAll } from "./text-fonts.ts";
 
 /** Smaller letters can't be read in the saved picture. As a share of the canvas's side if it were a square. */
 const LEAST_SIZE = 0.0055;
@@ -206,8 +207,8 @@ export const rimsIn = ({ collage, placements }: CaptionsOfPhotos, index: number)
 const bothRims = (photos: CaptionsOfPhotos, index: number) => rimsIn(photos, index)[0] + rimsIn(photos, index)[1];
 
 /** How high the lines are, with what is free above and below them. Marks above or below letters can need more of that. */
-export function linesHeight(lines: readonly CaptionLine[], size: number, font: TextFont): number {
-  const { lineHeight } = fontShapes[font];
+export function linesHeight(lines: readonly CaptionLine[], size: number, font: FontForAll): number {
+  const { lineHeight } = shapesOf(font);
   const reach = Math.max(...lines.map(({ reach }) => reach)) / EM + LEAST_FREE;
   return ((lines.length - 1) * lineHeight + 2 * Math.max(reach, (lineHeight + AROUND_LINES) / 2)) * size;
 }

@@ -5,8 +5,9 @@ import { EM, halvesOf, lineOf, shortened } from "./caption-lines.ts";
 import { frameDrawings } from "./frame-drawings.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
-import { prepareLetters } from "./text-drawing.ts";
-import { fontShapes } from "./text-fonts.ts";
+import { prepareLetters, writeLetters } from "./text-drawing.ts";
+import { fontForAll, inFont, shapesOf } from "./text-fonts.ts";
+import type { FontForAll, WordsInFont } from "./text-fonts.ts";
 import type { Area } from "./text-place.ts";
 
 /** The frame around the whole collage: around the photos and the background between them. The rest of the background is outside. */
@@ -27,7 +28,10 @@ export interface CollageFrame {
 }
 
 /** By their ids. A missing one is empty. They stay when the frame goes. */
-export type WordsOnFrame = Readonly<Partial<Record<FrameWords["id"], string>>>;
+export type WordsOnFrame = Readonly<Partial<Record<FrameWords["id"], string>>> & {
+  /** As in a text, for all of them. */
+  readonly ownLetters?: true;
+};
 
 /** With all that is needed to draw it. */
 export interface DrawnFrame extends CollageFrame {
@@ -52,7 +56,7 @@ export function startingFrame(kind: CollageFrame["kind"], background: Background
 export function drawnFrame(frame: CollageFrame, words: WordsOnFrame, background: Background): DrawnFrame {
   const { color: own, words: lines = [] } = kindOf(frame);
   const color = frame.color ?? (own && "light" in own ? own[frame.isDark ? "dark" : "light"] : own) ?? clearestOn(background);
-  return { ...frame, color, words: Object.fromEntries(lines.flatMap(({ id }) => (words[id] ? [[id, words[id]]] : []))) };
+  return { ...frame, color, words: { ...Object.fromEntries(lines.flatMap(({ id }) => (words[id] ? [[id, words[id]]] : []))), ...(words.ownLetters && { ownLetters: true }) } };
 }
 
 const startingTitles = Object.values(collageFrameKinds).flatMap((kind: FrameKind) => kind.startsWith ?? []);
@@ -65,8 +69,8 @@ export function startingWords(kind: CollageFrame["kind"], { title, ...others }: 
 }
 
 /** For what loads the fonts. */
-export const frameAsText = (frame: DrawnFrame | undefined): { readonly font: TextFont; readonly words: string }[] =>
-  (frame ? [...(kindOf(frame).words ?? []).flatMap(({ id, font }) => (frame.words[id] ? [{ font, words: `${frame.words[id]}…` }] : [])), ...(kindOf(frame).printed ?? []).map((font) => ({ font, words: "0" }))] : []);
+export const frameAsText = (frame: DrawnFrame | undefined): WordsInFont[] =>
+  (frame ? [...(kindOf(frame).words ?? []).flatMap(({ id, font }) => (frame.words[id] ? [{ font, words: `${frame.words[id]}…`, ownLetters: frame.words.ownLetters }] : [])), ...(kindOf(frame).printed ?? []).map((font) => ({ font, words: "0" }))] : []);
 
 /** For someone who can't see it. */
 export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(frame).words || []).flatMap(({ id }) => (id === "month" ? monthOf(frame!.words).name : frame!.words[id] ?? [])).join(", ");
@@ -441,7 +445,7 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
       if (words) tools.print(words, kindOf(frame).words!.find((line) => line.id === id)!.font, kindOf(frame).isLater ? { leastSize: where.size * 0.75, ...where } : where, id);
     },
     print(words, font, where, id) {
-      const area = writeWords(context, words, font, where);
+      const area = writeWords(context, words, fontForAll(font, frame.words.ownLetters), where);
       if (id && area) noteWords?.(id, area);
     },
   };
@@ -462,8 +466,8 @@ function onWholePixels(context: Context, place: FramePlace, end: number | undefi
   return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside };
 }
 
-function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, room: width, color, align = "left", mostLines = 1, twoLinesIn }: WordsPlace): Rectangle | undefined {
-  const { size, baseline, lineHeight } = fontShapes[font];
+function writeWords(context: Context, words: string, font: FontForAll, { x, y, size: wanted, leastSize = wanted, room: width, color, align = "left", mostLines = 1, twoLinesIn }: WordsPlace): Rectangle | undefined {
+  const { size, baseline, lineHeight } = shapesOf(font);
   const fittingIn = (...lines: readonly TextLine[]) => ((width * 0.995) / size / Math.max(...lines.map((line) => line.width))) * EM;
   const inOne = fittingIn(lineOf(words, font)), halves = twoLinesIn === undefined ? [] : halvesOf(words, font);
   const inTwo = halves.length === 2 ? Math.min(fittingIn(...halves), twoLinesIn! / (2 * size * lineHeight)) : 0;
@@ -480,10 +484,10 @@ function writeWords(context: Context, words: string, font: TextFont, { x, y, siz
   context.save();
   context.translate(x, y);
   context.scale(letters / EM, letters / EM);
-  prepareLetters(context, { font });
+  prepareLetters(context, inFont(font));
   context.textAlign = align;
   context.fillStyle = color;
-  lines.forEach((line, i) => context.fillText(line, 0, (baseline + (i - (lines.length - 1) / 2) * lineHeight) * EM));
+  lines.forEach((line, i) => writeLetters(context, "fillText", inFont(font), line, 0, (baseline + (i - (lines.length - 1) / 2) * lineHeight) * EM));
   context.restore();
   const [wide, high] = [(Math.max(...lines.map((line) => lineOf(line, font).width)) * letters) / EM, lines.length * lineHeight * letters];
   return { x: align === "left" ? x : align === "right" ? x - wide : x - wide / 2, y: y - high / 2, width: wide, height: high };

@@ -1,4 +1,4 @@
-import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
+import { arrangementOf, canStandInRows, charactersIn, collagePresets, colorCountOf, fontForOlder, hasScripts, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, needsDrawing, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, parseWordDrawing, photoZoomLimits, spacesOf, stickerDrawings, topPatterns, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, CollageText, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
@@ -79,7 +79,7 @@ export const SMALLER_TEXTS_FORMAT = 31;
 export const LYING_PRINTS_FORMAT = 32;
 /** Has a shape whose rows of photos were found for another space than the one it has now. Older versions would move its photos. */
 export const KEPT_ROWS_FORMAT = 34;
-/** Has a text whose Hindi or Bengali letters go with its font. Older versions would show the device's, and keep the collage so. */
+/** Has words whose Hindi or Bengali letters go with their font. Older versions would show the device's, and keep the collage so. */
 export const OWN_LETTERS_FORMAT = 36;
 export const NEWEST_FORMAT = OWN_LETTERS_FORMAT;
 /** Lower ones for things that this version doesn't know. */
@@ -111,13 +111,14 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "texts" | "pages">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, texts, pages } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "texts" | "pages" | "captions" | "captionLook" | "frameWords">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, texts, pages, captions, captionLook, frameWords } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   // Layout, stickers and texts are each page's own. All pages share the background and how photos look.
-  const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers, texts } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
+  const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers, texts, captions } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
   const isAnyText = (is: (text: Partial<CollageText> | null) => unknown) => allPages.some((page) => Array.isArray(page?.texts) && page.texts.some(is));
-  if (isAnyText((text) => text?.ownLetters)) return OWN_LETTERS_FORMAT;
+  const written = JSON.stringify([allPages, frameWords, captionLook]);
+  if (written.includes('"ownLetters":true') && hasScripts(written)) return OWN_LETTERS_FORMAT;
   if (isAnyText((text) => text?.madeSmaller)) return SMALLER_TEXTS_FORMAT;
   const layouts = allPages.map((page) => page?.layout);
   if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;
@@ -300,7 +301,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   collageFrame: (value) => (value === null ? null : collageFrame(value)),
   frameWords: (value, noteRepair) => {
-    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) && (id !== "month" || isMonth(words)) ? [[id, usableCaption(words)]] : []));
+    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (id === "ownLetters" && words === true ? [[id, words]] : frameWordIds.has(id) && typeof words === "string" && usableCaption(words) && (id !== "month" || isMonth(words)) ? [[id, usableCaption(words)]] : []));
     if (usable.length < Object.keys(value as object).length) noteRepair();
     return Object.fromEntries(usable);
   },
@@ -547,7 +548,7 @@ function captionLook(value: unknown): CaptionLook {
   const place = (["photo", "under"] as const).find((one) => one === fields.place);
   const font = keptFont(fields);
   const size = captionSizes.find((one) => one === fields.size) ?? (fields.size === undefined ? undefined : "medium");
-  return { ...(place && { place }), ...(font && { font }), ...(size && { size }) };
+  return { ...(place && { place }), ...(font && { font }), ...(size && { size }), ...(fields.ownLetters === true && { ownLetters: true }) };
 }
 
 /** A broken one costs only itself. */

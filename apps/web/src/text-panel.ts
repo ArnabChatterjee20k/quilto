@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { changeText, hasScripts, isSame, maxUndoSteps, textLimits } from "@quilto/engine";
+import { changeText, isSame, maxUndoSteps, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, EditStep, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -17,8 +17,7 @@ import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } 
 import { createTextLookRow } from "./text-look-row.ts";
 import { clearFrom, hasChosenColor, lookNameOf, lookOn } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
-import { hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
-import type { WordsInFont } from "./text-fonts.ts";
+import { hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts, wordsIn } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms, isTooSmallToRead } from "./title-strip.ts";
 import { asUnmovedAs } from "./unmoved-texts.ts";
@@ -222,7 +221,7 @@ export function createTextPanel(
   const missingNote = element("font-missing");
   function showMissingFont({ id, font, words, ownLetters }: CollageText): void {
     const awaited = awaitedFonts.get(id)?.name;
-    const isMissing = isFontMissing([awaited ? withLetters(awaited, words) : { font, words, ownLetters }]);
+    const isMissing = isFontMissing([awaited ? wordsIn(awaited, words) : { font, words, ownLetters }]);
     const areSomeMissing = isMissing || (section.open && isFontMissing(fontChoice.shown.map((font) => ({ font, words: LETTERS_ON_BUTTONS }))));
     const note = isMissing ? "This font needs a connection the first time. Until then, it looks different." : areSomeMissing ? "Some fonts need a connection the first time. Until then, they look different." : "";
     if (missingNote.textContent !== note) missingNote.textContent = note;
@@ -248,7 +247,7 @@ export function createTextPanel(
     awaitedFonts.delete(id); // So the last one that was chosen comes last.
     awaitedFonts.set(id, chosen);
     onAwaitedFont();
-    await loadTextFonts([withLetters(name, words)], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
+    await loadTextFonts([wordsIn(name, words)], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
     chosen.isLoaded = true;
     useLoadedFonts();
     onAwaitedFont(); // Undo may name something else now, also when the text had that font.
@@ -412,9 +411,6 @@ export function createTextPanel(
 }
 
 /** Until then, and if it fails, the buttons show the device's fonts. */
-/** Words that get this font. */
-const withLetters = (font: TextFont, words: string): WordsInFont => ({ font, words, ownLetters: hasScripts(words) || undefined });
-
 export function loadFonts(fonts: readonly TextFont[], retries: boolean, words = ""): void {
   void loadTextFonts(fonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
 }

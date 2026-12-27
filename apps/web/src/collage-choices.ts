@@ -1,4 +1,4 @@
-import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
+import { areaForPhotos, arrangementOf, collagePresets, hasScripts, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
 import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -30,6 +30,8 @@ export interface CaptionLook {
   readonly font?: TextFont;
   /** Missing in a collage from before there was this choice, as long as nobody has changed something about the captions or the preset. Until then they stay as small as they were. */
   readonly size?: CaptionSize;
+  /** As in a text, for all of them. */
+  readonly ownLetters?: true;
 }
 
 /** None is too small to read, however small its photo is, unless there are very many. */
@@ -661,13 +663,21 @@ export function withThingsOnTheirGround(after: CollageChoices, before: CollageCh
   return { ...("stickers" in changed ? after : cleared(after)), pages };
 }
 
-/** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */
+/** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. Then Hindi and Bengali letters go with their font, too. */
 export function withReadableCaptions(choices: CollageChoices, before: CollageChoices): CollageChoices {
   const { captions, captionLook, presetId } = choices;
-  if (captionLook?.size || Object.keys(captions).length === 0) return choices;
+  const getsLetters = !captionLook?.ownLetters && Object.values(captions).some(({ words }) => hasScripts(words));
+  if ((captionLook?.size && !getsLetters) || Object.keys(captions).length === 0) return choices;
   // A photo that was replaced or removed changes no words.
   const isChanged = before.photoIds.some((id) => captions[id] !== before.captions[id] && choices.photoIds.includes(id));
-  return isChanged || captionLook !== before.captionLook || (presetId !== null && presetId !== before.presetId) ? { ...choices, captionLook: { ...captionLook, size: "medium" } } : choices;
+  return isChanged || captionLook !== before.captionLook || (presetId !== null && presetId !== before.presetId) ? { ...choices, captionLook: { ...captionLook, size: captionLook?.size ?? "medium", ...(getsLetters && { ownLetters: true }) } } : choices;
+}
+
+/** Hindi and Bengali letters on the frame go with its fonts once the person changes its words or takes another frame. */
+export function withLettersOnFrame(choices: CollageChoices, { frameWords: wordsBefore, collageFrame: frameBefore }: CollageChoices): CollageChoices {
+  const { frameWords, collageFrame } = choices;
+  const isChanged = frameWords !== wordsBefore || collageFrame?.kind !== frameBefore?.kind;
+  return isChanged && !frameWords.ownLetters && hasScripts(Object.values(frameWords).join()) ? { ...choices, frameWords: { ...frameWords, ownLetters: true } } : choices;
 }
 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */

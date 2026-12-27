@@ -1,3 +1,4 @@
+import { hasScripts } from "@quilto/engine";
 import type { CollageText, TextFont } from "@quilto/engine";
 import { createLaterCode } from "./later-code.ts";
 
@@ -43,12 +44,19 @@ const LETTERS: Readonly<Record<string, string>> = {
   vietnamese: "U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB",
 };
 
+/** One font for many words. With the sign, Hindi and Bengali letters go with it, as with `ownLetters`. */
+export type FontForAll = TextFont | `${TextFont}+`;
+export const fontForAll = (font: TextFont, ownLetters: true | undefined): FontForAll => (ownLetters ? `${font}+` : font);
+export const inFont = (font: FontForAll): Pick<WordsInFont, "font" | "ownLetters"> => (font.endsWith("+") ? { font: font.slice(0, -1) as TextFont, ownLetters: true } : { font: font as TextFont });
+export const shapesOf = (font: FontForAll) => fontShapes[inFont(font).font];
+
 /** `ownLetters` says that Hindi and Bengali ones go with the font. */
 export type WordsInFont = Pick<CollageText, "font" | "words" | "ownLetters">;
-type ScriptLetters = typeof import("./script-letters.ts");
+type ScriptsCode = typeof import("./script-letters.ts");
+type ScriptLetters = ReturnType<ScriptsCode["createScriptLetters"]>;
 
 /** Only looked up when a text needs one: tests outside the browser have no such list. */
-const files = () => import.meta.glob<string>(["./fonts/text/*.woff2", "./fonts/scripts/*.woff2"], { query: "?url&no-inline", import: "default", eager: true });
+const files = () => import.meta.glob<string>("./fonts/text/*.woff2", { query: "?url&no-inline", import: "default", eager: true });
 
 /** The page's or the worker's fonts. */
 const known: FontFaceSet = "document" in globalThis ? document.fonts : (globalThis as unknown as { fonts: FontFaceSet }).fonts;
@@ -57,6 +65,9 @@ const faces = new Map<string, FontFace>();
 
 /** Goes up when letters that were drawn with the device's fonts can be drawn with ours, also when another file fails. */
 export const loadedFileCount = () => Array.from(faces.values()).filter(({ status }) => status === "loaded").length;
+
+/** Words that get this font. */
+export const wordsIn = (font: TextFont, words: string): WordsInFont => ({ font, words, ownLetters: hasScripts(words) || undefined });
 
 /** Whether these texts are drawn with our fonts now, as far as those have their letters. The browser isn't asked, because Safari also says so when a file could not be read. */
 export function hasTextFonts(texts: readonly WordsInFont[]): boolean {
@@ -79,7 +90,7 @@ export function loadedFontFiles(texts?: readonly WordsInFont[]): readonly string
 /** The address of one of `loadedFontFiles`. */
 export function fontAddress(name: string): string {
   const [font, letters] = name.split(" ") as [string, string];
-  return files()[letters === "script" ? `./fonts/scripts/${font}.woff2` : `./fonts/text/${font}-${letters}.woff2`]!;
+  return letters === "script" ? scripts!.addressOf(font) : files()[`./fonts/text/${font}-${letters}.woff2`]!;
 }
 
 /**
@@ -106,18 +117,18 @@ export function cssFont(font: TextFont): string {
 }
 
 const familyOf = (font: TextFont) => `quilto-${font}`;
-export const familyOfScript = (name: string) => `quilto-script-${name}`;
+const familyOfScript = (name: string) => `quilto-script-${name}`;
 
 /** How Hindi and Bengali letters are drawn. The page only gets it when a text has some. */
 let scripts: ScriptLetters | undefined;
 let scriptsFailedAfter: number | undefined;
 const importScripts = createLaterCode(() => import("./script-letters.ts"));
-/** For a worker, which brings the code along. */
-export function useScripts(code: ScriptLetters): void {
-  scripts = code;
+/** A worker brings the code along. */
+export function useScripts(code: ScriptsCode): void {
+  scripts = code.createScriptLetters(forScripts);
 }
 
-export const isScriptThere = (name: string): boolean => faces.get(`${name} script`)?.status === "loaded";
+const isScriptThere = (name: string): boolean => faces.get(`${name} script`)?.status === "loaded";
 const scriptsOf = (text: WordsInFont): readonly string[] => (text.ownLetters && scripts?.facesOf(text)) || [];
 /** Unset where the font alone draws all letters, or the device those that it lacks. */
 export const scriptLettersFor = ({ ownLetters }: Pick<CollageText, "ownLetters">): ScriptLetters | undefined => (ownLetters ? scripts : undefined);
@@ -127,14 +138,14 @@ async function loadScripts(texts: readonly WordsInFont[], retries: boolean): Pro
     if (scriptsFailedAfter === comeBacks && !retries) throw new Error("Letters can't be loaded");
     const askedAfter = comeBacks;
     try {
-      scripts = await importScripts();
+      useScripts(await importScripts());
     } catch (error) {
       scriptsFailedAfter = askedAfter;
       onFontFile(() => false);
       throw error;
     }
   }
-  await scripts.loadFaces(texts, retries);
+  await scripts!.loadFaces(texts, retries);
 }
 
 /**
@@ -184,7 +195,7 @@ function isInRange(letter: string, unicodeRange: string): boolean {
 let comeBacks = 0;
 /** How often the person had come back when a file was asked for. */
 const askedAfter = new WeakMap<FontFace, number>();
-export const failedBeforeComeBack = (face: FontFace) => face.status === "error" && askedAfter.get(face)! < comeBacks;
+const failedBeforeComeBack = (face: FontFace) => face.status === "error" && askedAfter.get(face)! < comeBacks;
 const facesOf = (font: TextFont) => Object.keys(LETTERS).flatMap((letters) => faces.get(`${font} ${letters}`) ?? []);
 
 /** The person is back at the texts, or the connection is back. A file that is still on its way and fails after this is asked for once more. */
@@ -201,7 +212,7 @@ function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
 }
 
 /** One file, unless it is there. */
-export function addFace(name: string, family: string, descriptors: FontFaceDescriptors, replaced: (face: FontFace) => boolean, hasLettersIn: HasLettersIn): FontFace {
+function addFace(name: string, family: string, descriptors: FontFaceDescriptors, replaced: (face: FontFace) => boolean, hasLettersIn: HasLettersIn): FontFace {
   const added = faces.get(name);
   if (added && !replaced(added)) return added;
   if (added) known.delete(added); // It never tries again.
@@ -212,3 +223,6 @@ export function addFace(name: string, family: string, descriptors: FontFaceDescr
   faces.set(name, face);
   return face;
 }
+
+const forScripts = { addFace, cssFont, failedBeforeComeBack, familyOfScript, isScriptThere };
+export type FontsForScripts = typeof forScripts;

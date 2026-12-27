@@ -11,8 +11,9 @@ import { textsOf } from "./collage-choices.ts";
 import type { CaptionSize, CollageChoices } from "./collage-choices.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
-import { prepareLetters } from "./text-drawing.ts";
-import { fontShapes } from "./text-fonts.ts";
+import { prepareLetters, writeLetters } from "./text-drawing.ts";
+import { fontForAll, inFont, shapesOf } from "./text-fonts.ts";
+import type { FontForAll, WordsInFont } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -27,7 +28,7 @@ export interface CaptionsOfPhotos {
   readonly angles: Float32Array | undefined;
   /** By the place in `placements`. Undefined for a photo without one. */
   readonly captions: readonly (string | undefined)[];
-  readonly captionFont: TextFont;
+  readonly captionFont: FontForAll;
   /** Otherwise each has the size that suits its photo and its words, as in collages from before there was a choice. */
   readonly hasOneSize: boolean;
   /** With one, photos of about the same size share a size that can be read, and a longer caption gets two lines. `hasOneSize` is for those without. */
@@ -95,14 +96,14 @@ export function captionsIn(choices: CollageChoices, ids: readonly string[]): Pic
   const { captions, captionLook } = choices;
   return {
     captions: ids.map((id) => captions[id]?.words), captionSides: ids.map((id) => captions[id]?.side),
-    captionFont: captionFont(captionLook?.font, textsOf(choices)), hasOneSize: captionLook !== null, captionSize: captionLook?.size,
+    captionFont: fontForAll(captionFont(captionLook?.font, textsOf(choices)), captionLook?.ownLetters), hasOneSize: captionLook !== null, captionSize: captionLook?.size,
   };
 }
 
 /** All captions as one text, for reading the fonts they need. */
-export function captionsAsText({ captions, captionFont }: Pick<CaptionsOfPhotos, "captions" | "captionFont">): readonly Pick<CollageText, "font" | "words">[] {
+export function captionsAsText({ captions, captionFont }: Pick<CaptionsOfPhotos, "captions" | "captionFont">): readonly WordsInFont[] {
   const words = captions.filter(Boolean).join(" ");
-  return words ? [{ font: captionFont, words: `${words}…` }] : [];
+  return words ? [{ ...inFont(captionFont), words: `${words}…` }] : [];
 }
 
 /**
@@ -368,7 +369,7 @@ function turned(x: number, y: number, degrees: number): [number, number] {
 }
 
 /** A line that is too long gets smaller first, and then its end is left out. */
-function fitted(words: string, font: TextFont, place: CaptionPlace): Letters {
+function fitted(words: string, font: FontForAll, place: CaptionPlace): Letters {
   const line = lineOf(words, font);
   const share = (place.width * EM) / place.size / (line.width + PADDING * 2);
   if (share >= SMALLEST) return { lines: [line], size: place.size * Math.min(1, share) };
@@ -380,23 +381,23 @@ function fitted(words: string, font: TextFont, place: CaptionPlace): Letters {
  * Draws them over the photos. Letters smaller than `least` pixels of the context can't be read, so then a line as long as
  * they are stands for them. A saved picture has no `least`.
  */
-export function drawCaptions(context: Context, captions: readonly PlacedCaption[], font: TextFont, view: View, least = 0): void {
+export function drawCaptions(context: Context, captions: readonly PlacedCaption[], font: FontForAll, view: View, least = 0): void {
   const inSight = captions.filter((caption) => isInSight(caption, context.canvas, view));
   if (inSight.length === 0) return;
   context.save();
-  prepareLetters(context, { font });
+  prepareLetters(context, inFont(font));
   drawAll(context, inSight, font, view, least);
   context.restore();
 }
 
 /** Draws one straight, in the middle of a context of its own. */
-export function drawCaptionAlone(context: Context, caption: PlacedCaption, font: TextFont, scale: number, least: number): void {
-  prepareLetters(context, { font });
+export function drawCaptionAlone(context: Context, caption: PlacedCaption, font: FontForAll, scale: number, least: number): void {
+  prepareLetters(context, inFont(font));
   drawAll(context, [{ ...caption, x: 0, y: 0, angle: 0 }], font, { scale, offsetX: context.canvas.width / 2, offsetY: context.canvas.height / 2 }, least);
 }
 
 /** One after the other in the same look, which is much faster than each on its own. */
-function drawAll(context: Context, captions: readonly PlacedCaption[], font: TextFont, view: View, least: number): void {
+function drawAll(context: Context, captions: readonly PlacedCaption[], font: FontForAll, view: View, least: number): void {
   context.fillStyle = WHITE;
   context.beginPath();
   for (const caption of captions) {
@@ -406,7 +407,7 @@ function drawAll(context: Context, captions: readonly PlacedCaption[], font: Tex
     context.roundRect(-width / 2, -height / 2, width, height, RADIUS);
   }
   context.fill();
-  const lineHeight = fontShapes[font].lineHeight * EM;
+  const lineHeight = shapesOf(font).lineHeight * EM;
   const middleOf = ({ lines }: PlacedCaption, i: number) => (i - (lines.length - 1) / 2) * lineHeight;
   // White ones are only on strips.
   for (const ink of [INK, WHITE]) {
@@ -424,7 +425,7 @@ function drawAll(context: Context, captions: readonly PlacedCaption[], font: Tex
       moveTo(context, caption, caption.size / EM, view);
       caption.lines.forEach(({ words, width, rightToLeft }, i) => {
         context.direction = rightToLeft ? "rtl" : "ltr";
-        context.fillText(words, -width / 2, middleOf(caption, i) + fontShapes[font].baseline * EM);
+        writeLetters(context, "fillText", inFont(font), words, -width / 2, middleOf(caption, i) + shapesOf(font).baseline * EM);
       });
     }
   }
