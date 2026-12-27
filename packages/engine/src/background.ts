@@ -136,6 +136,9 @@ export const surfaceColors = {
 export type SurfaceName = keyof typeof surfaceColors;
 export const surfaceNames = Object.keys(surfaceColors) as readonly SurfaceName[];
 
+/** Where the paper right of its rings begins, and where the middle of the canvas is, in centimeters of the drawing across. */
+export const notebookPaper = { left: 2.35, middle: 8 };
+
 /** Wood, stone, cloth, paper or ground, as if it was photographed. The surface itself is part of the program, as patterns are, and so sharp at every size. */
 export interface SurfaceBackground {
   readonly kind: "surface";

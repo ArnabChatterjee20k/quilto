@@ -75,9 +75,11 @@ export const MORE_LIGHT_FORMAT = 29;
 export const IN_ROWS_FORMAT = 30;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
 export const LYING_PRINTS_FORMAT = 32;
-export const NEWEST_FORMAT = LYING_PRINTS_FORMAT;
+/** Prints that are put down in another way than the first one, which older versions would show in that. */
+export const PUT_DOWN_FORMAT = 35;
+export const NEWEST_FORMAT = PUT_DOWN_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [25, 28, 31];
+const OTHERS_FORMATS: readonly number[] = [25, 28, 31, 33, 34];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -113,6 +115,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   // Layout and stickers are each page's own. All pages share the background and how photos look.
   const allPages: readonly (Partial<Page> | null | undefined)[] = [{ layout, stickers } as Partial<Page>, ...[pages?.before, pages?.after].flatMap((some): readonly (Partial<Page> | null)[] => (Array.isArray(some) ? some : []))];
   const layouts = allPages.map((page) => page?.layout);
+  if (layouts.some((one) => one?.kind === "scatter" && one.prints && one.prints !== true)) return PUT_DOWN_FORMAT;
   if ((background?.kind === "surface" && LATER_SURFACES.includes(background.surface)) || photoStyle?.shadow?.lying || layouts.some((one) => one?.kind === "scatter" && one.prints)) return LYING_PRINTS_FORMAT;
   const known = parseStickers(stickers ?? []).stickers;
   const isOfPrints = ({ drawing, fromPreset }: CollageSticker) => fromPreset || stickerDrawings[drawing].group === "desk";

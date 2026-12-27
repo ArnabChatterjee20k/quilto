@@ -40,6 +40,11 @@ const ALONE = { width: 0.82, height: 0.88, area: 0.52 };
 /** How much larger the prints of one row can be than those of another. */
 const MOST_LARGER = 1.32;
 
+/** Where a row has room beside its prints, those that are lower than the others grow by up to this. */
+const MOST_GROWN = 1.35;
+/** One row fills a wide canvas better than two with nothing beside them, also when its prints are a little smaller. */
+const ONE_ROW_COUNTS = 1.2;
+
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 /** Every number gets another one from 0 to 1, spread evenly. */
 const spread = (i: number) => (0.35 + i * 0.6180339887) % 1;
@@ -109,7 +114,7 @@ export function layPrints(photos: readonly Photo[], x: number, y: number, width:
   }
 
   // All about as large, however long they are. For a square print with sides of 1.
-  const sizes = ratios.map((ratio, i) => {
+  let sizes = ratios.map((ratio, i): readonly [number, number] => {
     const degrees = (angles[i] = turnOf(i, photos.length, way, way.turns[1]));
     return turnedSize(Math.sqrt(ratio), 1 / Math.sqrt(ratio), degrees);
   });
@@ -120,7 +125,14 @@ export function layPrints(photos: readonly Photo[], x: number, y: number, width:
       return { prints, across: prints.reduce((sum, i) => sum + sizes[i]![0], 0) - overlap * (count - 1), down: Math.max(...prints.map((i) => sizes[i]![1])) };
     });
   };
-  let best: { readonly rows: ReturnType<typeof rowsWith>; readonly scales: readonly number[]; readonly covered: number } | undefined;
+  /** How much each print of a row grows. The first way keeps to what it has always been. */
+  const grownIn = ({ prints, across, down }: ReturnType<typeof rowsWith>[number], scale: number): readonly number[] => {
+    const most = prints.map((i) => (putDown === true ? 1 : Math.min(MOST_GROWN, down / sizes[i]![1])));
+    const more = prints.reduce((sum, i, at) => sum + sizes[i]![0] * (most[at]! - 1), 0);
+    const part = more > 0 ? Math.min(1, Math.max(0, width / scale - across) / more) : 0;
+    return most.map((each) => 1 + (each - 1) * part);
+  };
+  let best: { readonly counts: readonly number[]; readonly grown: readonly number[]; readonly scales: readonly number[]; readonly covered: number } | undefined;
   for (const counts of rowsOf(photos.length)) {
     // One print above five others leaves a hole beside it. The first way keeps to what it has always been.
     if (putDown !== true && Math.max(...counts) > Math.min(...counts) + 1) continue;
@@ -135,10 +147,14 @@ export function layPrints(photos: readonly Photo[], x: number, y: number, width:
       if (tallWith(scalesFor(middle)) <= height) fits = middle;
       else tooLarge = middle;
     }
-    const scales = scalesFor(fits), covered = scales.reduce((sum, each, row) => sum + each * each * counts[row]!, 0);
-    if (!best || covered > best.covered) best = { rows, scales, covered };
+    const scales = scalesFor(fits), grown = rows.map((row, at) => grownIn(row, scales[at]!));
+    const all = scales.reduce((sum, each, row) => sum + each * each * grown[row]!.reduce((of, one) => of + one * one, 0), 0);
+    const covered = putDown !== true && rows.length === 1 ? all * ONE_ROW_COUNTS : all;
+    if (!best || covered > best.covered) best = { counts, grown: grown.flat(), scales, covered };
   }
-  const { rows: chosen } = best!, scales = best!.scales.map((scale) => scale * way.size);
+  const { grown } = best!;
+  sizes = sizes.map(([wide, tall], i) => [wide * grown[i]!, tall * grown[i]!]);
+  const chosen = rowsWith(best!.counts), scales = best!.scales.map((scale) => scale * way.size);
   const allDown = chosen.reduce((sum, { down }, row) => sum + (down - (row ? overlap : 0)) * scales[row]!, 0);
   /** Those that lie by themselves also share the room that is left. */
   const share = (spare: number, count: number) => (way.size < 1 ? spare / (count + 1) : 0);
@@ -153,7 +169,7 @@ export function layPrints(photos: readonly Photo[], x: number, y: number, width:
     prints.forEach((i, at) => {
       const [wide, tall] = sizes[i]!;
       const loose = ((down - tall) * scale) / 2 + (chosen.length === 1 ? above * outOfLine : 0);
-      put(i, left + (wide * scale) / 2, top + (down * scale) / 2 + (at % 2 ? 1 : -1) * loose * (0.75 + 0.25 * spread(i)), Math.sqrt(ratios[i]!) * scale);
+      put(i, left + (wide * scale) / 2, top + (down * scale) / 2 + (at % 2 ? 1 : -1) * loose * (0.75 + 0.25 * spread(i)), Math.sqrt(ratios[i]!) * grown[i]! * scale);
       left += (wide - overlap) * scale + beside;
     });
     top += down * scale;

@@ -1,5 +1,6 @@
+import { notebookPaper } from "./background.ts";
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
-import type { Collage, Layout, Photo, Placements, ShapeLayout, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
+import type { Collage, Layout, Photo, Placements, PrintsPutDown, ShapeLayout, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
 import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
@@ -100,6 +101,16 @@ function roomFor(collage: Collage, count: number) {
   return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(fitted(untitled, collage, count)) : shapeOf(area) };
 }
 
+/** In a notebook, what is stuck in lies on the paper: beside the rings, and closer to the other edges. Unchanged where the page is turned or so small that little would be left of it. */
+function onPaper(area: Area, { background, canvas, titleRoom }: Collage, prints: PrintsPutDown | true): Area {
+  if (prints !== "stuck in" || !("kind" in background) || background.kind !== "surface" || background.surface !== "notebook") return area;
+  const angle = (Math.abs(background.angle % 360) * Math.PI) / 180;
+  const left = canvas.width / 2 + (notebookPaper.left - notebookPaper.middle) * background.centimeter / Math.cos(angle) + (canvas.height / 2) * Math.tan(angle);
+  if (!(Math.cos(angle) > 0.9) || !(left > area.x) || left > canvas.width * 0.45) return area;
+  const less = area.x * 0.4, { top, bottom } = stripsOf(titleRoom), [above, below] = [top?.height ? 0 : less, bottom?.height ? 0 : less];
+  return { x: left, y: area.y - above, width: area.x + area.width + less - left, height: area.height + above + below };
+}
+
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
   const count = photos.length;
   const placements = new Float32Array(count * 4);
@@ -123,9 +134,9 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       const edgeOf = (strip: TitleStrip | undefined, edge: number) => (strip?.keepsCornersOut && strip.height > 0 ? edge : undefined);
       return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => {
         if (!layout.prints) return scatterPhotos(photos, shape, margin, top + above, width, height - above - below);
-        const [y, tall] = [top + above, height - above - below];
-        const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, shape)), count, margin, y, width, tall, 0);
-        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, layout.prints, inRows);
+        const { x, y, width: wide, height: tall } = onPaper({ x: margin, y: top + above, width, height: height - above - below }, collage, layout.prints);
+        const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, (shape * (wide / tall)) / (width / (height - above - below)))), count, x, y, wide, tall, 0);
+        return layPrints(photos, x, y, wide, tall, visiblePhotoStyle(collage.photoStyle).frame, layout.prints, inRows);
       });
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)

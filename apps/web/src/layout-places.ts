@@ -125,9 +125,13 @@ const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / 
 const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.length === others.length
   && some.every((photo, i) => photo === others[i] || (photo.id === others[i]!.id && photo.width === others[i]!.width && photo.height === others[i]!.height && photo.placeShape === others[i]!.placeShape));
 
+/** What prints are stuck in lies beside the rings, so it changes where they are. */
+const pageUnder = ({ layout, background }: CollageChoices) =>
+  layout.kind === "scatter" && layout.prints === "stuck in" && background.kind === "surface" && background.surface === "notebook" ? [background.centimeter, background.angle] : undefined;
+
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room];
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room, pageUnder(choices)];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
