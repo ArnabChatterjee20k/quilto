@@ -116,7 +116,7 @@ export async function readCollageFile(size: number, read: (start: number, end: n
 }
 
 /** Before the text is parsed. */
-function isTooDeep(text: Uint8Array): boolean {
+export function isTooDeep(text: Uint8Array): boolean {
   let depth = 0;
   let isInWords = false;
   for (let i = 0; i < text.length; i++) {
