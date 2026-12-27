@@ -950,6 +950,7 @@ test.describe("on a phone", () => {
       return { y: edge.parentElement!.getBoundingClientRect().y + new DOMMatrix(transform).f, width: parseFloat(width), height: parseFloat(height) };
     });
     const seen = () => page.locator("#stage > .message:visible").evaluateAll((all) => all.map(({ id }) => id));
+    // One that Quilto itself doesn't look at again here, and long.
     const note = "2 people are cut off at the edge of their places, and 3 more are only half in sight in the photos of this collage.";
 
     const open = (part: string) => page.locator(part).locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
@@ -964,10 +965,10 @@ test.describe("on a phone", () => {
       expect(await collage(), size).toEqual(before);
       await show("saving-result");
 
-      await show("everybody-note", note);
+      await show("kept-note", size === "Banner 2:1" ? "2 people are cut off." : note);
       await settled();
       const withNote = await collage();
-      expect(withNote.y + withNote.height).toBeLessThanOrEqual((await boxOf(page, "#everybody-note")).y);
+      expect(withNote.y + withNote.height).toBeLessThanOrEqual((await boxOf(page, "#kept-note")).y);
       if (size === "Banner 2:1") expect(withNote).toEqual(before); // There is room enough below it.
       else expect(withNote.width).toBeLessThan(before.width);
       // Each next one takes the place of the one before, which is back when it goes.
@@ -983,9 +984,9 @@ test.describe("on a phone", () => {
       expect(await seen()).toEqual(["saving-result"]);
       await show("saving-result");
       await settled();
-      expect(await seen()).toEqual(["everybody-note"]);
+      expect(await seen()).toEqual(["kept-note"]);
       expect(await collage(), size).toEqual(withNote);
-      await show("everybody-note");
+      await show("kept-note");
       await settled();
       expect(await collage(), size).toEqual(before);
     }

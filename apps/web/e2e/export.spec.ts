@@ -1181,29 +1181,33 @@ test.describe("on a touch screen", () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
 
   test("the collage keeps its size until the last finger is up", async ({ page }) => {
-    await withClock(page);
     await choose(page, await generatePhotos(page, photos));
     // A tall collage, because a wide one has room to spare above and below it.
     await page.locator("#panel-choice [value=settings]").click();
     await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
-    await saveInStillClock(page, "Full quality");
-    await expect(page.locator("#saving-result")).toBeVisible();
-    await page.clock.runFor(100); // The collage gets smaller.
-    const smaller = await zoom.textContent();
+    // Of several lines, because a short one leaves the collage its size.
+    const note = (text: string) => page.locator("#kept-note").evaluate((message: HTMLElement, text) => {
+      message.querySelector(":scope > span")!.textContent = text;
+      message.hidden = text === "";
+    }, text);
+    await page.waitForTimeout(300);
+    const usual = (await zoom.textContent())!;
+    await note("Some of these photos lie on their side, and nobody can say which of them were meant to be like that and which were not. ".repeat(2));
+    await expect(zoom).not.toHaveText(usual);
+    await page.waitForTimeout(200);
+    const smaller = (await zoom.textContent())!;
     const session = await page.context().newCDPSession(page);
     const { x, y } = (await page.locator("#stage").boundingBox())!;
     const fingers = [{ x: x + 40, y: y + 40, id: 0 }, { x: x + 120, y: y + 40, id: 1 }];
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: fingers.slice(0, 1) });
-    await page.clock.runFor(6000);
-    await expect(page.locator("#saving-result")).toBeHidden();
-    await page.clock.resume();
-    await page.waitForTimeout(200);
-    await expect(zoom).toHaveText(smaller!);
+    await note("");
+    await page.waitForTimeout(300);
+    await expect(zoom).toHaveText(smaller);
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(zoom).not.toHaveText(smaller!);
+    await expect(zoom).toHaveText(usual);
   });
 
   test("once Redo has brought the collage back, a failed save has its usual message", async ({ page }) => {
