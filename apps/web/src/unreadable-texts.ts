@@ -1,4 +1,4 @@
-import { isSame } from "@quilto/engine";
+import { isSame, wholeCanvas } from "@quilto/engine";
 import type { Background, CollageText, Color, Point } from "@quilto/engine";
 import { colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import { shaded } from "./light-and-shadow.ts";
@@ -31,6 +31,31 @@ export function isLostOnBackground({ color, backing }: CollageText, words: reado
       if (!isOnPhoto(x, y, placements, angles) && !onStickers.some((frame) => isIn(frame, x, y))) beside += word.width;
     }
   return beside > seen * MOST_ON_BACKGROUND;
+}
+
+/** With more of a text on places as light as its letters, most of its words are lost. */
+const MOST_ON_SAME_LIGHT = 0.5;
+
+/** The collage without its texts, stickers and light, as wide as `wholeCanvas`. */
+export type BehindTexts = Pick<ImageData, "width" | "height" | "data">;
+
+/** Whether most of the letters are about as light or dark as what is behind them, on photos too. Something behind the letters makes them clear, and nobody knows a sticker's colors. */
+export function isLostWhereItIs({ color, backing }: CollageText, words: readonly WordFrame[], { collage, stickers }: Pick<Picture, "collage" | "stickers">, behind: BehindTexts): boolean {
+  if (backing.kind !== "none") return false;
+  const { canvas, within } = collage;
+  const scale = behind.width / wholeCanvas(collage).width;
+  const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
+  let [seen, lost] = [0, 0];
+  for (const word of words)
+    for (const { x, y } of word.hasEmoji ? [] : pointsOn(word)) {
+      if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue;
+      seen += word.width;
+      if (onStickers.some((frame) => isIn(frame, x, y))) continue;
+      const [column, row] = [Math.min(behind.width - 1, Math.floor((x + (within?.x ?? 0)) * scale)), Math.min(behind.height - 1, Math.floor((y + (within?.y ?? 0)) * scale))];
+      const [red, green, blue, alpha] = behind.data.subarray((row * behind.width + column) * 4) as unknown as [number, number, number, number];
+      if (alpha > 127 && contrast(color, [red / 255, green / 255, blue / 255, 1]) < READABLE_CONTRAST) lost += word.width;
+    }
+  return lost > seen * MOST_ON_SAME_LIGHT;
 }
 
 /** Which part of a frame has no photo behind it, from 0 to 1. */
