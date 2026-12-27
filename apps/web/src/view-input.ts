@@ -1,5 +1,6 @@
 import type { Point } from "@quilto/engine";
-import { isMac } from "./key-list.ts";
+
+export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 export interface ViewCommands {
   pan(dx: number, dy: number): void;

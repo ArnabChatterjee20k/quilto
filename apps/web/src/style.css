@@ -2189,13 +2189,8 @@ kbd {
   font-size: 0.8125rem;
 }
 
-ui-menu-context-trigger {
+#thing-menu {
   position: fixed;
-  width: 0;
-  height: 0;
-}
-
-#thing-menu-content {
   z-index: 3;
   min-width: 200px;
   max-height: calc(100% - 16px);
@@ -2208,7 +2203,7 @@ ui-menu-context-trigger {
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
 }
 
-#thing-menu-content > ui-menu-item {
+#thing-menu > [role="menuitem"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2218,17 +2213,24 @@ ui-menu-context-trigger {
   border-radius: 8px;
   outline: 0;
   cursor: default;
+  user-select: none;
 }
 
-#thing-menu-content > ui-menu-item[data-highlighted] {
+#thing-menu > :focus {
   background: rgb(255 255 255 / 10%);
 }
 
-#thing-menu-content > ui-menu-item[data-disabled] {
+#thing-menu > [aria-disabled] {
   opacity: 0.45;
 }
 
-#thing-menu-content kbd {
+#thing-menu > hr {
+  margin: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+#thing-menu kbd {
   border: 0;
   padding: 0;
   color: var(--quiet);

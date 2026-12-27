@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-const menu = (page: Page) => page.locator("#thing-menu-content");
+const menu = (page: Page) => page.locator("#thing-menu");
 const inMenu = (page: Page, name: string) => menu(page).getByRole("menuitem", { name });
 const toolbar = (page: Page) => page.locator("#photo-toolbar");
 const zoomLevel = (page: Page) => page.locator("#zoom-level");
@@ -29,7 +29,8 @@ test("a right click on a photo picks it and opens a menu with what its toolbar o
   const box = (await menu(page).boundingBox())!;
   expect(Math.abs(box.x - x) + Math.min(Math.abs(box.y - y), Math.abs(box.y + box.height - y))).toBeLessThan(400);
   const offered = await toolbar(page).locator("[data-photo]:visible:not([data-photo=done])").evaluateAll((all) => all.map((button) => button.getAttribute("aria-label") ?? button.textContent!.replace(/\s+/g, " ").trim()));
-  await expect(menu(page).locator("ui-menu-item > span")).toHaveText(offered);
+  await expect(menu(page).getByRole("menuitem").locator("span")).toHaveText(offered.map((name) => (name === "Colors" ? "Photo colors" : name)));
+  await expect(menu(page).locator("hr + [role=menuitem]")).toContainText("Remove");
   await expect(inMenu(page, "Remove").locator("kbd")).toHaveText("Delete");
   await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
@@ -48,6 +49,33 @@ test("the menu key opens the menu of a picked text, and Edit text leads to its f
   await expect(inMenu(page, "Edit text")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#text-words")).toBeFocused();
+});
+
+test("the menu goes by keys from its first to its last item and back, and gives the focus back", async ({ page }) => {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ContextMenu");
+  await expect(inMenu(page, "Swap")).toBeFocused();
+  for (const [key, name] of [["ArrowUp", "Remove"], ["ArrowDown", "Swap"], ["ArrowDown", "Make large"], ["End", "Remove"], ["Home", "Swap"]] as const) {
+    await page.keyboard.press(key);
+    await expect(inMenu(page, name)).toBeFocused();
+  }
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toBeHidden();
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(toolbar(page)).toBeVisible();
+});
+
+test("the menu stays in the window: beyond its right and lower edge it opens to the other side", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 480 });
+  await page.waitForTimeout(500);
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  for (const [across, down] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.5], [0.7, 0.5]] as const) {
+    await page.mouse.click(x + width * across, y + height * down, { button: "right" });
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page)).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("beside the collage, the browser's own menu comes", async ({ page }) => {

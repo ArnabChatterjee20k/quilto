@@ -557,11 +557,6 @@
         <button type="button" class="quiet accent" data-text="done">Done</button>
       </div>
 
-      <ui-menu id="thing-menu">
-        <ui-menu-context-trigger></ui-menu-context-trigger>
-        <ui-menu-content id="thing-menu-content" aria-label="What to do with it" hidden></ui-menu-content>
-      </ui-menu>
-
       <div id="crop-toolbar" class="message" role="toolbar" aria-label="Crop photo" hidden>
         <ui-slider min="0" max="100" default-value="0">
           <span aria-hidden="true">Zoom</span>
@@ -585,7 +580,7 @@
         <span id="zoom-level"></span>
         <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
         <button type="button" class="quiet" data-zoom="fit" title="Show all of the collage (0)">Fit</button>
-        <button type="button" id="show-keys" class="quiet" title="Show all keys (?)">Keys</button>
+        <button type="button" id="show-keys" hidden class="quiet" title="Show all keys (?)">Keys</button>
       </div>
     </main>
 

@@ -114,7 +114,6 @@ import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captio
 import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
-import { createKeyList, isDialogOpen, isInTextField } from "./key-list.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
@@ -127,7 +126,7 @@ import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
 import { noteUnkeptBackground, takeLostBackground } from "./unkept-background.ts";
 import { partBesidePhotos } from "./unreadable-texts.ts";
-import { listenForViewInput } from "./view-input.ts";
+import { isMac, listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
@@ -1289,9 +1288,8 @@ const noteOpened = listenForBack([
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, scroll, zoom, fit }, textPicking);
-// After all else, because the toolbars offer the same. Without it, the browser's own menu comes.
-void sectionsReady.then(() => import("./thing-menu.ts")).then(({ createThingMenu }) => createThingMenu(canvas, (at) => (allPhotos.isOpen ? undefined : textPicking.pickForMenu(at))), () => {});
-createKeyList();
+// After all else, because the toolbars offer the same. Without the menu, the browser's own comes.
+void sectionsReady.then(() => import("./keys-and-menu.ts")).then(({ listenForMore }) => listenForMore(canvas, isMac, allPhotos, textPicking), () => {});
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
@@ -1370,11 +1368,6 @@ addEventListener("keydown", (event) => {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
-  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "s") {
-    if (!isDialogOpen()) element("export").click(); // The browser would save the web page.
-  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "a") {
-    if (isInTextField(event.target)) return;
-    if (allPhotos.isOpen && !allPhotos.isLooking && !isDialogOpen()) allPhotos.tickAll(); // The browser would mark all words of the page.
   } else if ((key === "pageup" || key === "pagedown") && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
     // Elsewhere they scroll or move a slider.
     if (editing.choices.pages === null || allPhotos.isOpen || !(event.target === document.body || (event.target as HTMLElement).closest("#collage, #page-strip, #preset-strip, header"))) return;

@@ -221,6 +221,7 @@ export function createPhotoPicking(
   function sizeChange(id: string): { size: "large" | "small"; whyNot?: string } {
     const shape = shapeIn(editing.choices);
     if (shape) return { size: "large", whyNot: `A large photo would take your ${nameOfShape(shape)} away. With Swap, it can go to a larger place.` };
+    if (isMosaic()) return { size: "large", whyNot: "A large photo would take your photomosaic away. For one, choose the layout Large photos." };
     const large = largePhotos();
     const most = mostLarge(shown.count);
     if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
