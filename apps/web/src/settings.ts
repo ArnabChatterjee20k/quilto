@@ -11,6 +11,8 @@ import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import { createFramesSection } from "./frames-section.ts";
+import type { FramesOf } from "./frames-section.ts";
 import type { FrameWords } from "./frame-kinds.ts";
 import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
 import type { CollageInLight } from "./light-and-shadow-panel.ts";
@@ -57,6 +59,8 @@ export interface Settings {
   show(choices: CollageChoices, drawn: DrawnLayout): void;
   /** Opens the field of these words on the frame around the collage. */
   typeOnFrame(id: FrameWords["id"]): void;
+  /** Opens the section Frames at those around each photo, or at the one around the collage. */
+  openFrames(side: FramesOf): void;
   /** Opens the field for the number or letters that photos form. */
   writeLetters(): void;
   /** As its button in Layout does. */
@@ -151,7 +155,8 @@ export function createSettings(
   const shapePanel = createShapePanel(editing, otherCanvas, arrowDates);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
   const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
-  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
+  const framesSection = createFramesSection();
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags, framesSection);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // Last, when the panels have filled their sections, so it moves only once.
@@ -201,6 +206,7 @@ export function createSettings(
 
   return {
     typeOnFrame: collageFramePanel.startTyping,
+    openFrames: framesSection.open,
     changesInDrags,
     joinDrags,
     writeLetters: () => shapePanel.write(),
@@ -289,6 +295,7 @@ export function createSettings(
       photoStylePanel.show(choices, shape, isCut);
       adjustPanel.show(choices, photoCount, placements, shape);
       collageFramePanel.show(choices);
+      framesSection.show(choices);
       lightAndShadowPanel.show(choices);
       backgroundPanel.show(choices);
     },

@@ -1,6 +1,7 @@
 import { chromium, expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 const USUAL = 16; // What browsers have when nobody changed it.
@@ -96,11 +97,10 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
         for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
         expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
       }
-      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Photo frame", "Fine-tune"] : []) {
+      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Fine-tune"] : []) {
         await panel(page, "Filters");
-        await page.locator("#filter-parts").getByRole("radio", { name: part }).click();
+        if (part !== "Filters") await page.locator("#photo-colors-section .adjust > summary", { hasText: part }).click();
         expect.soft(await faults(page), part).toEqual([]);
-        await expect.soft(page.locator("#filter-parts").getByRole("radio", { name: "Fine-tune" }), part).toBeInViewport({ ratio: 1 });
         await expect.soft(page.locator("#panel-choice").getByRole("radio", { name: "Stickers" }), part).toBeInViewport({ ratio: 1 });
       }
       expect(await letterSize(page, "#preset-groups ui-segmented-control-item")).toBeCloseTo(14 * grown, 1);
@@ -382,3 +382,15 @@ for (const size of [{ width: 320, height: 568 }, { width: 480, height: 320 }])
           }, canShare), `${percent} %`).toEqual([]);
       });
   });
+
+test("with letters twice as large on a small phone, the way to the border of photo frames ends where its slider is in sight", async () => {
+  await inBrowserWith(2 * USUAL, sizes[0]!, async (page) => {
+    await addPhotos(page);
+    await openFrames(page, "Each photo");
+    await page.locator("#frame").getByRole("radio", { name: "Print" }).tap();
+    await page.locator("#to-border").tap();
+    await expect(page.locator("#frame-width-row [type=range]")).toBeFocused();
+    await page.waitForTimeout(500); // Time for what scrolls after the section has opened.
+    await expect(page.locator("#frame-width-row")).toBeInViewport({ ratio: 0.99 });
+  });
+});

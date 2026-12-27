@@ -705,10 +705,10 @@ export function createPresetStrip(
     wait();
   }
 
-  /** For you shows it with a light, a filter or a frame that the collage doesn't have. */
+  /** For you shows it with a light, a filter or a frame that the collage doesn't have. Not where the person chose another. */
   function isUnfinished(presetId: string): boolean {
-    const finish = groups.value === FOR_YOU ? finishedLooks.get(presetId) : undefined;
-    return finish !== undefined && !shown.keepBackground && !hasFinish(finish, shown);
+    const finish = groupList.value === FOR_YOU ? finishedLooks.get(presetId) : undefined;
+    return finish !== undefined && finishedWith(finish, shown, {}) !== undefined && !hasFinish(finish, shown);
   }
 
   /** The row can't mark a preset of another group, and would leave the mark where it was. */

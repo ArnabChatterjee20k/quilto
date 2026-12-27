@@ -39,8 +39,8 @@ test("a photo alone chooses the size once, which is no step, and photos that com
 
 test("a size that somebody chose stays, also after a reload", async ({ page }) => {
   await add(page, [upright]);
-  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
-  await page.getByRole("radio", { name: "Photo 3:2" }).click();
+  await page.locator("#size-section > summary").click();
+  await page.locator("#size").getByRole("radio", { name: "Photo 3:2" }).click();
   await expect(size(page)).toHaveText("Photo 3:2");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
@@ -62,13 +62,13 @@ test("suggestions begin with the first and leave out what the collage has, and t
   expect(labels.filter((label) => /^Gallery|row|column|grid|side by side/i.test(label))).toEqual([]);
 
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("button", { name: "New collage" }).click();
   await expect(page.locator("#photo-count")).toBeHidden();
   await add(page, [wide]);
   await expect(group(page, "For you")).toBeChecked();
   await group(page, "All").click();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("button", { name: "New collage" }).click();
   await expect(page.locator("#photo-count")).toBeHidden();
   await add(page, [wide]);
   await page.waitForTimeout(500);
@@ -97,16 +97,16 @@ test("a finished look is marked only while the collage has its light, filter or 
 });
 
 const portrait: PhotoSpec = { ...upright, name: "portrait.jpg", face: [0.5, 0.42, 0.3] };
-const others = Array.from({ length: 40 }, (_, i): PhotoSpec => ({ name: `${i}.jpg`, width: 300, height: 200, color: `hsl(${i * 37} 50% ${30 + (i % 5) * 10}%)` }));
+const others = Array.from({ length: 110 }, (_, i): PhotoSpec => ({ name: `${i}.jpg`, width: 300, height: 200, color: `hsl(${i * 37} 50% ${30 + (i % 5) * 10}%)` }));
 for (const hasFitting of [true, false]) test(hasFitting ? "one picture made of all takes a photo whose face the size leaves whole" : "without one, turning the collage is offered right below it", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await add(page, [portrait, ...(hasFitting ? [{ ...wide, name: "across.jpg", face: [0.5, 0.45, 0.14] as const }] : []), ...others]);
   await group(page, "For you").click();
   const idea = page.locator("#preset-strip button", { hasText: "One picture made of all" });
   await expect(idea).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(3000); // All faces.
   await idea.click();
-  await expect(page.locator("#mosaic-note")).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator("#mosaic-note")).toBeHidden({ timeout: 60_000 });
   const note = page.locator("#turn-note");
   if (hasFitting) {
     await expect(page.locator("#formed-photos input:checked")).toHaveAttribute("aria-label", "across.jpg");
