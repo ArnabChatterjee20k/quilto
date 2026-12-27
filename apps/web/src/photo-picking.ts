@@ -176,7 +176,7 @@ export function createPhotoPicking(
   /** On a phone, what is needed less often is behind More. The styles decide where that is. */
   const putButtons = () => {
     const isShort = getComputedStyle(toolbar).getPropertyValue("--has-more") !== "";
-    const isTight = isShort && !wayBack.hidden && toolbar.parentElement!.clientWidth < 350; // With seven, the letters would be too small.
+    const isTight = isShort && !wayBack.hidden && toolbar.parentElement!.clientWidth < 360; // With seven, the letters would be too small.
     if (isShort === more.hasChildNodes() && isTight === more.contains(cropButton)) return;
     showMore(false);
     moreButton.before(...(isTight ? [button("replace")] : [cropButton, button("replace")]));
