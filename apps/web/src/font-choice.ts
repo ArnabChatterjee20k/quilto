@@ -9,11 +9,13 @@ const usualFonts: readonly TextFont[] = ["montserrat", "fraunces", "caveat", "an
 
 export interface FontChoice {
   show(font: TextFont): void;
+  /** Those that can be seen, on their buttons or in use. */
+  readonly shown: readonly TextFont[];
 }
 
-/** Four fonts, and a button below them that shows all, in their usual order. They stay open for the visit. */
-export function createFontChoice(control: HTMLElementTagNameMap["ui-segmented-control"]): FontChoice {
-  const items = textFonts.map((font) => {
+/** Four fonts, and a button below them that shows the others after them. They stay open for the visit. */
+export function createFontChoice(control: HTMLElementTagNameMap["ui-segmented-control"], onOpen?: () => void): FontChoice {
+  const items = [...usualFonts, ...textFonts.filter((font) => !usualFonts.includes(font))].map((font) => {
     const item = document.createElement("ui-segmented-control-item");
     item.value = font;
     item.textContent = "Aa";
@@ -47,6 +49,7 @@ export function createFontChoice(control: HTMLElementTagNameMap["ui-segmented-co
     isOpen = !isOpen;
     showItems();
     mark();
+    if (isOpen) onOpen?.();
   });
   showItems();
 
@@ -54,6 +57,9 @@ export function createFontChoice(control: HTMLElementTagNameMap["ui-segmented-co
     show(font) {
       inUse = font;
       mark();
+    },
+    get shown() {
+      return isOpen ? textFonts : [...new Set([...usualFonts, inUse])];
     },
   };
 }

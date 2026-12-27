@@ -13,7 +13,7 @@ import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
 import { EDGE } from "./sticker-drawing.ts";
-import { isTyping, loadShownFonts } from "./text-panel.ts";
+import { isTyping, loadFonts } from "./text-panel.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
@@ -98,7 +98,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     if (!event.repeat) element("collage").focus({ preventScroll: true });
   });
   element("stop-writing").addEventListener("click", () => field.blur());
-  const fontChoice = createFontChoice(font);
+  const fontChoice = createFontChoice(font, () => loadFonts(fontChoice.shown, true));
   font.addEventListener("valuechange", ({ detail }) => {
     const words = picking.pickedSticker?.words;
     if (words) picking.changeSticker("Font", { words: { ...words, font: detail.value as TextFont } });
@@ -116,9 +116,10 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     const text = sticker.words?.text ?? "";
     // While someone types, a space at the end stays.
     if (document.activeElement === field ? usableCaption(field.value) !== text : field.value !== text) field.value = text;
-    if (font.hidden && sticker.words) loadShownFonts(true);
+    const wasHidden = font.hidden;
     font.hidden = !sticker.words;
     fontChoice.show(fontOf(sticker));
+    if (wasHidden && sticker.words) loadFonts(fontChoice.shown, true);
   }
 
   function showGroup(name: (typeof stickerGroups)[number]): void {

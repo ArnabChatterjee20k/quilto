@@ -226,7 +226,7 @@ describe("readCollage", () => {
   });
 
   it("doesn't open what only another newer version has", () => {
-    expect([9, 14, 16, 18, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32].filter(isTooNew)).toEqual([25, 28, 31]);
+    expect([9, 14, 16, 18, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32].filter(isTooNew)).toEqual([25, 28]);
     expect(readCollage({ ...stored, format: 25 }, pictures)).toEqual({ kind: "newer" });
   });
 
@@ -557,7 +557,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [25, 28, 31]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [25, 28, 33]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {

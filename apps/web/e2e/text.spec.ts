@@ -42,6 +42,7 @@ test("four fonts show at first, and the button below them names another one in u
   await expect(more).toBeFocused();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await expect(fonts).toHaveCount(14);
+  expect((await namesShown()).slice(0, 4)).toEqual(usual); // They stay where they were.
   await page.locator("#text-font").getByRole("radio", { name: "Kalam" }).click();
   await expect(more).toHaveText("More fonts Kalam");
   await page.keyboard.press("Escape");
@@ -59,6 +60,15 @@ test("four fonts show at first, and the button below them names another one in u
   await expect(fonts.first()).toBeFocused(); // Keys still reach the row while none of the four is in use.
   await more.click();
   await expect(page.locator("#text-font").getByRole("radio", { name: "Kalam" })).toBeChecked();
+});
+
+test("opening Text gets only the fonts that it shows", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => void asked.push(request.url()));
+  await page.locator("#text-section > summary").click();
+  for (const font of [/caveat[^/]*woff2/, /fraunces[^/]*woff2/]) await expect.poll(() => asked.some((url) => font.test(url))).toBe(true);
+  await page.waitForLoadState("networkidle");
+  expect(asked.filter((url) => /cormorant[^/]*woff2/.test(url))).toEqual([]); // The only one that no look has.
 });
 
 test("a long text or a long word stays in one line of its section's heading", async ({ page }) => {

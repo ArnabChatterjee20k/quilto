@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { changeText, isSame, maxUndoSteps, textFonts, textLimits } from "@quilto/engine";
+import { changeText, isSame, maxUndoSteps, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, EditStep, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -90,7 +90,7 @@ export function createTextPanel(
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
   const loadForButtons = (retries: boolean) => {
-    if (section.open) loadShownFonts(retries);
+    if (section.open) loadFonts(fontChoice.shown, retries);
   };
   // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
   onOpenOrClose(section, () => {
@@ -101,7 +101,7 @@ export function createTextPanel(
     showLooks();
   });
   addEventListener("online", () => loadForButtons(true));
-  const fontChoice = createFontChoice(font);
+  const fontChoice = createFontChoice(font, () => loadForButtons(true));
 
   function startTyping(instead = false): void {
     showPanel("text");
@@ -221,7 +221,7 @@ export function createTextPanel(
   const missingNote = element("font-missing");
   function showMissingFont({ id, font, words }: CollageText): void {
     const isMissing = isFontMissing([{ font: awaitedFonts.get(id)?.name ?? font, words }]);
-    const areSomeMissing = isMissing || (section.open && isFontMissing(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS }))));
+    const areSomeMissing = isMissing || (section.open && isFontMissing(fontChoice.shown.map((font) => ({ font, words: LETTERS_ON_BUTTONS }))));
     const note = isMissing ? "This font needs a connection the first time. Until then, it looks different." : areSomeMissing ? "Some fonts need a connection the first time. Until then, they look different." : "";
     if (missingNote.textContent !== note) missingNote.textContent = note;
     missingNote.hidden = note === "";
@@ -410,8 +410,8 @@ export function createTextPanel(
 }
 
 /** Until then, and if it fails, the buttons show the device's fonts. */
-export function loadShownFonts(retries: boolean, words = ""): void {
-  void loadTextFonts(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
+export function loadFonts(fonts: readonly TextFont[], retries: boolean, words = ""): void {
+  void loadTextFonts(fonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
 }
 
 /** The value next to the closed section's title. */
