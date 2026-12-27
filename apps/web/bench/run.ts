@@ -49,9 +49,11 @@ const MOVING_STEP_TARGET_MS = 8;
 /**
  * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Twelve runs on six machines at GitHub, with five
  * kinds of processors, gave 0.50 to 0.59 for a frame and 3.8 to 4.7 for the layouts. With the shapes in every photo's shader (#1464), a frame
- * took 0.59 to 0.77. Raise one only for something that is worth it, and say so.
+ * took 0.59 to 0.77. Until December 2026, zooming followed panning by the wheel, which left the collage aside, so half of the frames were
+ * mostly empty. Now all of them show the collage: two runs gave 1.39 and 1.43, and the version before takes as long when it is measured
+ * like this. Raise one only for something that is worth it, and say so.
  */
-const MOST_FRAME_COST = 0.68;
+const MOST_FRAME_COST = 1.65;
 const MOST_LAYOUT_COST = 5.3;
 /** In times of the middle one of all layouts, because one that got slower hardly shows in their sum. In 8 runs on two kinds of machines, the slowest took 1.23 times as long. */
 const MOST_FOR_ONE_LAYOUT = 1.5;
