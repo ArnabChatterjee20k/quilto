@@ -227,7 +227,12 @@ test("only another open page is no change: the collage file still has it all, an
 
 test("Make again finds the page that was saved after it was moved, and isn't there once it is gone", async ({ page }) => {
   test.setTimeout(150_000);
-  await page.addInitScript(() => (navigator.canShare = () => true));
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    // The message would go by itself after so long, which a busy computer needs for the steps below.
+    const { setTimeout } = window;
+    window.setTimeout = ((act: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 12_000 ? 0 : setTimeout(act, ms, ...rest))) as typeof window.setTimeout;
+  });
   await start(page, [2, 3, 4]);
   await spread(page, 3);
   await pagesOf(page).nth(2).click();

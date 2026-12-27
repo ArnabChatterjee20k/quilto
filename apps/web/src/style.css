@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #choose-paper, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -351,6 +351,10 @@ ui-dialog-content:not([data-video]) > #video-choices {
   justify-content: center;
   min-height: 44px;
   border: 0;
+}
+
+#export-kind[inert] {
+  visibility: hidden;
 }
 
 #video-choices {
@@ -537,7 +541,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 #export-pages-note:empty,
 #notes-page:empty,
 /* It is about the notes below it. */
-ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
+ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
 #jpeg-note:empty,
 #print-note:empty,
 #faces-note:empty,
@@ -557,7 +561,6 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
 }
 
 #show-soft-photo,
-#choose-paper,
 #blur-background,
 #show-cut-faces,
 #show-text {
@@ -570,12 +573,66 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
   font-size: 0.75rem;
 }
 
-#collage-file {
+/* The note and the button beside each other if both fit in one line. */
+#print-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+#print-line:not(:has(> :not([hidden], :empty))) {
+  display: none;
+}
+
+.folded > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* Long words must not make it wider. */
+  gap: 18px;
+}
+
+.folded > summary .note {
+  display: block;
+}
+
+#collage-file > div {
   justify-items: start;
   gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--edge);
+}
+
+.folded > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.folded[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* The text below says it too. */
+#collage-file[open] > summary .note {
+  display: none;
+}
+
+/* Elsewhere there is room for all of it. The same as in `exporting.ts`. */
+@media (width >= 480px) and (height > 520px) {
+  .folded > summary {
+    display: none;
+  }
+
+  #collage-file {
+    padding-top: 16px;
+    border-top: 1px solid var(--edge);
+  }
 }
 
 #collage-file p,
@@ -1386,7 +1443,7 @@ button.kept-collage:hover {
 }
 
 /* They keep their size and place under it. */
-[data-photo-look] :is(#presets, #panel-choice, #filter-parts, aside) {
+[data-photo-look] :is(#presets, #panel-choice, aside) {
   visibility: hidden;
 }
 
@@ -2529,8 +2586,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
 /* Presets */
 
-#panel-choice,
-#filter-parts {
+#panel-choice {
   display: none;
 }
 
@@ -2920,12 +2976,18 @@ ui-checkbox svg {
 }
 
 #open-look,
+#more-in-groups,
 #edit-look {
   flex: none;
   align-self: center;
   min-height: 44px;
   padding: 6px 14px;
   font-size: 0.875rem;
+}
+
+/* On a phone held sideways the row is hardly higher than this, and stays as high as for the other groups. */
+#more-in-groups {
+  margin-block: -4px;
 }
 
 #edit-look {
@@ -3146,6 +3208,7 @@ summary {
 /* The arrow on everything that opens. It points up while that is open. */
 summary::after,
 #show-size::after,
+.more-fonts::after,
 #show-frame-color i::after {
   flex: none;
   box-sizing: border-box;
@@ -3160,6 +3223,7 @@ summary::after,
 }
 
 details[open] > summary::after,
+.more-fonts[aria-expanded="true"]::after,
 #show-frame-color[aria-expanded="true"] i::after {
   transform: translateY(2px) rotate(225deg);
 }
@@ -3790,8 +3854,8 @@ ui-checkbox svg {
   cursor: pointer;
 }
 
-/* The way from the frames of the photos to those of the collage, and back. */
-button.other-frames {
+/* The way to what is set elsewhere. */
+button.way-to {
   justify-self: start;
   padding: 0;
   white-space: normal;
@@ -3800,13 +3864,19 @@ button.other-frames {
   text-align: left;
 }
 
-.other-frames > span {
-  display: none; /* There are no panels here. */
-}
-
-.other-frames > b {
+.way-to > b {
   color: var(--accent-text);
   font-weight: 500;
+}
+
+/* Elsewhere, Frames is a few lines above. */
+#to-frames {
+  display: none;
+}
+
+:is(#photo-style-section, #collage-frame-section):not([hidden]) {
+  display: grid;
+  gap: 18px;
 }
 
 #collage-frame-kind {
@@ -4560,15 +4630,42 @@ body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
 }
 
 #text-font,
+#caption-font,
 #sticker-font {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-:is(#text-font, #sticker-font) ui-segmented-control-item {
+:is(#text-font, #caption-font, #sticker-font) ui-segmented-control-item {
   justify-content: center;
   height: 48px;
   padding: 0;
   line-height: 1;
+}
+
+/* Like the settings that few people need. */
+button.more-fonts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -14px; /* Its words start where the others do. */
+  color: var(--accent-text);
+  font-weight: 500;
+  text-align: start;
+}
+
+.more-fonts > :nth-child(2) {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#sticker-font[hidden] + .more-fonts {
+  display: none;
 }
 
 #text-colors label:has([type="color"]) i {
@@ -4646,7 +4743,7 @@ body[data-keyboard] {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
   height: var(--visible-height);
 
-  & > :is(header, #panel-choice, #filter-parts, #presets:not(:focus-within)),
+  & > :is(header, #panel-choice, #presets:not(:focus-within)),
   & #presets > :not(#own-letters),
   & #presets[data-naming] > #own-letters,
   & #layout-section > summary,
@@ -4821,6 +4918,14 @@ body[data-keyboard] {
 }
 
 @media (width < 480px) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+
   #export-scale ui-segmented-control-item {
     flex-direction: column;
     align-items: flex-start;
@@ -4928,24 +5033,15 @@ body[data-keyboard] {
 
   body:not([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
   :is([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
-  [data-panel="filters"] aside > details:not(#photo-colors-section, #photo-style-section),
-  [data-panel="settings"] :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section),
+  [data-panel="filters"] aside > details:not(#photo-colors-section),
+  [data-panel="settings"] :is(#photo-colors-section, #text-section, #sticker-section),
   [data-panel="text"] aside > details:not(#text-section),
   [data-panel="stickers"] aside > details:not(#sticker-section),
-  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
-  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength, #match-switch, #match-photos, #match-note, #match-to),
-  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength, #effect-colors),
-  #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
-  #photo-effects-label,
-  #photo-adjustments > summary {
+  :is(#photo-colors-section, #text-section, #sticker-section) > summary {
     display: none;
   }
 
-  .other-frames > span {
-    display: inline;
-  }
-
-  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > .controls {
+  :is(#photo-colors-section, #text-section, #sticker-section) > .controls {
     padding-top: 14px;
   }
 
@@ -4965,22 +5061,76 @@ body[data-keyboard] {
     padding-top: 8px;
   }
 
-  [data-panel="filters"] #filter-parts {
-    display: flex;
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    padding: 0 16px;
-    background: var(--panel);
-  }
-
-  /* The row above takes its place, so that the collage stays as large as with the other panels. A small phone needs a little more for a filter and its strength. */
+  /* A small phone needs a little more for a filter and its strength. */
   [data-panel="filters"] aside {
-    height: calc(max(round(36dvh, 1px), 252px) - 44px);
+    height: max(round(36dvh, 1px), 252px);
   }
 
-  #filter-parts ui-segmented-control-item {
-    padding: 0 8px;
-    font-size: min(0.875rem, 5cqw);
+  #frames-section > .controls,
+  #collage-frame-section:not([hidden]) {
+    gap: 6px;
+  }
+
+  #frames-section > .controls {
+    padding-top: 0;
+  }
+
+  /* In one line, so that Effects is in sight below it, and the width of a frame at all. */
+  :is(#filter-strength, #collage-frame-width):not([hidden]) {
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+  }
+
+  :is(#filter-strength, #collage-frame-width) > .row {
+    display: contents;
+  }
+
+  :is(#filter-strength, #collage-frame-width) > ui-slider-control {
+    grid-area: 1 / 2;
+  }
+
+  :is(#filter-strength, #collage-frame-width) ui-slider-value {
+    grid-area: 1 / 3;
+    min-width: 3ch;
+    text-align: right;
+  }
+
+  /* Lines like those in Settings. */
+  #photo-colors-section .adjust {
+    margin: 0 -20px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  #photo-colors-section .adjust[open] {
+    padding-bottom: 14px;
+  }
+
+  #photo-colors-section .adjust > summary {
+    color: inherit;
+    font-weight: 600;
+  }
+
+  #photo-colors-section .adjust > summary::after {
+    color: var(--quiet);
+  }
+
+  #photo-colors-section .adjust > summary > span:empty::after {
+    content: "None";
+  }
+
+  #photo-colors-section .adjust + .adjust,
+  #see-original[hidden] + #same-colors[hidden] + .adjust {
+    margin-top: -8px;
+  }
+
+  #to-frames {
+    display: block;
+    min-height: 44px;
+    margin: 0 -20px -14px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
   }
 
   #panel-choice {
@@ -5010,7 +5160,7 @@ body[data-keyboard] {
   }
 
   /* They are for the collage, and the photos need the room. */
-  [data-all-photos] :is(#panel-choice, #filter-parts, #presets, aside) {
+  [data-all-photos] :is(#panel-choice, #presets, aside) {
     display: none !important;
   }
 

@@ -5,7 +5,7 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -37,7 +37,6 @@ import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import type { PictureScale } from "./exporting.ts";
-import { createFilterParts } from "./filter-parts.ts";
 import { isFirstCollage } from "./first-collage.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -96,7 +95,7 @@ import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { drawSheet } from "./surface-sheets.ts";
-import { createTextPanel, isTyping, loadShownFonts } from "./text-panel.ts";
+import { createTextPanel, isTyping, loadFonts } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionPhoto } from "./caption-photo.ts";
 import { createCaptionLookPanel } from "./caption-look-panel.ts";
@@ -336,7 +335,7 @@ function loadPartsSoon(): void {
     const { texts } = editing.choices;
     if (hasAskedForFonts || texts.length === 0) return;
     hasAskedForFonts = true;
-    loadShownFonts(false, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
+    loadFonts(textFonts, false, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
   });
 }
 let hasAskedForFonts = false;
@@ -470,7 +469,6 @@ let laidInShape: CollageChoices | undefined;
 let layAgain: { readonly steps: () => Iterator<void, CollageChoices>; readonly placesEverybody: boolean } | undefined;
 /** Layouts whose photos were laid without their faces, with the crops that there were then. Until the person arranges photos, they are due to be laid once more. */
 const laidWithoutFaces = new WeakMap<Layout, CollageChoices["crops"]>();
-/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 /** Faces are still to be looked for in one of them, or their people to be compared. */
 const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
 const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => {
@@ -485,6 +483,7 @@ function noteFacesToSort(): void {
   sortingNote.noteFaces();
   allPhotos.noteFaces();
 }
+/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const isArrangedByHand = ({ lockedPhotoIds, placesTaken }: CollageChoices) => lockedPhotoIds.length > 0 || Object.keys(placesTaken).length > 0;
@@ -684,7 +683,7 @@ const otherCanvas = createOtherCanvas((choices) => photosPlacedIn(choices, editi
     faces: photomosaicIn(page) ? [] : photoIds.flatMap(facesOf),
     largePhoto: largest === undefined ? undefined : tileAreaOf(placed, largest),
     isBesidePhotos: (frame) => partBesidePhotos(frame, placements, angles) === 1,
-  }, otherCanvas.noteFound);
+  }, otherCanvas);
   return { ...page, texts };
 });
 let backgroundPanel: BackgroundPanel;
@@ -755,8 +754,7 @@ const pageStrip = createPageStrip(editing, choicesToLeave, {
 }, openPage, addPage, announce);
 const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
 const pageSpreading = createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), announce);
-const filterParts = createFilterParts();
-const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("filters"),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
     cropsChanged = true;
@@ -867,6 +865,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get tiles() {
     return drawn;
   },
+  sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {
@@ -1313,8 +1312,11 @@ listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
-element("to-collage-frame").addEventListener("click", () => showSection("settings", "collage-frame-section"));
-element("to-photo-frames").addEventListener("click", () => showSection("filters", "photo-style-section"));
+element("to-frames").addEventListener("click", () => {
+  settings.openFrames("photos");
+  showSection("settings", "frames-section");
+});
+element("to-border").addEventListener("click", () => showSection("settings", "adjust-section", "frame-width-row"));
 for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]] as const) button.addEventListener("click", ({ detail }) => {
   step();
   // After the mouse, the keys go on in the list or the large photo.
@@ -2301,21 +2303,28 @@ function showPanel(name: string): void {
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
   const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
-  const isAlone = ["text-section", "sticker-section", "photo-colors-section", "photo-style-section"].includes(open?.id ?? ""); // These have a panel of their own.
+  const isAlone = ["text-section", "sticker-section", "photo-colors-section"].includes(open?.id ?? ""); // These have a panel of their own.
   if (!isAlone) sectionBefore = open;
-  if (name === "filters") filterParts.section.open = true;
+  if (name === "filters") element<HTMLDetailsElement>("photo-colors-section").open = true;
   else if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
   else if (name === "stickers") element<HTMLDetailsElement>("sticker-section").open = true;
   else if (name === "settings" && isAlone) (sectionBefore ?? document.querySelector<HTMLDetailsElement>("aside > details")!).open = true;
   requestFrame(); // Previews are only drawn while they show.
 }
 
-/** Opens a section and brings it to the top. The panel is the one that has it on a narrow screen. */
-function showSection(panel: string, id: string): void {
+/** Opens a section and brings it to the top, or a row of it into sight. The panel is the one that has it on a narrow screen. */
+function showSection(panel: string, id: string, rowId?: string): void {
   showPanel(panel);
   const section = element<HTMLDetailsElement>(id);
   section.open = true;
   section.parentElement!.scrollTop += section.getBoundingClientRect().top - section.parentElement!.getBoundingClientRect().top;
+  if (rowId) {
+    const control = element(rowId).querySelector<HTMLElement>("input")!;
+    control.focus({ preventScroll: true });
+    // Not before `showFromTop` has run for the section, which would scroll it away again.
+    requestAnimationFrame(() => element(rowId).scrollIntoView({ block: "nearest" }));
+    return;
+  }
   const summary = section.querySelector("summary")!;
   // In a panel of its own, a section has no title to go to.
   (summary.checkVisibility() ? summary : section.querySelector<HTMLElement>(":is(input, [role=radio]):is(:checked, [aria-checked=true])"))?.focus({ preventScroll: true });
