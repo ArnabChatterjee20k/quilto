@@ -175,6 +175,34 @@ it.each([{ form: "letters", words: "50" }, { form: "star" }, { form: "arrow" }, 
   }
 });
 
+it("shows as many people after several removals in a row as before the first, if arranging all anew would", () => {
+  /** Half of them groups of one to four small faces near an edge, the others portraits. */
+  const crowd = ({ photoIds }: Pick<CollageChoices, "photoIds">): Photo[] => photoIds.map((id) => {
+    const i = Number(id.slice(6)), isGroup = i % 2 === 0, people = 1 + ((i >> 1) % 4);
+    if (i % 30 === 11) return { id, width: 1200, height: 800 };
+    const faces = isGroup ? Array.from({ length: people }, (_, person) => ({ x: 0.03 + ((i >> 2) % 3) * 0.04 + person * 0.21, y: 0.05 + (i % 7) * 0.1, width: 0.12, height: 0.2 })) : [{ x: 0.3, y: 0.15 + (i % 4) * 0.05, width: 0.35, height: 0.35 }];
+    return { id, width: isGroup ? 1200 : 800, height: isGroup ? 800 : 1200, crop: { zoom: 1, faces } };
+  });
+  const many = { ...grid, photoIds: idsOf(60) };
+  let seed = 11;
+  const random = (below: number) => (seed = (seed * 16807) % 2147483647) % below;
+  for (const shape of [{ form: "star" }, { form: "letters", words: "50" }, { form: "heart" }] as const) {
+    const start = withShapeOrder({ ...many, layout: { kind: "shape", ...shape } }, many, crowd);
+    for (let i = 0; i < 12; i++) {
+      let now = start;
+      const steps: number[] = [];
+      for (let k = 0; k < 4; k++) {
+        const without = withoutPhotos(now, new Set([now.photoIds[random(now.photoIds.length)]!]));
+        const next = withShapeOrder(without, now, crowd), wouldBe = cutAmong(withShapeOrder(without, now, crowd, true), crowd).length;
+        const were = cutAmong(start, crowd).filter((id) => next.photoIds.includes(id)).length, are = cutAmong(next, crowd).length;
+        steps.push(are);
+        expect(are, `${shape.form} ${i}: ${steps}`).toBeLessThanOrEqual(Math.max(were, wouldBe));
+        now = next;
+      }
+    }
+  }
+});
+
 it("trades with the nearest photo that shows everybody", () => {
   const ids = ["far", "near", "group", "next"];
   const at = (widths: readonly number[]) => ({
@@ -192,8 +220,8 @@ it("sends three photos around when no two of them can trade places", () => {
     photos: ids.map((id) => ({ id, width: 900, height: 600 })), crops: ids.map((id) => (groups[id] ? { zoom: 1, faces: groups[id].map((x) => ({ x, y: 0.3, width: 0.15, height: 0.3 })) } : undefined)),
   });
   const round = (staying: readonly string[]) => inOneGo(placesShowingAgain(at([600, 600, 420]), at([280, 600, 420]), new Set(staying)));
-  expect(round([])).toEqual({ photoAt: [2, 0, 1], wereCut: 0, areCut: 0 });
-  expect(round(["nobody"])).toEqual({ photoAt: [0, 1, 2], wereCut: 0, areCut: 1 });
+  expect(round([])).toEqual({ photoAt: [2, 0, 1], wereCut: new Set(), areCut: 0 });
+  expect(round(["nobody"])).toEqual({ photoAt: [0, 1, 2], wereCut: new Set(), areCut: 1 });
 });
 
 it("places everybody after a removal when their faces weren't known before it", () => {

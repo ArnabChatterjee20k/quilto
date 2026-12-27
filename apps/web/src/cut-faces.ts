@@ -136,22 +136,22 @@ const MOST_ROUNDS_OF_THREE = 2_000;
 export interface PlacesAgain {
   /** Which photo of `after` goes to each of its places. */
   readonly photoAt: readonly number[];
-  /** Of those that may move, how many were cut before, and how many are cut now. */
-  readonly wereCut: number;
+  /** Of those that may move, who was cut before, and how many are cut now. */
+  readonly wereCut: ReadonlySet<string>;
   readonly areCut: number;
 }
 
 /**
  * After photos were removed: each that showed everybody before and doesn't now trades places with the nearest one, if both then show everybody, or else goes
- * around with two others near it. All others stay.
+ * around with two others near it. All others stay. With `cutEarlier`, those count as cut before instead of who really was.
  */
-export function* placesShowingAgain(before: PhotosInPlaces, after: PhotosInPlaces, staying: ReadonlySet<string>): Generator<void, PlacesAgain> {
+export function* placesShowingAgain(before: PhotosInPlaces, after: PhotosInPlaces, staying: ReadonlySet<string>, cutEarlier?: ReadonlySet<string>): Generator<void, PlacesAgain> {
   const { collage, ids, photos, placements, crops } = after;
   const photoAt = ids.map((_, i) => i);
   const cut = yield* cuttingFacesInSteps(after);
-  if (cut.length === 0) return { photoAt, wereCut: 0, areCut: 0 };
+  if (cut.length === 0) return { photoAt, wereCut: new Set(), areCut: 0 };
   const known = new Set(ids);
-  const wereCut = new Set((yield* cuttingFacesInSteps(before)).map((i) => before.ids[i]!).filter((id) => known.has(id)));
+  const wereCut = new Set([...(cutEarlier ?? (yield* cuttingFacesInSteps(before)).map((i) => before.ids[i]!))].filter((id) => known.has(id) && !staying.has(id)));
   const { isCut } = faceLooker(collage, placements, after.angles);
   const smallest = SMALLEST * Math.min(collage.canvas.width, collage.canvas.height);
   const isCutIn = (photo: number, place: number) => isCut(photos[photo]!, crops[photo], place, smallest);
@@ -189,20 +189,30 @@ export function* placesShowingAgain(before: PhotosInPlaces, after: PhotosInPlace
   }
   yield;
   const areCut = yield* cuttingFacesInSteps({ ...after, photos: photoAt.map((photo) => photos[photo]!), crops: photoAt.map((photo) => crops[photo]) });
-  return { photoAt, wereCut: [...wereCut].filter((id) => !staying.has(id)).length, areCut: areCut.filter((place) => !stays(place)).length };
+  return { photoAt, wereCut, areCut: areCut.filter((place) => !stays(place)).length };
 }
 
 const middleOf = (placements: Placements, place: number): Point => ({ x: placements[place * 4]! + placements[place * 4 + 2]! / 2, y: placements[place * 4 + 1]! + placements[place * 4 + 3]! / 2 });
 const distanceTo = (placements: Placements, place: number, x: number, y: number) => Math.hypot(middleOf(placements, place).x - x, middleOf(placements, place).y - y);
 
+/** So many of them find their nearest place before others get a turn. */
+const PLACED_AT_ONCE = 50;
+
 /** The photos of `after` in its places, with those in `staying` as near as possible to where they were, and the others in their order around them. */
-export function placesNearBefore(before: PhotosInPlaces, after: PhotosInPlaces, staying: readonly string[]): readonly number[] {
+export function* placesNearBefore(before: PhotosInPlaces, after: PhotosInPlaces, staying: readonly string[]): Generator<void, readonly number[]> {
   const free = new Set(after.ids.keys()), photoAt: number[] = [], placed = new Set<number>();
-  for (const id of staying) {
-    const [was, photo] = [before.ids.indexOf(id), after.ids.indexOf(id)];
-    if (was < 0 || photo < 0) continue;
+  const [placeBefore, photoOf] = [new Map(before.ids.map((id, i) => [id, i])), new Map(after.ids.map((id, i) => [id, i]))];
+  const middles = after.ids.map((_, place) => middleOf(after.placements, place));
+  for (const [i, id] of staying.entries()) {
+    if (i % PLACED_AT_ONCE === PLACED_AT_ONCE - 1) yield;
+    const [was, photo] = [placeBefore.get(id), photoOf.get(id)];
+    if (was === undefined || photo === undefined) continue;
     const { x, y } = middleOf(before.placements, was);
-    const nearest = [...free].reduce((nearest, place) => (distanceTo(after.placements, place, x, y) < distanceTo(after.placements, nearest, x, y) ? place : nearest));
+    let [nearest, least] = [-1, Infinity];
+    for (const place of free) {
+      const away = Math.hypot(middles[place]!.x - x, middles[place]!.y - y);
+      if (away < least) [nearest, least] = [place, away];
+    }
     free.delete(nearest);
     photoAt[nearest] = photo;
     placed.add(photo);
