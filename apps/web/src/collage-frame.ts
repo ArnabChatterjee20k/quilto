@@ -5,6 +5,7 @@ import { EM, halvesOf, lineOf, shortened } from "./caption-lines.ts";
 import { frameDrawings } from "./frame-drawings.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
+import { createLaterCode } from "./later-code.ts";
 import { prepareLetters, writeLetters } from "./text-drawing.ts";
 import { fontForAll, inFont, shapesOf } from "./text-fonts.ts";
 import type { FontForAll, WordsInFont } from "./text-fonts.ts";
@@ -306,19 +307,8 @@ export function listenForFrames(run: () => void): void {
   onLoaded.push(run);
 }
 
-const importLaterDrawings = () => import("./later-frame-drawings.ts");
-let tries = 0;
-/**
- * A browser can remember that it couldn't import a file, and then never asks for it again until the page is loaded anew. So every further
- * try has an address of its own. What the file is called on the website only stands in the built function.
- */
-async function readLaterDrawings(): Promise<Drawings> {
-  const file = tries++ > 0 && /import\(\s*["'`]([^"'`]+)/.exec(String(importLaterDrawings))?.[1];
-  if (!file) return (await importLaterDrawings()).laterFrameDrawings;
-  const address = new URL(file, import.meta.url);
-  address.searchParams.set("again", `${tries}`);
-  return ((await import(/* @vite-ignore */ address.href)) as Awaited<ReturnType<typeof importLaterDrawings>>).laterFrameDrawings;
-}
+const importLaterDrawings = createLaterCode(() => import("./later-frame-drawings.ts"));
+const readLaterDrawings = async (): Promise<Drawings> => (await importLaterDrawings()).laterFrameDrawings;
 
 /** Reads the drawing of this frame, if it isn't there. Until then nothing of it is drawn. It fails when the file can't be read, and the next call asks again. */
 export async function loadFrame(frame: CollageFrame | undefined, load = readLaterDrawings): Promise<void> {
