@@ -315,6 +315,7 @@ describe("readCollage", () => {
     expect(drawings).toHaveLength(5);
     const news: Partial<CollageChoices>[] = [
       { layout: { kind: "scatter", prints: true } },
+      ...(["stuck in", "heap", "strewn"] as const).map((prints) => ({ layout: { kind: "scatter" as const, prints } })),
       { photoStyle: { frame: { kind: "print", width: 13 }, shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } } },
       { stickers: [{ ...thing, fromPreset: true }] },
       ...drawings.map((drawing) => ({ stickers: [{ ...thing, drawing }] })),

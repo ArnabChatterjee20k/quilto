@@ -125,7 +125,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
         if (!layout.prints) return scatterPhotos(photos, shape, margin, top + above, width, height - above - below);
         const [y, tall] = [top + above, height - above - below];
         const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, shape)), count, margin, y, width, tall, 0);
-        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, inRows);
+        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, layout.prints, inRows);
       });
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)

@@ -1,5 +1,5 @@
 import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, PrintsPutDown, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, ownOf, partsFromLook, photoIdsOfAllPages, roundestCorners, sizeForOlder, sizeFromKept, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -83,6 +83,8 @@ export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FOR
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const LATER_PATTERNS: readonly unknown[] = ["lights", "paws"];
 const LATEST_PATTERNS: readonly unknown[] = ["lattice", "blossoms", "postmarks", "mirrors"];
+/** All ways that this version knows. */
+const putDownAs: Record<PrintsPutDown, true> = { "stuck in": true, heap: true, strewn: true };
 const LATER_SURFACES: readonly unknown[] = ["notebook", "kraft", "mat", "sand", "grass"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
@@ -713,7 +715,7 @@ function layout(value: unknown): Layout {
         ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
-    case "scatter": return { kind, ...(prints === true && { prints }), ...fitting };
+    case "scatter": return { kind, ...((prints === true || (typeof prints === "string" && Object.hasOwn(putDownAs, prints))) && { prints: prints as PrintsPutDown | true }), ...fitting };
     case "honeycomb": case "circles": return { kind, ...(isCentered === true && { isCentered }) };
     default: throw new Unreadable();
   }

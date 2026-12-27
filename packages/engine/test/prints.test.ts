@@ -1,19 +1,20 @@
 import { expect, test } from "vitest";
 import { layPrints, MOST_BY_HAND } from "../src/prints.ts";
-import { collagePresets, photoArea, placeLayout, placeThings, stickerDrawings } from "../src/index.ts";
-import type { Collage, CollageSticker, Photo, PhotoFrame } from "../src/index.ts";
+import { collagePresets, photoArea, placeLayout, placeThings, presetsIn, stickerDrawings } from "../src/index.ts";
+import type { Collage, CollageSticker, Photo, PhotoFrame, PrintsPutDown } from "../src/index.ts";
 
 const shapes = [[900, 600], [600, 900], [800, 800], [900, 1600], [1600, 900], [1000, 750], [750, 1000]] as const;
 const photos = (count: number): Photo[] => Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: shapes[i % shapes.length]![0], height: shapes[i % shapes.length]![1] }));
 const canvases = [[1080, 1920], [1080, 1080], [1920, 1080], [3000, 1000]] as const;
 const frame: PhotoFrame = { kind: "print", width: 14 };
 
-function collage(width: number, height: number): Collage {
-  return { canvas: { width, height }, layout: { kind: "scatter", prints: true }, margin: width * 0.034, gap: width * 0.014, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { frame } };
+const ways: readonly (PrintsPutDown | true)[] = [true, "stuck in", "heap", "strewn"];
+function collage(width: number, height: number, prints: PrintsPutDown | true = true): Collage {
+  return { canvas: { width, height }, layout: { kind: "scatter", prints }, margin: width * 0.034, gap: width * 0.014, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { frame } };
 }
 type Print = Record<"x" | "y" | "width" | "height" | "angle", number>;
-function printsOf(all: readonly Photo[], width: number, height: number): Print[] {
-  const { placements, angles } = placeLayout(all, collage(width, height));
+function printsOf(all: readonly Photo[], width: number, height: number, way?: PrintsPutDown | true): Print[] {
+  const { placements, angles } = placeLayout(all, collage(width, height, way));
   return all.map((_, i) => ({ x: placements[i * 4]!, y: placements[i * 4 + 1]!, width: placements[i * 4 + 2]!, height: placements[i * 4 + 3]!, angle: angles![i]! }));
 }
 /** Its corners, turned. */
@@ -56,6 +57,30 @@ test("a few prints reach over each other a little, and hide hardly anything", ()
   }
 });
 
+test("each way of putting prints down keeps them whole and on the canvas, and has its own character", () => {
+  for (const way of ways) for (const [width, height] of [...canvases, [1080, 1350]] as const) for (const count of [1, 2, 3, 4, 5, 6, 12, 43]) for (const first of count > 6 ? [0] : [0, 1, 4]) {
+    const all = photos(count + first).slice(first), prints = printsOf(all, width, height, way), name = `${way}, ${count} from ${first} on ${width} x ${height}`;
+    prints.forEach((print, i) => {
+      const inside = photoArea(print.width, print.height, 0, frame, "rectangle");
+      expect(Math.abs(Math.log(inside.width / inside.height / (all[i]!.width / all[i]!.height))), name).toBeLessThan(0.01);
+      for (const [x, y] of cornersOf(print)) expect(x! > -1 && x! < width + 1 && y! > -1 && y! < height + 1, name).toBe(true);
+      const under = covered(prints, i), turned = Math.abs(print.angle);
+      if (way === "stuck in" || way === "strewn") expect(under, name).toBe(0);
+      else expect(under, name).toBeLessThan(0.12);
+      if (way === "strewn" || way === "heap") expect(turned > 2.9 && turned < 9.1, name).toBe(true);
+    });
+    if (way !== "stuck in") continue;
+    const askew = prints.filter(({ angle }) => angle !== 0).length;
+    expect(askew, name).toBe(count === 1 ? 0 : Math.max(1, Math.floor(count / 9)));
+  }
+});
+
+test("neighbors among the presets on a surface put their prints down in another way", () => {
+  const all = presetsIn("On a surface").map(({ layout }) => (layout.kind === "scatter" ? layout.prints : undefined));
+  expect(new Set(all)).toEqual(new Set(ways));
+  all.forEach((way, i) => i > 0 && expect(way, `${i}`).not.toBe(all[i - 1]));
+});
+
 test("one print is large, and leaves room for what it lies on", () => {
   const [print] = printsOf([{ id: "a", width: 900, height: 1600 }], 1080, 1920);
   expect(print!.width / 1080).toBeGreaterThan(0.62);
@@ -65,7 +90,7 @@ test("one print is large, and leaves room for what it lies on", () => {
 
 test("sizes that can't be used give no broken numbers", () => {
   for (const [width, height] of [[0, 100], [-5, 5], [NaN, 100], [1, 1]] as const) {
-    const { placements, angles } = layPrints([{ id: "a", width: 0, height: NaN }, { id: "b", width: 5, height: 5 }], 0, 0, width, height, frame, () => new Float32Array(8));
+    const { placements, angles } = layPrints([{ id: "a", width: 0, height: NaN }, { id: "b", width: 5, height: 5 }], 0, 0, width, height, frame, true, () => new Float32Array(8));
     expect([...placements, ...angles].every(Number.isFinite), `${width} x ${height}`).toBe(true);
   }
 });

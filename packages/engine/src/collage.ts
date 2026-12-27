@@ -116,14 +116,17 @@ export interface FeatureLayout {
   readonly fit?: Fit;
 }
 
+/** Straight with gaps, as in a journal; close together and clearly turned; or each by itself, with what they lie on between them. */
+export type PrintsPutDown = "stuck in" | "heap" | "strewn";
+
 /**
  * Slightly turned, overlapping photos, like prints on a table. They cover the area inside the margin, and only
  * corners hang over it. They have no gap. `placeLayout` also gives the angles.
  */
 export interface ScatterLayout {
   readonly kind: "scatter";
-  /** Whole prints on something, instead: each in its photo's own shape, with room around them. */
-  readonly prints?: true;
+  /** Whole prints on something, instead: each in its photo's own shape, with room around them. `true` is the first way of putting them down. */
+  readonly prints?: true | PrintsPutDown;
   readonly fit?: Fit;
 }
 
