@@ -228,8 +228,8 @@ test("a page that is open during two updates goes on working and saving, and the
   expect(await mainScript(page)).toBe(first);
   await page.bringToFront();
   await page.locator("#export").click();
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.locator("#save-picture").click()]);
-  expect(await download.failure()).toBeNull();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.locator("#save-picture").click({ timeout: 60_000 })]);
+  expect(await download.failure()).toBeNull(); // Firefox without a graphics card needs long for it.
   await page.close();
   await connect();
   await reload(newer);
