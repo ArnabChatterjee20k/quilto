@@ -33,6 +33,9 @@ test.afterEach(async () => {
   expect(pageErrors).toEqual([]);
 });
 
+/** Its place is there before it. */
+const designPicture = (page: Page, name: string) => page.getByRole("img", { name }).and(page.locator("[src]"));
+
 const copied = (page: Page) => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
 
 async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
@@ -147,7 +150,7 @@ test("whoever opens the link sees that a design waits, and gets it with their ph
   await friend.reload(); // It is still in the address.
   await expect(start(friend)).toBeVisible(DRAWN);
   // The design is there with drawn photos, in place of the usual drawing.
-  const picture = friend.getByRole("img", { name: "The design, with drawn photos" });
+  const picture = designPicture(friend, "The design, with drawn photos");
   await expect(picture).toBeVisible(DRAWN);
   await expect(friend.locator("#sample-photos")).toBeHidden();
   expect(await colorsIn(picture)).toBeGreaterThan(20);
@@ -179,7 +182,7 @@ test("with a collage there, the design is offered, and one Undo brings back how 
   await layout(page, "Grid").click();
   await page.evaluate((hash) => (location.hash = hash), hash);
   await expect(question(page)).toBeVisible();
-  const picture = page.getByRole("img", { name: "Your photos in this design" });
+  const picture = designPicture(page, "Your photos in this design");
   await expect(picture).toBeVisible(DRAWN);
   expect(await colorsIn(picture)).toBeGreaterThan(2);
   await expect(layout(page, "Grid")).toBeChecked(); // Only a picture.
@@ -215,11 +218,11 @@ test("a preset on a table comes with its small things, and with several pages bo
   await expect(things).toHaveText(without);
   await page.evaluate((hash) => (location.hash = hash), hash);
   await expect(page.locator("#design-text")).toContainText("This page gets its look, and all pages its size, background and colors.");
-  await expect(page.getByRole("img", { name: "Your photos in this design" })).toBeVisible(DRAWN);
+  await expect(designPicture(page, "Your photos in this design")).toBeVisible(DRAWN);
   await page.locator("#use-design").click();
   await expect(things).toHaveText(withThings);
   const friend = await friendWith(link);
-  await expect(friend.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
+  await expect(designPicture(friend, "The design, with drawn photos")).toBeVisible(DRAWN);
   await undoTitle(page, "Design from a link");
 
   // An empty page is no start page.
@@ -227,7 +230,7 @@ test("a preset on a table comes with its small things, and with several pages bo
   await expect(page.locator("#fill-page button")).toBeVisible();
   await page.evaluate((hash) => (location.hash = hash), hash);
   await expect(question(page)).toBeVisible();
-  await expect(page.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
+  await expect(designPicture(page, "The design, with drawn photos")).toBeVisible(DRAWN);
 });
 
 test("a design with a title is drawn as the collage has it, waits for all photos, and is there once however often it is opened", async ({ page }) => {
@@ -239,7 +242,7 @@ test("a design with a title is drawn as the collage has it, waits for all photos
   await page.locator("#add-title").click();
   await page.keyboard.type("Anna is 30");
   await page.keyboard.press("Escape");
-  const link = await designLink(page, true), friend = await friendWith(link), waiting = friend.getByRole("img", { name: "The design, with drawn photos" });
+  const link = await designLink(page, true), friend = await friendWith(link), waiting = designPicture(friend, "The design, with drawn photos");
   await expect(waiting).toBeVisible(DRAWN);
   expect(await linesOfTitle(waiting)).toBe(1); // Its font wasn't there before.
   await friend.locator("#choose-photos").setInputFiles(await generatePhotos(friend, shades.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color }))));
@@ -256,8 +259,8 @@ test("a design with a title is drawn as the collage has it, waits for all photos
   });
   await friend.goto("about:blank");
   await friend.goto(link);
-  const offered = friend.getByRole("img", { name: "Your photos in this design" });
-  await expect(offered.and(friend.locator("[src]"))).toBeVisible(DRAWN);
+  const offered = designPicture(friend, "Your photos in this design");
+  await expect(offered).toBeVisible(DRAWN);
   expect(await colorsIn(offered)).toBeGreaterThanOrEqual(shades.length); // Not one is missing.
   expect(await linesOfTitle(offered)).toBe(1);
   const summary = await friend.locator("#text-summary").textContent();
@@ -300,7 +303,7 @@ test("the picture of a design stays large enough above a list of collages", asyn
   await expect(page.locator("#kept-collages li")).toHaveCount(2);
   const hash = await hashOf(page, { format: 1, choices: { layout: { kind: "grid", columns: 2 } } });
   await page.evaluate((hash) => (location.hash = hash), hash);
-  const picture = page.getByRole("img", { name: "The design, with drawn photos" }).and(page.locator("[src]"));
+  const picture = designPicture(page, "The design, with drawn photos");
   await expect(picture).toBeVisible(DRAWN);
   expect((await picture.boundingBox())!.height).toBeGreaterThanOrEqual(150);
 });

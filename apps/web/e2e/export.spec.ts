@@ -1945,7 +1945,8 @@ test.describe("on a phone that can share files", () => {
     const saved = await exportPicture(page, "PNG", "Quick share");
     await page.locator("#dismiss-saving-result").tap();
     let workers = 0;
-    page.on("worker", (worker) => worker.url().startsWith("blob:") && workers++);
+    // The one for surfaces starts whenever the presets on one are drawn.
+    page.on("worker", async (worker) => worker.url().startsWith("blob:") && (await worker.evaluate(() => self.name).catch(() => "ending")) !== "surface-worker" && workers++);
     await page.getByRole("button", { name: "Export" }).tap();
     await page.locator("#share-picture").tap();
     await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
@@ -1955,10 +1956,10 @@ test.describe("on a phone that can share files", () => {
     expect(workers).toBe(0);
     expect(await storedPictures(page)).toBe(1);
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(1);
+    await expect.poll(() => workers).toBe(1);
     await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(2);
+    await expect.poll(() => workers).toBe(2);
   });
 
   test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
