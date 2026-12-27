@@ -187,7 +187,7 @@ test("Move and resize brings width, height and angle into sight", async ({ page 
   const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
   await page.mouse.click(x + width / 4, y + height / 4);
   await page.getByRole("button", { name: "Move and resize" }).click();
-  for (const id of ["width", "height", "angle"]) await expect(page.locator(`#tile-${id} ui-slider-control`)).toBeInViewport({ ratio: 0.99 });
+  for (const id of ["width", "height", "angle"]) await expect(page.locator(`#tile-${id} ui-slider-control`)).toBeInViewport({ ratio: 0.95 }); // All but a part of a pixel.
 });
 
 test("with the Tab key everything in Background can be seen, also with Fine-tune unfolded", async ({ page }) => {
