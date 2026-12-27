@@ -33,11 +33,11 @@ function expect(holds: boolean, what: string): void {
 const allLoaded = () => loadStickers(ids.map((drawing) => ({ ...plain, drawing })));
 
 export const stickerChecks: Record<string, () => Promise<void>> = {
-  "stickers: a later one is drawn once its file is there": async () => {
+  "stickers: one is drawn once their file is there": async () => {
     const candle = { ...plain, drawing: "candle" } as const;
     expect(drawn([candle]).every((value) => value === 0), "something is drawn before that");
-    await loadStickers([plain]);
-    expect(drawn([candle]).every((value) => value === 0), "the file is read for a sticker that doesn't need it");
+    await loadStickers([]);
+    expect(drawn([candle]).every((value) => value === 0), "the file is read without a sticker");
     await loadStickers([candle]);
     expect(drawn([candle]).some((value) => value !== 0), "nothing is drawn after that");
   },

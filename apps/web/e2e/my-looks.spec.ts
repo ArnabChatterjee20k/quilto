@@ -6,6 +6,7 @@ import { startingLight } from "../src/light-and-shadow.ts";
 import { lookFile, lookToSave } from "../src/saved-looks.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
@@ -415,8 +416,7 @@ test("a look opened on the start page waits for photos, goes with the next prese
   await undo(page).click();
   await expectLook(true);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   await page.reload();
   await expectLook(true);
 

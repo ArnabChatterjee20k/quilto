@@ -1,5 +1,6 @@
 import { cornerRadiusOf, photoArea, photoInTile, stripUnder, wholePhotoPlacement } from "@quilto/engine";
-import type { Collage, FaceBox, Photo, Placements } from "@quilto/engine";
+import type { Collage, FaceBox, Photo, PhotoCrop, Placements } from "@quilto/engine";
+import type { CollageChoices } from "./collage-choices.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 
@@ -56,3 +57,7 @@ export function facesIn(placed: PlacedPhotos, photo: Photo, index: number, faces
 /** What a caption on the photo keeps clear. */
 export const facesForCaption = (placed: PlacedPhotos, photo: Photo, index: number, faces: readonly FaceBox[]): Area[] =>
   PARTS_FOR_CAPTIONS.flatMap((part) => facesIn(placed, photo, index, faces, part));
+
+/** What the person chose, and only without that where the faces are. */
+export const cropIn = ({ crops, hasRoomBelowFaces }: Pick<CollageChoices, "crops" | "hasRoomBelowFaces">, photoId: string, faces: readonly FaceBox[] | undefined): PhotoCrop | undefined =>
+  crops[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: hasRoomBelowFaces } : undefined);
