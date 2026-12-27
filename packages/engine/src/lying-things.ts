@@ -55,9 +55,61 @@ const PLACES_IN_STEP = 24;
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
+/** How a thing lies on a photo whose edge it holds. It says the same after the photo has moved, turned or grown. */
+export interface OnPhoto {
+  /** Which of the placements it is. */
+  readonly photo: number;
+  /** From the photo's middle, as a part of its width. */
+  readonly along: number;
+  /** From its upper edge into it, as a part of the thing's length. */
+  readonly inside: number;
+  /** Clockwise from the photo. */
+  readonly turn: number;
+  /** The thing's length as a part of the photo's: the root of its area. */
+  readonly size: number;
+}
+type Photos = Omit<AroundThings, "taken">;
+
+const insideOf = ({ drawing }: Pick<CollageSticker, "drawing">) => (drawing === "paper-clip" ? 0.5 - CLIP_OUT : 0);
+/** From -180 up to 180. */
+const turnOf = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
+
+function photoAt({ placements, angles }: Photos, i: number) {
+  const [x, y, wide, tall] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number], turn = angles?.[i] ?? 0;
+  return { x: x + wide / 2, y: y + tall / 2, wide, tall, turn, cos: Math.cos(radians(turn)), sin: Math.sin(radians(turn)) };
+}
+
+/** Whether it lies on its photo as Quilto puts it there. One that was left behind, or that is only near a photo, doesn't. */
+export const holdsWell = (thing: CollageSticker, { inside, along, turn }: OnPhoto) =>
+  Math.abs(inside - insideOf(thing)) < 0.05 && Math.abs(along) < 0.5 && Math.abs(turnOf(turn - (lying[thing.drawing]?.angle ?? 0))) < 1;
+
+/** The photo that a thing holds: the one whose upper edge is nearest to it, and turned most like it. */
+export function photoHeldBy(thing: CollageSticker, photos: Photos): OnPhoto | undefined {
+  const { width, height } = photos.canvas, length = thing.size * width, usual = lying[thing.drawing]?.angle ?? 0;
+  let [held, least]: [OnPhoto | undefined, number] = [undefined, Infinity];
+  for (let i = 0; i < photos.placements.length / 4; i++) {
+    const { x, y, wide, tall, turn, cos, sin } = photoAt(photos, i);
+    if (!(wide > 0 && tall > 0)) continue;
+    const [right, down] = [(thing.x * width - x) * cos + (thing.y * height - y) * sin, (thing.y * height - y) * cos - (thing.x * width - x) * sin];
+    const on = { photo: i, along: right / wide, inside: (down + tall / 2) / length, turn: turnOf(thing.angle - turn), size: length / Math.sqrt(wide * tall) };
+    const far = Math.hypot(Math.max(0, Math.abs(right) - wide / 2), (on.inside - insideOf(thing)) * length) + Math.abs(turnOf(on.turn - usual)) * 0.01 * length;
+    if (far < least) [held, least] = [on, far];
+  }
+  return held;
+}
+
+/** The thing where its photo is now. The same one when it's there already. */
+export function onItsPhoto(thing: CollageSticker, { photo, along, inside, turn, size }: OnPhoto, photos: Photos): CollageSticker {
+  const { width, height } = photos.canvas, at = photoAt(photos, photo);
+  const length = size * Math.sqrt(at.wide * at.tall), [right, down] = [along * at.wide, inside * length - at.tall / 2];
+  const moved = { x: (at.x + right * at.cos - down * at.sin) / width, y: (at.y + right * at.sin + down * at.cos) / height, size: length / width, angle: turnOf(at.turn + turn) };
+  const isThere = Math.max(Math.abs(moved.x - thing.x), Math.abs(moved.y - thing.y), Math.abs(moved.size - thing.size)) < 1e-4 && Math.abs(turnOf(moved.angle - thing.angle)) < 0.05;
+  return isThere ? thing : { ...thing, ...moved };
+}
+
 /**
  * Finds places for the small things of a preset, as somebody would put them down beside the photos. One without a place is left out. What lies
- * beside the photos stays as it is while that is a good place.
+ * beside the photos stays as it is while that is a good place, and what holds a photo stays on it if it can.
  */
 export function placeThings(things: readonly CollageSticker[], around: AroundThings): readonly CollageSticker[] {
   const steps = placeThingsInSteps(things, around);
@@ -69,11 +121,9 @@ export function placeThings(things: readonly CollageSticker[], around: AroundThi
 /** The same in small steps, so that a page can do something else between them. */
 export function* placeThingsInSteps(things: readonly CollageSticker[], { canvas, placements, angles, taken }: AroundThings): Generator<undefined, readonly CollageSticker[]> {
   const { width, height } = canvas;
-  const photos = Array.from({ length: placements.length / 4 }, (_, i) => {
-    const [x, y, wide, tall] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
-    const turn = angles?.[i] ?? 0;
-    return { x: x + wide / 2, y: y + tall / 2, wide, tall, turn, cos: Math.cos(radians(turn)), sin: Math.sin(radians(turn)) };
-  }).filter(({ wide, tall }) => wide > 0 && tall > 0);
+  /** Which of the placements each of `photos` is. */
+  const sizable = Array.from({ length: placements.length / 4 }, (_, i) => i).filter((i) => placements[i * 4 + 2]! > 0 && placements[i * 4 + 3]! > 0);
+  const photos = sizable.map((i) => photoAt({ canvas, placements, angles }, i));
   if (photos.length === 0) return things;
   const isOn = ({ x, y, wide, tall, cos, sin }: (typeof photos)[number], atX: number, atY: number, apart = 0) =>
     Math.abs((atX - x) * cos + (atY - y) * sin) < wide / 2 + apart && Math.abs((atY - y) * cos - (atX - x) * sin) < tall / 2 + apart;
@@ -118,8 +168,19 @@ export function* placeThingsInSteps(things: readonly CollageSticker[], { canvas,
 
   function onEdge(thing: CollageSticker, { size, angle }: Lying): void {
     const isClip = thing.drawing === "paper-clip";
+    const held = thing.x > 0 && thing.y > 0 ? photoHeldBy(thing, { canvas, placements, angles }) : undefined;
+    const own = held && holdsWell(thing, held) ? sizable.indexOf(held.photo) : -1;
+    if (own >= 0) {
+      const [atX, atY, length] = [thing.x * width, thing.y * height, thing.size * width], parts = pointsOf(thing, length, thing.angle), area = around(parts, atX, atY);
+      if (area.left >= 0 && area.right <= width && area.top >= 0 && isFree(area) && !parts.points.some(([dx, dy]) => isPhotoAt(atX + dx, atY + dy, 0, (other) => other > own))) {
+        areas.push(area);
+        placed.push(thing);
+        return;
+      }
+    }
+    const all = photos.map((_, i) => photos.length - 1 - i);
     // Rather where it doesn't reach over to another photo.
-    for (const isAlone of [true, false]) for (const along of isClip ? ALONG.clip : ALONG.tape) for (let i = photos.length - 1; i >= 0; i--) {
+    for (const these of own >= 0 ? [[own], all] : [all]) for (const isAlone of [true, false]) for (const along of isClip ? ALONG.clip : ALONG.tape) for (const i of these) {
       const { x, y, wide, tall, turn, cos, sin } = photos[i]!;
       const length = Math.min(size * short * scale, wide * 0.6);
       const inside = isClip ? length * (0.5 - CLIP_OUT) : 0;
@@ -129,7 +190,7 @@ export function* placeThingsInSteps(things: readonly CollageSticker[], { canvas,
       if (area.left < 0 || area.right > width || area.top < 0 || !isFree(area)) continue;
       const counts = (other: number) => (isAlone ? other !== i : other > i);
       if (parts.points.some(([dx, dy]) => isPhotoAt(atX + dx, atY + dy, 0, counts))) continue;
-      put(thing, parts, atX, atY, length, turn + angle);
+      put(thing, parts, atX, atY, length, turnOf(turn + angle));
       return;
     }
   }

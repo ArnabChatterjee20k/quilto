@@ -2,6 +2,7 @@ import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
+import { isSame } from "@quilto/engine";
 import type { Background, PatternShape, Thumbnail } from "@quilto/engine";
 import { showsAcross } from "./background-across.ts";
 import {
@@ -14,7 +15,7 @@ import { createPatternPanel } from "./pattern-panel.ts";
 import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasOf, sizeName } from "./collage-choices.ts";
+import { canvasOf, paperUnder, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -57,7 +58,7 @@ export interface BackgroundPanel {
 }
 
 /** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so pressing the tab chooses it too. `onOpening` is called when `isOpening` may be another one. */
-export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos, onOpening: () => void): BackgroundPanel {
+export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos, onOpening: () => void, onPhotosMove: () => void): BackgroundPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("background-tab").closest("details")!;
   const tabs = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-tab");
@@ -115,7 +116,9 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   function change(background: Background, label = "Background"): void {
     beginTurn();
+    const paper = paperUnder(editing.choices);
     editing.change(label, { background });
+    if (!editing.choices.isFreeform && !isSame(paper, paperUnder(editing.choices))) onPhotosMove(); // They lie beside its rings.
   }
 
   function choose(background: Background, from: BackgroundTab): void {

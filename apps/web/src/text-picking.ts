@@ -1,4 +1,4 @@
-import { addSticker, addText, changeSticker, changeText, isSame, placeThings, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { AroundThings, Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -7,6 +7,7 @@ import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
+import { lying } from "./lying-code.ts";
 import { hasNewVersion } from "./new-version.ts";
 import { clipToCollage } from "./collage-frame.ts";
 import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
@@ -92,6 +93,9 @@ export interface ShownCollage {
   readonly arrangement: Arrangement;
   /** What a new text or sticker should stay off. */
   readonly takenAreas: Omit<TakenAreas, "texts">;
+  /** The stickers, with those that belong to a photo where it is now. */
+  withPhotos(stickers: readonly CollageSticker[]): readonly CollageSticker[];
+  isOnPhoto(sticker: CollageSticker): boolean;
   readonly tiles: Pick<AroundThings, "placements" | "angles">;
   /** See `OtherCanvas`. */
   /** Some texts cover others, because the new size has no room for all. */
@@ -348,8 +352,10 @@ export function createTextPicking(
   }
 
   function changePickedSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void {
-    const { stickers } = editing.choices;
-    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, { ...changes, fromPreset: undefined }) });
+    const { stickers } = editing.choices, before = stickers.find(({ id }) => id === pickedId);
+    // Tape on a photo is the person's own once it lies in another way. In another color it still goes with its photo.
+    const isPut = before !== undefined && shown.isOnPhoto(before) && (["x", "y", "size", "angle"] as const).some((name) => name in changes);
+    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, { ...changes, fromPreset: undefined, ...(isPut && { findsPlace: undefined }) }) });
     requestFrame();
   }
 
@@ -761,7 +767,7 @@ export function createTextPicking(
       for (const { thing } of together) {
         moved.add(thing.id);
         const to = { x: thing.x + (place.x - middle.x) / canvas.width, y: thing.y + (place.y - middle.y) / canvas.height };
-        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true }); // Off faces in the next looks, too.
+        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true, fromPreset: undefined }); // Off faces in the next looks, too.
         else texts = changeText(texts, thing.id, to);
       }
     }
@@ -785,7 +791,7 @@ export function createTextPicking(
         const { x, y } = placeForSticker(right - left, bottom - top, wholeCanvas(), taken, EDGE_MARGIN * canvas.width, near);
         const placed = { size: smaller.size, x: x / canvas.width, y: y / canvas.height };
         if (coversFace(areaIn(frameOf({ ...smaller, ...placed })), takenAreas.faces)) continue;
-        stickers = changeSticker(stickers, id, placed);
+        stickers = changeSticker(stickers, id, { ...placed, fromPreset: undefined });
         break;
       }
     }
@@ -810,17 +816,19 @@ export function createTextPicking(
     const { canvas, takenAreas } = shown;
     const texts = textsOf(editing.choices).map(frameOf).map(areaIn);
     const put = stickersPutByPerson();
-    let stickers = before;
-    const ofPreset = before.filter(({ fromPreset }) => fromPreset);
+    let stickers = shown.withPhotos(before);
+    const isKeptByPhotos = (sticker: CollageSticker) => sticker.fromPreset === true || shown.isOnPhoto(sticker);
+    const ofPreset = stickers.filter(isKeptByPhotos);
     if (ofPreset.length > 0) {
-      const others = before.filter(({ fromPreset }) => !fromPreset);
+      const others = stickers.filter((sticker) => !isKeptByPhotos(sticker));
       const taken = [...texts, ...takenAreas.faces, ...takenAreas.captions, ...others.map(frameOf).map(areaIn)];
-      const placed = placeThings(ofPreset, { canvas, ...shown.tiles, taken });
-      if (!isSame(placed, ofPreset)) stickers = before.flatMap((sticker) => (sticker.fromPreset ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
+      const placed = lying()?.placeThings(ofPreset, { canvas, ...shown.tiles, taken }) ?? ofPreset;
+      if (!isSame(placed, ofPreset)) stickers = stickers.flatMap((sticker) => (isKeptByPhotos(sticker) ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
     }
+    const kept = new Set(ofPreset.map(({ id }) => id));
     const areas = new Map(stickers.map((sticker) => [sticker.id, areaIn(frameOf(sticker))]));
     for (const sticker of stickers) {
-      if (sticker.fromPreset || put.has(sticker.id) || shown.inOtherSizes.isBack(sticker, editing.choices)) continue;
+      if (kept.has(sticker.id) || put.has(sticker.id) || shown.inOtherSizes.isBack(sticker, editing.choices)) continue;
       const own = areas.get(sticker.id)!;
       areas.delete(sticker.id);
       const taken = { ...takenAreas, texts: [...texts, ...areas.values()] };

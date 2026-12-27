@@ -3,10 +3,13 @@ import type { Page, Route } from "@playwright/test";
 import { openRow } from "./export-rows.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
+import { showGroupOf } from "./preset-group.ts";
 import { spread, start } from "./spread-pages.ts";
 
 /** Export and All photos, which come right after the start. */
 const LATER = /\/assets\/sections-[^/]*\.js/;
+/** What places photos on a surface. */
+const LYING = /\/assets\/lying-(?!code-)[^/]*\.js/;
 const message = (page: Page) => page.locator("#part-missing");
 const canOpen = (page: Page) => Promise.all(["#export", "#show-all-photos"].map((button) => expect(page.locator(button)).toBeEnabled({ timeout: 20_000 })));
 
@@ -223,4 +226,111 @@ test("on a page from before an update, loading it again stays on offer after the
   await loaded;
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
   await canOpen(page);
+});
+
+/** Holds requests back until `bring`. */
+async function holdLying(page: Page) {
+  let bring = () => {};
+  const mayCome = new Promise<void>((resolve) => (bring = resolve));
+  let count = 0;
+  await page.context().route(LYING, async (route) => {
+    count++;
+    await mayCome;
+    await route.continue();
+  });
+  return { bring, asked: () => count };
+}
+const preset = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+const pictureOf = async (page: Page) => (await page.locator("#collage").screenshot()).toString("base64");
+/** The collage on Journal page as it is before the page is loaded again. */
+async function onJournalPage(page: Page): Promise<string> {
+  await page.goto("/");
+  await addPhotos(page);
+  await showGroupOf(page, "Journal page");
+  await preset(page, "Journal page").click();
+  await expect(page.locator("#preset-name")).toHaveText("Journal page");
+  await expect(page.locator("#sticker-summary")).not.toHaveText("None");
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  await kept(page);
+  await page.mouse.move(0, 0);
+  return pictureOf(page);
+}
+/** Every state in which the collage can be seen, from the first moment of the page. */
+const noteWhatIsSeen = (page: Page) => page.addInitScript(() => {
+  const seen: string[] = [];
+  Object.assign(window, { seen });
+  const look = () => {
+    const summary = document.querySelector("#sticker-summary")?.textContent, isOpen = document.body && !document.body.hasAttribute("data-empty");
+    if (isOpen && seen.at(-1) !== summary) seen.push(`${summary}`);
+    requestAnimationFrame(look);
+  };
+  look();
+});
+
+test("a kept collage on a surface waits for what places its photos, and is then where it was", async ({ page }) => {
+  test.setTimeout(240_000); // Without a graphics card, a surface takes seconds.
+  const before = await onJournalPage(page), things = await page.locator("#sticker-summary").textContent();
+  const { bring, asked } = await holdLying(page);
+  await noteWhatIsSeen(page);
+  await page.reload();
+  await expect(page.locator("#opening")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(asked).toBe(1);
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#opening")).toBeVisible();
+  await expect(page.locator("#collage")).toBeHidden();
+  bring();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#opening")).toBeHidden();
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  await expect.poll(() => pictureOf(page), { timeout: 30_000 }).toBe(before);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([things]);
+  await expect(page.locator("#undo")).toBeDisabled(); // Nothing had to be put right.
+});
+
+test("a kept collage on a surface says when what places its photos doesn't come, and opens once it does", async ({ page }) => {
+  test.setTimeout(240_000);
+  const before = await onJournalPage(page);
+  let isGoneNow = true;
+  await page.context().route(LYING, (route) => (isGoneNow ? isGone(route) : route.continue()));
+  await page.reload();
+  await expect(message(page)).toContainText("Presets on a surface couldn’t be loaded. Check your connection.", { timeout: 20_000 });
+  await expect(page.locator("#opening")).toBeVisible();
+  isGoneNow = false;
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(message(page)).toBeHidden();
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  await expect.poll(() => pictureOf(page), { timeout: 30_000 }).toBe(before);
+});
+
+test("a preset on a surface is there once it can be placed, says so when it can't, and gives way to another one", async ({ page }) => {
+  test.setTimeout(240_000);
+  let isGoneNow = true;
+  await page.context().route(LYING, (route) => (isGoneNow ? isGone(route) : route.continue()));
+  await page.goto("/");
+  await addPhotos(page);
+  await showGroupOf(page, "Journal page");
+  const name = page.locator("#preset-name"), before = (await name.textContent())!;
+  await preset(page, "Journal page").click();
+  await expect(message(page)).toContainText("Presets on a surface couldn’t be loaded. Check your connection.");
+  await expect(name).toHaveText(before);
+  isGoneNow = false;
+  await message(page).getByRole("button", { name: "Try again" }).click();
+  await expect(name).toHaveText("Journal page");
+  await expect(preset(page, "Journal page")).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(name).toHaveText(before); // It was one step.
+
+  await page.context().unroute(LYING);
+  await kept(page);
+  const { bring } = await holdLying(page);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await showGroupOf(page, "Journal page");
+  await preset(page, "Journal page").click();
+  await showGroupOf(page, "Classic");
+  await preset(page, "Classic").click();
+  await expect(name).toHaveText("Classic");
+  bring();
+  await page.waitForTimeout(1000);
+  await expect(name).toHaveText("Classic");
 });

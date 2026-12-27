@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT, PUT_DOWN_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { spreadByDate, withPageAdded, withPageMoved, withoutPage, withPhotoOnPage } from "../src/page-changes.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, withPageOpen } from "../src/pages.ts";
@@ -79,6 +79,12 @@ describe("a kept collage with several pages", () => {
       const other = withPageOpen(choices, open);
       expect(formatFor(other)).toBe(SMALLER_TEXTS_FORMAT);
       expect(choicesOfPage(read({ ...keptAs(other), format: SMALLER_TEXTS_FORMAT }).choices, 1).texts).toEqual([smaller]);
+      // With prints put down in a later way as well, on this page or another, nobody opens it who knows only one of the two: neither the versions up to 34, nor one that would leave out 31.
+      const both = { ...other, layout: { kind: "scatter", prints: "heap" } } as typeof other;
+      expect(formatFor(both)).toBe(PUT_DOWN_FORMAT);
+      expect(PUT_DOWN_FORMAT).toBeGreaterThan(34);
+      const read35 = read({ ...keptAs(both), format: PUT_DOWN_FORMAT }).choices;
+      expect([choicesOfPage(read35, open).layout, choicesOfPage(read35, 1).texts]).toEqual([both.layout, [smaller]]);
     }
     expect(formatFor({ ...startingChoices, texts: [text("t1")] })).toBe(KEPT_FORMAT);
     for (const texts of ["many", [null]]) expect(formatFor({ ...startingChoices, texts } as never)).toBe(KEPT_FORMAT);
@@ -103,6 +109,7 @@ describe("a kept collage with several pages", () => {
       [on("sand"), LYING_PRINTS_FORMAT],
       [{ photoStyle: { shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } } }, LYING_PRINTS_FORMAT],
       [{ layout: { kind: "scatter", prints: true } }, LYING_PRINTS_FORMAT],
+      [{ layout: { kind: "scatter", prints: "heap" } }, PUT_DOWN_FORMAT],
       [{ stickers: [{ ...thing, fromPreset: true }] }, LYING_PRINTS_FORMAT],
       [{ ...on("oak"), stickers: [{ ...thing, drawing: "pencil" }] }, LYING_PRINTS_FORMAT],
     ];

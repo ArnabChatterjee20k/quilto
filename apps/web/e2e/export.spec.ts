@@ -428,6 +428,73 @@ test("a surface is saved as it is on screen", async ({ page }) => {
   await expectSavedAsShown(page, undefined, 60_000);
 });
 
+test("prints are saved as they were put down, in each way, also after a reload", async ({ page }) => {
+  test.setTimeout(400_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  const isReady = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  // The narrow gaps between boards aren't as dark on screen as in a picture that is made smaller.
+  for (const name of ["Journal page", "Beach sand", "Wooden desk"]) {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await isReady();
+    await expectSavedAsShown(page, 0.004, 60_000);
+  }
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#preset-strip").getByRole("radio", { name: "Wooden desk", exact: true })).toBeChecked({ timeout: 60_000 });
+  await isReady();
+  await expectSavedAsShown(page, 0.004, 60_000);
+});
+
+test("photos that are stuck in a notebook go with its paper, on screen, in the saved picture and after a reload", async ({ page }) => {
+  test.setTimeout(400_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  const isReady = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Journal page", exact: true }).click();
+  await isReady();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  /** Where the first photo begins, which is red. */
+  const redFrom = async () => {
+    await drawn(page);
+    return page.evaluate(async (picture) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let left = bitmap.width;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! > 190 && data[i + 1]! < 50 && data[i + 2]! < 50) left = Math.min(left, (i / 4) % bitmap.width);
+      return left;
+    }, (await page.locator("#collage").screenshot()).toString("base64"));
+  };
+  const before = await redFrom();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 25; i++) await page.keyboard.press("ArrowLeft"); // Smaller paper begins further in the middle.
+  await isReady();
+  const after = await redFrom();
+  expect(after).toBeGreaterThan(before + 20);
+  await expectSavedAsShown(page, 0.004, 60_000);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
+  await isReady();
+  await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
+
+  // In Freeform they lie still, also when nobody has moved one yet.
+  if (!(await page.locator("#layout").isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).first().click();
+  await page.locator("#layout").getByRole("radio", { name: "Freeform", exact: true }).click();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 50; i++) await page.keyboard.press("ArrowRight");
+  await isReady();
+  expect(await redFrom()).toBe(after);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
+  await isReady();
+  await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
+});
+
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
   test.setTimeout(6 * mostWait);
   page.setDefaultTimeout(20_000);
@@ -2846,9 +2913,9 @@ async function expectSavedAsShown(page: Page, edges = 0.001, wait = mostWait): P
     return different / (width * height);
   }, { screen, saved, place });
   let share = await compare(screen);
-  // Without a graphics card, the blurred photo behind the collage can come to the screen later than the picture is saved.
+  // Without a graphics card, the blurred photo behind the collage, or a surface in its full sharpness, can come to the screen later than the picture is saved.
   const isFirefox = page.context().browser()!.browserType().name() === "firefox";
-  for (const end = Date.now() + mostWait; isFirefox && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
+  for (const end = Date.now() + wait; (isFirefox || wait > mostWait) && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
   expect(share).toBeLessThan(edges);
 }
 

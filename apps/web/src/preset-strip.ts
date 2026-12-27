@@ -1,7 +1,7 @@
 import { areToolsReady, toolsReady } from "./later-tools.ts";
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, CollagePreset, CollageSticker, Idea, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, SuggestedPreset, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -37,6 +37,7 @@ import { linesFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
 import { colorOf } from "./background-choices.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
+import { askForLying, hasPrints, lying as lyingCode } from "./lying-code.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -488,11 +489,11 @@ export function createPresetStrip(
   /** Beside the photos. Off faces and texts they go once the collage is shown. */
   const withPlaces = (stickers: readonly CollageSticker[], { collage, tiles }: PlacedCollage) => {
     const things = stickers.filter(({ fromPreset }) => fromPreset);
-    return things.length === 0 ? stickers : [...withoutThings(stickers), ...placeThings(things, around({ collage, tiles }))];
+    return things.length === 0 ? stickers : [...withoutThings(stickers), ...lyingCode()!.placeThings(things, around({ collage, tiles }))];
   };
   const around = ({ collage, tiles }: PlacedCollage) => ({ canvas: collage.canvas, ...tiles, taken: [] });
   /** The small things of the preview that is drawn next. Finding their places takes several frames, so that the page doesn't stop. */
-  let lying: { readonly drawnFor: string; readonly steps: ReturnType<typeof placeThingsInSteps> } | undefined;
+  let lying: { readonly drawnFor: string; readonly steps: ReturnType<NonNullable<ReturnType<typeof lyingCode>>["placeThingsInSteps"]> } | undefined;
 
   /** The same, with room left around few photos where that keeps faces and hair whole. */
   const fittedPart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: fitted({ ...editing.choices, ...chosen }) } : chosen);
@@ -524,6 +525,10 @@ export function createPresetStrip(
   let lastChosen = { presetId: "", at: 0 };
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
   let lastPressed = "";
+  /** The previews on a surface are drawn once they can be. */
+  let asksForLying = false;
+  /** The preset that is chosen once it can be placed. */
+  let waitsFor = "";
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
@@ -536,6 +541,12 @@ export function createPresetStrip(
       // The browser also counts two quick taps on two presets as one double tap, when the row moved in between.
       const isDoubleClick = isPressedAgain && event instanceof MouseEvent && event.detail > 1;
       if (!isJustChosen(presetId) && !isDoubleClick) sayBeside("With Keep layout and Keep background on, this preset changes nothing.");
+      return false;
+    }
+    const isOnSurface = hasPrints({ ...choices, ...look }) || (preview.things?.length ?? 0) > 0;
+    waitsFor = isOnSurface && !lyingCode() ? presetId : "";
+    if (waitsFor) {
+      void askForLying().then(() => waitsFor === presetId && editing.choices.presetId === choices.presetId && choose(presetId, undefined));
       return false;
     }
     const next: Partial<CollageChoices> = { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId };
@@ -603,7 +614,11 @@ export function createPresetStrip(
     const mosaic = choices.keepLayout ? photomosaicIn(choices) : undefined;
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
     const staying = [...choices.lockedPhotoIds, ...large];
-    const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
+    waitsFor = "";
+    const look = (): ReturnType<typeof shuffledLook> => {
+      const found = shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
+      return hasPrints(found) && !lyingCode() ? look() : found; // Another one can be shown at once.
+    };
     // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
     const shuffled = (): Partial<CollageChoices> => mosaic ? { ...withoutFormerLook(choices), layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background, patternOnTop: null }) } : ({
       ...chosenPart(look()),
@@ -860,6 +875,14 @@ export function createPresetStrip(
       const { background } = choices, hasColorOnly = background.kind === "surface" && !(isNear && preview.hasPicture);
       const inColor = hasColorOnly ? drawnCollage({ ...choices, background: { kind: "solid", color: background.color, grain: 0 } }, sample.length, isArranged) : undefined;
       const finished = drawnCollage(choices, sample.length, isArranged), collage = inColor ?? finished;
+      if (!lyingCode() && (hasPrints(choices) || preview.things?.length)) {
+        if (!asksForLying) void askForLying().then(() => {
+          noteOutdated();
+          requestFrame();
+        });
+        asksForLying = true;
+        continue;
+      }
       const texts = textsOf(choices);
       const { lightAndShadow: light } = choices;
       const shade = light && shadeSheet(light.kind);
@@ -879,7 +902,7 @@ export function createPresetStrip(
       const drawn = edgesOf(shown).left && !edgesOf(choices).left ? sample.filter(({ id }) => shown.photoIds.includes(id)) : sample; // The one that comes over isn't in other layouts.
       if (!isArranged && !places.prepare(drawn, choices)) return requestFrame();
       if (stickers.some(({ fromPreset }) => fromPreset)) {
-        if (lying?.drawnFor !== drawnFor) lying = { drawnFor, steps: placeThingsInSteps(stickers.filter(({ fromPreset }) => fromPreset), around({ collage, tiles: isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(drawn, choices) })) };
+        if (lying?.drawnFor !== drawnFor) lying = { drawnFor, steps: lyingCode()!.placeThingsInSteps(stickers.filter(({ fromPreset }) => fromPreset), around({ collage, tiles: isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(drawn, choices) })) };
         const until = performance.now() + PLACE_FOR_MS;
         let step = lying.steps.next();
         while (!step.done && performance.now() < until) step = lying.steps.next();

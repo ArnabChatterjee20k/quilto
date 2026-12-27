@@ -15,7 +15,7 @@ import type { FrameKind } from "../src/frame-kinds.ts";
 import { isLaterShade, shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
 import type { LightAndShadow } from "../src/light-and-shadow.ts";
-import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, GLOW_FORMAT, IN_ROWS_FORMAT, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, LYING_PRINTS_FORMAT, MAGNET_FORMAT, MORE_LIGHT_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, PATTERN_ON_TOP_FORMAT, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, SURFACES_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, KEPT_ROWS_FORMAT } from "../src/kept-collage.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, GLOW_FORMAT, IN_ROWS_FORMAT, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, LYING_PRINTS_FORMAT, PUT_DOWN_FORMAT, MAGNET_FORMAT, MORE_LIGHT_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, PATTERN_ON_TOP_FORMAT, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, SURFACES_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, KEPT_ROWS_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -342,6 +342,18 @@ describe("readCollage", () => {
     }
   });
 
+  it("keeps each way of putting prints down, also on a page that isn't open, and tells a Quilto with only the first one that it is too old", async () => {
+    // The last Quilto before these ways, as it is on people's devices.
+    const isTooNewBefore = (format: number) => format > 34;
+    for (const isWebKit of [false, true]) for (const prints of ["stuck in", "heap", "strewn"] as const) {
+      const packed = packCollage({ ...stored, choices: { ...choices, layout: { kind: "scatter", prints } } }, isWebKit);
+      expect([packed.format, isTooNewBefore(packed.format), isTooNew(packed.format)]).toEqual([PUT_DOWN_FORMAT, true, false]);
+      const { isRepaired, choices: found } = read(await unpackCollage(packed)) as { isRepaired: boolean; choices: CollageChoices };
+      expect([isRepaired, found.layout]).toEqual([false, { kind: "scatter", prints }]);
+    }
+    expect(formatFor({ ...choices, layout: { kind: "scatter", prints: true } })).toBe(LYING_PRINTS_FORMAT);
+  });
+
   it("keeps a glow, and tells an older Quilto that it is too old for one, which it would replace with white for good", async () => {
     for (const isWebKit of [false, true]) for (const { background } of glowPresets) {
       const glowing: CollageChoices = { ...choices, background: { ...background, angle: 40, second: [0, 1, 0, 1] } };
@@ -480,7 +492,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![25, 28, 35, 36].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![25, 28, 36].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }

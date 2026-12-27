@@ -512,6 +512,10 @@ export function cornersChoice(drawn: number, photoCount: number): number {
   return drawn / shrinkFor(photoCount);
 }
 
+/** The size and the turn of the notebook that prints are stuck in, if they are. They lie beside its rings, so both change where they are. */
+export const paperUnder = ({ layout, background }: Pick<CollageChoices, "layout" | "background">): readonly [centimeter: number, angle: number] | undefined =>
+  layout?.kind === "scatter" && layout.prints === "stuck in" && background?.kind === "surface" && background.surface === "notebook" ? [background.centimeter, background.angle] : undefined;
+
 /**
  * The layout with the number of photos that the person made large, if it's more than the one that always is. Freeform has each photo once, so from
  * a photomosaic it starts with rows.

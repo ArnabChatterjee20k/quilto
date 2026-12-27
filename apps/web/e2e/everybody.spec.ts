@@ -149,8 +149,8 @@ test.describe("on a phone, once faces are found", () => {
   };
 
   test.beforeEach(async ({ page }) => {
-    // On these colors every face is found. One in each photo leaves room between them.
-    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo, i) => ({ ...photo, color: ["#a0c0e0", "#90b8a8", "#b0b8d8"][i % 3]! }))));
+    // On these colors every face is found. One in each photo leaves room between them. A sticker can lie on a neck, so those don't count as skin.
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo, i) => ({ ...photo, neck: "#6a4530", color: ["#a0c0e0", "#90b8a8", "#b0b8d8"][i % 3]! }))));
     await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 15_000 });
     await tab(page, "Settings");
     await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).tap();

@@ -3,7 +3,7 @@ import type { Background, Color, PatternBackground, SurfaceName } from "./backgr
 import type { ChosenPattern } from "./pattern-on-top.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import type { BackgroundGroup } from "./background-presets.ts";
-import type { Layout } from "./collage.ts";
+import type { Layout, PrintsPutDown } from "./collage.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 import type { PhotoColor } from "./photo-colors.ts";
 import type { PhotoStyle } from "./photo-style.ts";
@@ -70,7 +70,7 @@ const columns: Layout = { kind: "masonry", columns: "auto" };
 const grid: Layout = { kind: "grid", columns: "auto" };
 const scatter: Layout = { kind: "scatter" };
 /** Whole photos, put down one by one. */
-const prints: Layout = { kind: "scatter", prints: true };
+const prints = (putDown: PrintsPutDown | true): Layout => ({ kind: "scatter", prints: putDown });
 const oneLarge = (at: "corner" | "center", size?: number): Layout => ({ kind: "feature", at, ...(size !== undefined && { size }) });
 const mosaic = (seed: number): Layout => ({ kind: "mosaic", seed });
 
@@ -200,18 +200,18 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("disco", "Disco", "Dark", { kind: "circles", isCentered: true }, 9, 50, 0, pattern("mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"), ["Dark", "Vivid"], { frame: border(6, "#ffffff"), shadow: shadow(0.6, 26, 5) }),
   preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 8, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
 
-  onSurface("wooden-desk", "Wooden desk", "oak", 0, ["Wood", "Neutral"], [thing("pencil"), thing("coffee-ring")]),
-  onSurface("dark-walnut", "Dark walnut", "walnut", 90, ["Wood", "Dark"], [thing("pressed-leaves"), thing("paper-tape", "#d9c39a")]),
-  onSurface("white-marble", "White marble", "marble", 0, ["Neutral", "Soft"], [thing("pressed-leaves", "#7f9a86")], 0.42),
-  onSurface("journal-page", "Journal page", "notebook", 0, ["Neutral"], [thing("paper-tape"), thing("pencil", "#5f8fa8")]),
-  onSurface("wrapping-paper", "Wrapping paper", "kraft", 0, ["Wood", "Neutral"], [thing("pressed-leaves", "#6f8a68"), thing("paper-tape", "#86a79b")]),
-  onSurface("bed-linen", "Bed linen", "linen", 0, ["Soft", "Neutral"], [], 0.4),
-  onSurface("bare-concrete", "Bare concrete", "concrete", 0, ["Neutral", "Dark"], [thing("paper-tape", "#3d4044")]),
-  onSurface("beach-sand", "Beach sand", "sand", 0, ["Warm", "Neutral"]),
-  onSurface("in-the-grass", "In the grass", "grass", 0, ["Neutral"], [], 0.6),
-  onSurface("blue-denim", "Blue denim", "denim", 0, ["Cool", "Dark"], [thing("paper-clip", "#d9a441")]),
-  onSurface("terrazzo-floor", "Terrazzo", "terrazzo", 0, ["Neutral", "Soft"], [thing("paper-clip", "#c95f4a")], 0.42),
-  onSurface("cutting-mat", "Cutting mat", "mat", 0, ["Cool", "Dark"], [thing("pencil", "#d2543f"), thing("paper-tape", "#efe3c8")]),
+  onSurface("wooden-desk", "Wooden desk", "oak", "heap", 0, ["Wood", "Neutral"], [thing("pencil"), thing("coffee-ring")]),
+  onSurface("dark-walnut", "Dark walnut", "walnut", "heap", 90, ["Wood", "Dark"], [thing("pressed-leaves"), thing("paper-tape", "#d9c39a")]),
+  onSurface("white-marble", "White marble", "marble", "stuck in", 0, ["Neutral", "Soft"], [thing("pressed-leaves", "#7f9a86")], 0.42),
+  onSurface("journal-page", "Journal page", "notebook", "stuck in", 0, ["Neutral"], [thing("paper-tape"), thing("pencil", "#5f8fa8")]),
+  onSurface("wrapping-paper", "Wrapping paper", "kraft", true, 0, ["Wood", "Neutral"], [thing("pressed-leaves", "#6f8a68"), thing("paper-tape", "#86a79b")]),
+  onSurface("bed-linen", "Bed linen", "linen", "strewn", 0, ["Soft", "Neutral"], [], 0.4),
+  onSurface("bare-concrete", "Bare concrete", "concrete", true, 0, ["Neutral", "Dark"], [thing("paper-tape", "#3d4044")]),
+  onSurface("beach-sand", "Beach sand", "sand", "strewn", 0, ["Warm", "Neutral"]),
+  onSurface("in-the-grass", "In the grass", "grass", "strewn", 0, ["Neutral"], [], 0.6),
+  onSurface("blue-denim", "Blue denim", "denim", "heap", 0, ["Cool", "Dark"], [thing("paper-clip", "#d9a441")]),
+  onSurface("terrazzo-floor", "Terrazzo", "terrazzo", true, 0, ["Neutral", "Soft"], [thing("paper-clip", "#c95f4a")], 0.42),
+  onSurface("cutting-mat", "Cutting mat", "mat", "stuck in", 0, ["Cool", "Dark"], [thing("pencil", "#d2543f"), thing("paper-tape", "#efe3c8")]),
 ];
 
 /**
@@ -220,10 +220,10 @@ export const collagePresets: readonly CollagePreset[] = [
  */
 const order = [
   "gallery", "living-room", "wooden-desk", "spotlight", "our-day", "paper-number", "afterglow", "journal-page", "sweetheart", "snapshots", "postage", "pastel-name",
-  "year-in-review", "taped-up", "white-marble", "daydream", "big-number", "blush", "anniversary", "diwali", "big-letter", "cutting-mat", "beehive", "classic",
+  "year-in-review", "taped-up", "beach-sand", "daydream", "big-number", "blush", "anniversary", "diwali", "big-letter", "wrapping-paper", "beehive", "classic",
   "lunar-new-year", "centerpiece", "comic", "seaside", "dark-walnut", "edge-to-edge", "quiet", "linen-cloth", "this-way", "festival-of-colors", "theatre", "passport",
-  "beach-sand", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "wrapping-paper", "photo-booth", "fridge-door", "magazine", "love-notes", "prints",
-  "bright-star", "blue-denim", "garden", "team", "corkboard", "holidays", "love", "aurora", "disco", "bed-linen", "gold-initials", "travel",
+  "white-marble", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "blue-denim", "photo-booth", "fridge-door", "magazine", "love-notes", "prints",
+  "bright-star", "cutting-mat", "garden", "team", "corkboard", "holidays", "love", "aurora", "disco", "bed-linen", "gold-initials", "travel",
   "film-strip", "scrapbook", "neon", "checkerboard", "terrazzo-floor", "exhibition", "pebbles", "monogram", "velvet", "notebook", "graduation", "sunshine",
   "in-the-grass", "baby", "chalkboard", "museum-wall", "eid", "sherbet", "bare-concrete", "darkroom", "birthday", "backdrop", "contact-sheet",
   "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
@@ -269,10 +269,10 @@ function thing(drawing: StickerDrawingId, hex?: string): PresetThing {
 }
 
 /** Prints that somebody put down there. The canvas is 20 cm wide. */
-function onSurface(id: string, name: string, surface: SurfaceName, angle: number, suits: readonly Backdrop[], things: readonly PresetThing[] = [], strength = 0.5): CollagePreset {
+function onSurface(id: string, name: string, surface: SurfaceName, putDown: PrintsPutDown | true, angle: number, suits: readonly Backdrop[], things: readonly PresetThing[] = [], strength = 0.5): CollagePreset {
   const background: Background = { kind: "surface", surface, centimeter: 50, angle, color: surfaceColors[surface], grain: 0 };
   const photoStyle: PhotoStyle = { frame: { kind: "print", width: 13 }, shadow: { strength, softness: 48, distance: 12, lying: true } };
-  return { ...preset(id, name, "On a surface", prints, 14, 34, 0, background, suits, photoStyle), ...(things.length > 0 && { things }) };
+  return { ...preset(id, name, "On a surface", prints(putDown), 14, 34, 0, background, suits, photoStyle), ...(things.length > 0 && { things }) };
 }
 
 function builtIn(id: string, grain = 0): Background {

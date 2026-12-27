@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Layout, Tile } from "@quilto/engine";
-import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos, withReadableCaptions, withThingsOnTheirGround } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos, withReadableCaptions, withThingsOnTheirGround, paperUnder } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
@@ -36,7 +36,7 @@ export interface Editing {
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
   /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
-  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers">>): void;
+  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers" | "pages">>): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -283,9 +283,10 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
 
-/** Or in the pattern on it. Such a change needs no new layout, so it can follow a slider with any number of photos. */
+/** Or in the pattern on it. Such a change needs no new layout, so it can follow a slider with any number of photos. Photos that are stuck in a notebook go with its paper. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
-  return (one.background !== other.background || one.patternOnTop !== other.patternOnTop) && isSameChoices({ ...one, background: other.background, patternOnTop: other.patternOnTop }, other);
+  return (one.background !== other.background || one.patternOnTop !== other.patternOnTop) && isSameChoices({ ...one, background: other.background, patternOnTop: other.patternOnTop }, other)
+    && (other.isFreeform || isSame(paperUnder(one), paperUnder(other)));
 }
 
 /** Texts, stickers, captions, and light and shadow are drawn on their own, so they can follow typing and drags with any number of photos. */

@@ -39,7 +39,7 @@ describe("collagePresets", () => {
   it("are all under All, except those that have a better one of their kind there", () => {
     const left = presetsInOrder.filter((preset) => !presetsInAll.includes(preset)).map(({ id }) => id);
     expect(left).toEqual([
-      "pastel-name", "cutting-mat", "dark-walnut", "quiet", "starry-night", "wrapping-paper", "blue-denim", "bed-linen", "gold-initials",
+      "pastel-name", "wrapping-paper", "dark-walnut", "quiet", "starry-night", "blue-denim", "cutting-mat", "bed-linen", "gold-initials",
       "checkerboard", "terrazzo-floor", "in-the-grass", "sherbet", "bare-concrete", "backdrop", "picnic", "deckchair", "matinee",
     ]);
     for (const id of left) expect(presetGroups.some((group) => presetsIn(group).some((preset) => preset.id === id)), id).toBe(true);
