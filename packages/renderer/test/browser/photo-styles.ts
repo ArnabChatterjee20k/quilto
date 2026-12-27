@@ -80,7 +80,11 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
       show(stage, { shadow: SHADOW, frame: PAPER }, placements, changes, angles);
       expectSame(show(stage, style, placements, changes, angles), expected);
     }
-    expectEqual(drawn.join(), [4, 6, ...[1, 2, 3].flatMap(() => [4, 6, 10, 12, 4, 6])].join(), "vertices and instances drawn");
+    // Shadows are drawn on their own, one time for each level, and so are the framed photos on it.
+    const together = drawn.filter((_, i) => i % 2 === 0).flatMap((vertices, i, all) => (vertices === 10 && all[i - 1] === 10 ? [] : [vertices, vertices === 4 ? 6 : 12]));
+    const styled = drawn.reduce((sum, count, i) => (i % 2 === 1 && drawn[i - 1] === 10 ? sum + count : sum), 0);
+    expectEqual(styled, 3 * 12, "shadows and framed photos drawn");
+    expectEqual(together.join(), [4, 6, ...[1, 2, 3].flatMap(() => [4, 6, 10, 12, 4, 6])].join(), "vertices and instances drawn");
   },
 
   async "a shadow is exactly the blurred shape of its tile, also turned, round, sharp or zoomed"() {
@@ -591,7 +595,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
   },
 
-  async "a style is one draw, uploads no pixels, and comes back after a lost context"() {
+  async "a style is one draw for the shadows and one for the photos, uploads no pixels, and comes back after a lost context"() {
     const stage = openStage(200, 150);
     for (const id of ids(20)) await stage.set(id, plain(RED));
     const style = { shadow: SHADOW, frame: PAPER };
@@ -599,7 +603,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     const before = show(stage, style, placements);
     const calls = countCalls(stage.gl, ["texImage2D", "texSubImage2D", "texSubImage3D", "texStorage2D", "createTexture", "drawArraysInstanced", "bufferData"]);
     for (let i = 1; i <= 5; i++) show(stage, { shadow: { ...SHADOW, softness: i * 3 }, frame: { ...PAPER, width: i } }, placements);
-    expectEqual(calls.drawArraysInstanced, 5, "draws");
+    expectEqual(calls.drawArraysInstanced, 10, "draws");
     calls.bufferData = 0;
     show(stage, style, placements);
     const uploads = calls.bufferData;
@@ -630,7 +634,9 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     await stage.renderer.prepareStyles();
     expectSame(show(stage, {}, placements), plain);
     expectSame(show(stage, style, placements), styled);
-    expectEqual(calls.linkProgram, 1, "programs");
+    expectEqual(calls.linkProgram, 2, "programs");
+    expectSame(show(stage, { shadow: SHADOW }, placements), show(await greenPhotos(), { shadow: SHADOW }, placements));
+    expectEqual(calls.linkProgram, 2, "programs with a shadow alone");
     const other = await greenPhotos();
     const lost = other.renderer.prepareStyles();
     await loseAndRestore(other, () => other.renderer.prepareStyles());

@@ -7,7 +7,7 @@ import { fragmentShader, vertexShader } from "../src/shaders.ts";
 test("the photo's textures are looked up in one place of each shader, because every further one makes compiling much slower", () => {
   for (const isStyled of [false, true]) for (const isShaped of [false, true])
     for (const [isAdjusted, isTinted, hasEffects] of [[false, false, false], [true, false, false], [false, true, false], [true, true, false], [true, true, true]] as const) {
-      const code = fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped }).replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "");
+      const code = fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped, isShadow: false }).replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "");
       for (const name of ["thumbnailColor", "photoColor"]) {
         expect(code.match(new RegExp(`\\b${name}\\(`, "g")), name).toHaveLength(2); // The function and its call.
       }
@@ -16,14 +16,25 @@ test("the photo's textures are looked up in one place of each shader, because ev
 
 test("whole numbers have 32 bits in every shader, or a photo's place among the thumbnails is lost and it stays black", () => {
   for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true]) for (const isShaped of [false, true])
-    expect(fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped })).toMatch(/^precision highp int;/m);
+    expect(fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped, isShadow: false })).toMatch(/^precision highp int;/m);
 });
 
 test("only photos in a shape pay for shapes, because this shader runs for every pixel of every photo in every frame", () => {
-  const parts = { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false };
+  const parts = { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false, isShadow: false };
   const code = fragmentShader({ ...parts, isShaped: false }).replace(/^#ifdef SHAPED$[\s\S]*?^#(else|endif)$/gm, "");
   expect(code).not.toMatch(/shape(Figure|Part|Kind|Map)|outsideShape/);
   expect(fragmentShader({ ...parts, isShaped: true })).toMatch(/^#define SHAPED$/m);
+});
+
+test("only what a shadow needs is left in its shader, because software graphics work through all of it", () => {
+  const parts = { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false };
+  const drawn = (isShadow: boolean) => {
+    const code = fragmentShader({ ...parts, isShadow }), body = code.slice(code.indexOf("void drawPhoto()"));
+    return isShadow ? body.replace(/^#ifndef SHADOW$[\s\S]*(?=^#endif\n\}$)/m, "") : body;
+  };
+  expect(drawn(false)).toMatch(/photoColor\(/);
+  expect(drawn(true)).toMatch(/shadowAt\(/);
+  expect(drawn(true)).not.toMatch(/photoColor\(|framedColor\(|filmAt\(|magnetAt\(/);
 });
 
 test("surfaces are calculated with numbers of 32 bits", () => {
@@ -59,14 +70,15 @@ function rowsFor(declarations: readonly string[]): number {
 
 test("no shader needs more than every WebGL 2 device has, or nothing would show there", () => {
   expect(rowsFor(["out vec2 a", "flat out vec3 b", "flat out float c", "flat out int d", "flat out vec2 e", "flat out vec2 f"])).toBe(4);
-  for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true]) for (const isShaped of [false, true]) {
-    if (hasEffects && !(isStyled && isAdjusted && isTinted)) continue;
-    const parts = { isStyled, isAdjusted, isTinted, hasEffects, isShaped };
+  for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true]) for (const isShaped of [false, true]) for (const isShadow of [false, true]) {
+    if ((hasEffects && !(isStyled && isAdjusted && isTinted)) || (isShadow && (!isStyled || isAdjusted || isTinted || isShaped))) continue;
+    const parts = { isStyled, isAdjusted, isTinted, hasEffects, isShaped, isShadow };
     const declared = (code: string, wanted: RegExp) => {
       let isOff = false;
       const defined = new Set([...code.matchAll(/^#define (\w+)/gm)].map(([, name]) => name));
       return code.split("\n").filter((line) => {
         if (line.startsWith("#ifdef")) isOff = !defined.has(line.slice(7));
+        else if (line.startsWith("#ifndef")) isOff = defined.has(line.slice(8));
         else if (line.startsWith("#endif")) isOff = false;
         else if (line.startsWith("#else")) isOff = !isOff;
         else if (line.startsWith("#if")) throw new Error(`Follow ${line}, too`);

@@ -336,6 +336,8 @@ export function createRenderer(
 
   /** Each is built when it is first drawn. */
   let resources = new Map<PhotoProgram, Resources>();
+  /** For each instance in the buffers. */
+  let isShadowAt: readonly boolean[] = [];
   if (!options.startsWithoutPhotos) {
     resources.set("plain", createResources(gl, "plain"));
     warmUp(gl, resources.get("plain")!);
@@ -702,8 +704,11 @@ export function createRenderer(
     ];
   }
 
-  function uploadInstances({ placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer }: Resources, instances: readonly Instance[]): void {
+  function uploadInstances(all: readonly Resources[], instances: readonly Instance[]): void {
     const { shadow, frame } = photoStyle;
+    const [adjustmentBuffer, tintBuffer, effectBuffer] = [all[0]!.adjustmentBuffer, all[0]!.tintBuffer, all[0]!.effectBuffer]; // A shadow has no colors.
+    const hasStyling = all.some(({ stylingBuffer }) => stylingBuffer);
+    isShadowAt = instances.map(({ part }) => part === "shadow");
     const tiles = new Float32Array(instances.length * 4);
     const crops = new Float32Array(instances.length * FLOATS_PER_CROP);
     const stylings = new Float32Array(instances.length * FLOATS_PER_STYLING);
@@ -721,7 +726,7 @@ export function createRenderer(
       if (adjustmentBuffer && adjustments) adjusting.set(adjustments.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
       const effect = effectBuffer && part !== "shadow" && effects?.[photo];
       if (effect) effecting.set(packedEffect(effect, photoIds[photo]!), i * FLOATS_PER_EFFECT);
-      if (!stylingBuffer) return;
+      if (!hasStyling) return;
       if (part === "shadow") {
         const { x, y, width: paperWidth, height: paperHeight, cutInto } = paperArea(width, height, frame, outline);
         const { deviation, distance } = photoShadow(width, height, shadow!);
@@ -733,9 +738,11 @@ export function createRenderer(
       const magnet = frame?.kind === "magnet" ? magnetOf(frame, photoIds[photo]!, photoIds.length) : 0;
       stylings.set([area.x, area.y, area.width, area.height, -1, magnet, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
-    upload(placementBuffer, tiles);
-    upload(cropBuffer, crops);
-    if (stylingBuffer) upload(stylingBuffer, stylings);
+    for (const { placementBuffer, cropBuffer, stylingBuffer } of all) {
+      upload(placementBuffer, tiles);
+      upload(cropBuffer, crops);
+      if (stylingBuffer) upload(stylingBuffer, stylings);
+    }
     if (adjustmentBuffer) upload(adjustmentBuffer, adjusting);
     if (tintBuffer) upload(tintBuffer, tinting);
     if (effectBuffer) upload(effectBuffer, effecting);
@@ -866,7 +873,7 @@ export function createRenderer(
       }
 
       if (used && wholeIndex() !== undefined) {
-        const { program, uniforms } = used;
+        const { program, uniforms } = used.photos;
         gl!.useProgram(program);
         gl!.uniform1i(uniforms.showsOutside, 1);
         gl!.uniform1i(uniforms.hasFrame, 0);
@@ -920,6 +927,11 @@ export function createRenderer(
     started.delete(kind);
     resources.set(kind, found);
     return found;
+  }
+
+  /** One after the other. */
+  async function prepareAll(kinds: readonly PhotoProgram[]): Promise<void> {
+    for (const kind of kinds) await prepare(kind);
   }
 
   function prepare(kind: PhotoProgram): Promise<void> {
@@ -1021,8 +1033,14 @@ export function createRenderer(
     return true;
   }
 
+  /** Shadows have one of their own, except where a shape cuts them. */
+  const hasShadowsApart = () => photoStyle.shadow !== undefined && !figures && levelToDraw === undefined;
+
+  /** That for the photos first, then that for their shadows if it is another one. */
+  const programsNeeded = (): readonly PhotoProgram[] => (hasShadowsApart() ? [programNeeded(), "shadow"] : [programNeeded()]);
+
   function programNeeded(): PhotoProgram {
-    const hasStyle = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
+    const hasStyle = (photoStyle.shadow !== undefined && !hasShadowsApart()) || photoStyle.frame !== undefined;
     if (levelToDraw === undefined) {
       if (figures && effects) return "effects in a shape";
       if (figures && (adjustments || tints)) return "adjusted in a shape";
@@ -1034,14 +1052,14 @@ export function createRenderer(
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
-  function preparePhotos({ canvas, gap, within }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
+  function preparePhotos({ canvas, gap, within }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): PhotoDrawing | undefined {
     const { shadow, frame } = photoStyle;
     const hasStyle = shadow !== undefined || frame !== undefined;
     if (!hasStyle && levelToDraw !== undefined) return undefined;
-    const used = resourcesFor(programNeeded());
-    const { program, uniforms, placementBuffer, cropBuffer, stylingBuffer, tintBuffer } = used;
-    if (stylingBuffer || whole) {
-      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(used, instancesToDraw(photoCount, hasStyle));
+    const [used, shadows = used] = programsNeeded().map(resourcesFor) as [Resources, Resources?];
+    const { placementBuffer, cropBuffer, stylingBuffer, tintBuffer } = used;
+    if (stylingBuffer || whole || shadows !== used) {
+      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(shadows === used ? [used] : [used, shadows], instancesToDraw(photoCount, hasStyle));
       uploadedLevel = levelToDraw;
       if (instanceCount === 0) return undefined;
     } else {
@@ -1051,39 +1069,41 @@ export function createRenderer(
       tileInstanceCount = instanceCount = photoCount;
     }
     placementsChanged = cropsChanged = false;
-    gl!.useProgram(program);
-    gl!.uniform2f(uniforms.elementPx, (apart ?? element).width, (apart ?? element).height);
-    gl!.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
-    gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
-    gl!.uniform2fv(uniforms.canvasCorners, within?.corners ?? [-1, -1]);
-    gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
-    // Two antialiased edges that touch would let the background through as a thin line.
-    gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
-    gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
-    cutInto(uniforms);
-    if (adjustments || effects) {
-      const speckPx = speckSize(canvas) * scale;
-      gl!.uniform4f(uniforms.grainLevels, ...grainLevels(speckPx));
-      gl!.uniform1f(uniforms.speckPx, speckPx);
-    }
-    if (stylingBuffer) {
-      const strength = shadow?.strength ?? 0;
-      gl!.uniform1f(uniforms.shadowStrength, strength);
-      // Further out it changes a color by less than half a step.
-      gl!.uniform1f(uniforms.shadowReach, Math.sqrt(2 * Math.log(Math.max(1, strength * 255 / 2))) + 0.1);
-      gl!.uniform1i(uniforms.isLying, shadow?.lying ? 1 : 0);
-      gl!.uniform1i(uniforms.hasFrame, frame ? 1 : 0);
-      gl!.uniform1i(uniforms.frameShape, frameShape());
-      gl!.uniform1i(uniforms.leavesOutPhotos, levelToDraw === undefined ? 0 : 1);
-      if (frame) {
-        const { color, isPaper, secondColor } = frameMaterial(frame, collage!.captionStrips?.color);
-        gl!.uniform4fv(uniforms.secondColor, premultiplied(secondColor));
-        gl!.uniform4fv(uniforms.frameColor, premultiplied(color));
-        gl!.uniform1f(uniforms.edgeAlongShape, frame.kind === "border" ? frame.edge ?? 0 : 0);
-        gl!.uniform1i(uniforms.isPaper, isPaper ? 1 : 0);
+    for (const { program, uniforms, stylingBuffer } of new Set([used, shadows])) {
+      gl!.useProgram(program);
+      gl!.uniform2f(uniforms.elementPx, (apart ?? element).width, (apart ?? element).height);
+      gl!.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
+      gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
+      gl!.uniform2fv(uniforms.canvasCorners, within?.corners ?? [-1, -1]);
+      gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
+      // Two antialiased edges that touch would let the background through as a thin line.
+      gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
+      gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
+      cutInto(uniforms);
+      if (adjustments || effects) {
+        const speckPx = speckSize(canvas) * scale;
+        gl!.uniform4f(uniforms.grainLevels, ...grainLevels(speckPx));
+        gl!.uniform1f(uniforms.speckPx, speckPx);
+      }
+      if (stylingBuffer) {
+        const strength = shadow?.strength ?? 0;
+        gl!.uniform1f(uniforms.shadowStrength, strength);
+        // Further out it changes a color by less than half a step.
+        gl!.uniform1f(uniforms.shadowReach, Math.sqrt(2 * Math.log(Math.max(1, strength * 255 / 2))) + 0.1);
+        gl!.uniform1i(uniforms.isLying, shadow?.lying ? 1 : 0);
+        gl!.uniform1i(uniforms.hasFrame, frame ? 1 : 0);
+        gl!.uniform1i(uniforms.frameShape, frameShape());
+        gl!.uniform1i(uniforms.leavesOutPhotos, levelToDraw === undefined ? 0 : 1);
+        if (frame) {
+          const { color, isPaper, secondColor } = frameMaterial(frame, collage!.captionStrips?.color);
+          gl!.uniform4fv(uniforms.secondColor, premultiplied(secondColor));
+          gl!.uniform4fv(uniforms.frameColor, premultiplied(color));
+          gl!.uniform1f(uniforms.edgeAlongShape, frame.kind === "border" ? frame.edge ?? 0 : 0);
+          gl!.uniform1i(uniforms.isPaper, isPaper ? 1 : 0);
+        }
       }
     }
-    return used;
+    return { photos: used, shadows };
   }
 
   function cutInto(uniforms: Resources["uniforms"]): void {
@@ -1126,8 +1146,19 @@ export function createRenderer(
     return outline !== "hexagon" ? 0 : collage!.gap > 0 ? 0.5 : 1;
   }
 
-  function drawInstances({ vertexArray, startAt, stylingBuffer }: ReturnType<typeof createResources>, first: number, count: number): void {
+  /** With a program of their own, shadows and photos take turns, once for each level. The program for photos is the last. */
+  function drawInstances({ photos, shadows }: PhotoDrawing, first: number, count: number): void {
+    if (photos === shadows) return drawWith(photos, first, count);
+    const end = first + count;
+    for (let from = first, to = from; from < end; from = to) {
+      while (to < end && isShadowAt[to] === isShadowAt[from]) to++;
+      drawWith(isShadowAt[from] ? shadows : photos, from, to - from);
+    }
+  }
+
+  function drawWith({ program, vertexArray, startAt, stylingBuffer }: Resources, first: number, count: number): void {
     if (count === 0) return;
+    gl!.useProgram(program);
     gl!.bindVertexArray(vertexArray);
     startAt(first);
     gl!.enable(gl!.BLEND);
@@ -1186,16 +1217,16 @@ export function createRenderer(
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
-    const program = programNeeded();
+    const programs = programsNeeded();
     const surface = background.kind === "surface" ? background : undefined, [outer, target] = [wholeCanvas(nextCollage), { width: width * (closer?.zoom ?? 1), height: height * (closer?.zoom ?? 1) }];
     const isGlow = background.kind === "glow";
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt)
+    const isBuilt = programs.every((program) => resources.has(program)) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt)
       && (!surface || backgroundDrawing.isSurfaceReadyApart(surface, outer, target)) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
     const image = isBuilt ? drawInto(width, height, nextCollage, closer) : undefined;
     ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurfaceApart(surface, outer, target)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepareAll(programs)).then(() => surface && backgroundDrawing.prepareSurfaceApart(surface, outer, target)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
   };
 
   function drawInto(width: number, height: number, nextCollage: Collage, { zoom, fixed }: Closer = { zoom: 1, fixed: { x: 0, y: 0 } }): Promise<ImageData | undefined> {
@@ -1409,7 +1440,7 @@ export function createRenderer(
 
     prepareAdjustments: () => prepare(figures ? "adjusted in a shape" : "adjusted"),
     prepareEffects: () => prepare(figures ? "effects in a shape" : "effects"),
-    prepareStyles: () => prepare("styled"),
+    prepareStyles: () => prepareAll(["shadow", "styled"]),
     prepareShapes,
     prepareTints: () => prepare("tinted"),
     prepareBlur,
@@ -1608,19 +1639,21 @@ type StartedProgram = ReturnType<typeof startProgram>;
 /**
  * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
  * and tints, which makes it slower than one without them would be. That with effects can do the same, and is only built for them. The one for a photomosaic's tiles has nothing but tints.
+ * Photos that only have a shadow are drawn by the plain one, and shadows by one of their own: with the one for frames, software graphics took twice as long.
  * Finding where a shape cuts a photo made each frame take up to half as long again. So only collages in a shape have it, in three more programs that can do the same.
  */
-type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects" | "styled in a shape" | "adjusted in a shape" | "effects in a shape";
+type PhotoProgram = "plain" | "shadow" | "styled" | "adjusted" | "tinted" | "effects" | "styled in a shape" | "adjusted in a shape" | "effects in a shape";
 
 const partsOf: Record<PhotoProgram, ShaderParts> = {
-  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
-  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
-  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: false },
-  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false, isShaped: false },
-  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: false },
-  "styled in a shape": { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: true },
-  "adjusted in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: true },
-  "effects in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: true },
+  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false, isShadow: false },
+  shadow: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false, isShadow: true },
+  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false, isShadow: false },
+  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: false, isShadow: false },
+  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false, isShaped: false, isShadow: false },
+  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: false, isShadow: false },
+  "styled in a shape": { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: true, isShadow: false },
+  "adjusted in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: true, isShadow: false },
+  "effects in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: true, isShadow: false },
 };
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
@@ -1628,6 +1661,12 @@ const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): Star
 
 /** Everything on the GPU except the thumbnails. */
 type Resources = ReturnType<typeof createResources>;
+
+/** The same twice when one program draws both. */
+interface PhotoDrawing {
+  readonly photos: Resources;
+  readonly shadows: Resources;
+}
 
 function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { program, check } = startPhotoProgram(gl, kind)) {
   check();
