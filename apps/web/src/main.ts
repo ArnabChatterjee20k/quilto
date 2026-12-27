@@ -215,6 +215,8 @@ let layoutChanged = true;
 let cropsChanged = false;
 /** While the view is somewhere else so that what is typed is in sight. */
 let viewBeforeTyping: View | undefined;
+/** How far up the view is, only while a menu covers the picked photo. */
+let raisedBy = 0;
 /** During the typing. Then it is where the person wants it. */
 let personMovedView = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
@@ -2440,10 +2442,13 @@ function drawCollageFrame(): void {
     drawAllPhotos(hasMoved);
     return;
   }
+  view = panView(view, 0, raisedBy);
   followTyping();
   view = viewIsFitted
     ? fittedView()
     : fromWhole(keepCanvasInView(ofWhole(view), wholeCanvas(collageNow()), { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART));
+  raisedBy = picking.coveredByMore;
+  view = panView(view, 0, -raisedBy);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);

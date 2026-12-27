@@ -203,7 +203,7 @@ test("the new photo is locked and large like the one before, but not cropped lik
 test("a photo behind the collage is replaced there too, in the same undo step", async ({ page }) => {
   await addPhotos(page, 4);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
-  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.getByRole("radio", { name: "Your photo", exact: true }).click();
   await page.locator("#background-choices").getByRole("radio", { name: "photo-1.jpg" }).click({ force: true });
   const stage = (await page.locator("#stage").boundingBox())!;
   const { canvas } = collageFrom(startingChoices, 4);

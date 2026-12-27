@@ -100,6 +100,8 @@ export interface PhotoPicking extends PhotoCommands {
   stepBack(): boolean;
   /** The menu with what a phone has no room for. Then `stepBack` closes it. */
   readonly isMoreOpen: boolean;
+  /** How far up the view has to go for the picked photo to be in sight above that menu. */
+  readonly coveredByMore: number;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
   showMarks(cornerRadius: number, outline: Outline, view: View): void;
 }
@@ -127,7 +129,7 @@ export function createPhotoPicking(
   const arrangeButton = button("arrange");
   const frontButton = button("front");
   const backButton = button("back");
-  const moreButton = button("more");
+  const moreButton = button("more"), cropButton = button("crop"), wayBack = document.querySelector<HTMLElement>("#back-to-all-photos")!;
   const more = document.querySelector<HTMLElement>("#more-for-photo")!;
   const guideLines = [...document.querySelectorAll<HTMLElement>(".guide")];
   const pickedRing = document.querySelector<HTMLElement>("#picked-ring")!;
@@ -169,22 +171,38 @@ export function createPhotoPicking(
     if (!isOpen && more.contains(document.activeElement)) moreButton.focus({ preventScroll: true });
     more.hidden = !isOpen;
     moreButton.ariaExpanded = `${isOpen}`;
+    requestFrame(); // The view makes room for it.
   };
   /** On a phone, what is needed less often is behind More. The styles decide where that is. */
   const putButtons = () => {
-    const isShort = getComputedStyle(moreButton).display !== "none";
-    if (isShort === more.hasChildNodes()) return;
+    const isShort = getComputedStyle(toolbar).getPropertyValue("--has-more") !== "";
+    const isTight = isShort && !wayBack.hidden && toolbar.parentElement!.clientWidth < 350; // With seven, the letters would be too small.
+    if (isShort === more.hasChildNodes() && isTight === more.contains(cropButton)) return;
     showMore(false);
+    moreButton.before(...(isTight ? [button("replace")] : [cropButton, button("replace")]));
     const [besideSwap, besideReplace] = [[enlargeButton, lockButton], [button("caption"), button("colors"), arrangeButton, frontButton, backButton]];
-    if (isShort) return more.append(...besideSwap, ...besideReplace);
+    if (isShort) return more.append(...(isTight ? [cropButton] : []), ...besideSwap, ...besideReplace);
     swapButton.after(...besideSwap);
     button("replace").after(...besideReplace);
   };
-  new ResizeObserver(putButtons).observe(toolbar.parentElement!);
+  const buttonsPlace = new ResizeObserver(putButtons);
+  for (const part of [toolbar.parentElement!, wayBack]) buttonsPlace.observe(part);
   moreButton.addEventListener("click", () => showMore(more.hidden));
   more.addEventListener("click", () => showMore(false)); // After what the button does.
-  addEventListener("pointerdown", ({ target }) => {
-    if (!more.hidden && !(target as Element).closest("#more-for-photo, [data-photo=more]")) showMore(false);
+  // A press beside it only closes it.
+  let hasClosedMore = false;
+  addEventListener("pointerdown", (event) => {
+    hasClosedMore = !more.hidden && !(event.target as Element).closest("#more-for-photo, [data-photo=more]");
+    if (!hasClosedMore) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showMore(false);
+  }, { capture: true });
+  addEventListener("click", (event) => {
+    if (!hasClosedMore || event.detail === 0) return; // By a key.
+    hasClosedMore = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, { capture: true });
 
   function show(nextPicked: string | undefined): void {
@@ -209,9 +227,9 @@ export function createPhotoPicking(
     swapButton.disabled = isLocked(id);
     swapButton.ariaPressed = `${isSwapping}`;
     writeOnButton(swapButton, isSwapping ? "Now pick another" : "Swap");
-    lockButton.ariaLabel = isLocked(id) ? "Unlock" : "Lock place";
+    lockButton.ariaLabel = isLocked(id) ? "Unlock place" : "Lock place";
     writeOnButton(lockButton.firstElementChild!, isLocked(id) ? "Unlock" : "Lock");
-    lockButton.querySelector<HTMLElement>(".more")!.hidden = isLocked(id);
+    lockButton.toggleAttribute("data-is-locked", isLocked(id));
     const { size, whyNot } = sizeChange(id);
     enlargeButton.hidden = freeform.isOn || shown.count < 2;
     enlargeButton.disabled = isLocked(id);
@@ -639,6 +657,15 @@ export function createPhotoPicking(
     },
     get isMoreOpen() {
       return !more.hidden;
+    },
+    get coveredByMore() {
+      const box = !more.hidden && picked ? shown.boxOf(picked) : undefined;
+      if (!box) return 0;
+      const [list, { left, top }] = [more.getBoundingClientRect(), toolbar.parentElement!.getBoundingClientRect()];
+      const across = Math.min(box.x + box.width, list.right - left) - Math.max(box.x, list.left - left);
+      const down = Math.min(box.y + box.height, list.bottom - top) - Math.max(box.y, list.top - top);
+      if (across <= 0 || down <= 0 || across * down < (box.width * box.height) / 2) return 0;
+      return Math.max(0, Math.min(box.y + box.height - (list.top - top), box.y - 8));
     },
     stepBack() {
       if (!picked) return false;

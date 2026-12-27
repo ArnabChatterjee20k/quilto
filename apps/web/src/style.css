@@ -5865,9 +5865,14 @@ body[data-keyboard] {
   }
 }
 
+#photo-toolbar > [data-photo="lock"][data-is-locked] .more {
+  display: none;
+}
+
 /* Six in one row, each large enough for a finger. The others are behind More, see `photo-picking.ts`. */
 @container (width < 37.5rem) {
   #photo-toolbar {
+    --has-more: 1; /* Read by the script. */
     --letters: 14.5; /* How many times as wide as one letter is high all words are together. */
     --taken: 100px; /* By the bin, the gaps and the space around the words. */
     right: 6px;
@@ -5887,6 +5892,14 @@ body[data-keyboard] {
 
     &:has(#back-to-all-photos:not([hidden])) {
       --taken: 144px;
+    }
+
+    &:has(#more-for-photo > [data-photo="crop"]) {
+      --letters: 12;
+
+      & > [data-photo="swap"][aria-pressed="true"] ~ [data-photo="more"] {
+        display: none;
+      }
     }
 
     & > :is([data-photo="remove"], #back-to-all-photos) {
@@ -5939,21 +5952,44 @@ body[data-keyboard] {
       text-align: start;
     }
 
+    /* It changes the layout, unlike the others. */
+    & [data-photo="arrange"] {
+      position: relative;
+      margin-top: 9px;
+
+      &::before {
+        position: absolute;
+        inset: -5px 8px auto;
+        height: 1px;
+        background: var(--edge);
+        content: "";
+      }
+    }
+
+    /* Two lines, so that some of the photo stays in sight. */
     @container (height < 25rem) {
       display: flex;
       flex-wrap: wrap;
+      max-width: min(100%, 21rem);
 
       & button {
         padding: 0 11px;
+        font-size: min(0.9375rem, 5cqi);
+      }
+
+      & [data-photo="arrange"] {
+        margin: 0 0 0 9px;
+
+        &::before {
+          inset: 10px auto 10px -5px;
+          width: 1px;
+          height: auto;
+        }
       }
     }
 
     & .more {
       display: inline;
-    }
-
-    & .more[hidden] {
-      display: none;
     }
 
     & .more + span {

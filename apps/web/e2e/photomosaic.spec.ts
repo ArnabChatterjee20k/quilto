@@ -425,14 +425,14 @@ test("a photo in the mosaic can be locked, and it stays there through Shuffle", 
   const lock = page.locator('[data-photo="lock"]');
   await expect(page.getByRole("button", { name: "Swap", exact: true })).toBeHidden();
   await lock.click();
-  await expect(lock).toHaveAccessibleName("Unlock");
+  await expect(lock).toHaveAccessibleName("Unlock place");
   await page.locator("[data-photo=done]").click();
   const before = await collagePicture(page);
   await page.locator("#shuffle").click();
   // The new mosaic is there when it has been calculated. On a busy machine that takes a while.
   await expect.poll(async () => changedTiles(page, before, await collagePicture(page)), { timeout: 20_000 }).toBeGreaterThan(500);
   await page.mouse.click(at.x, at.y);
-  await expect(lock).toHaveAccessibleName("Unlock");
+  await expect(lock).toHaveAccessibleName("Unlock place");
 });
 
 test("adding a photo leaves the mosaic nearly as it was, and it is the same after a visit, also when a face is found only then", async ({ page }) => {
