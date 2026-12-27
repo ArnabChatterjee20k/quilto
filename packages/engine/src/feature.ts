@@ -424,7 +424,17 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
   return shown;
 }
 
+/** The last look of each arrangement, which is asked for several times while sizes are compared. No arrangement changes once it is looked at. */
+const looks = new WeakMap<object, { readonly count: number; readonly shape: number; readonly look: Look }>();
+
 function lookOf(slice: Slice, count: number, shape: number): Look {
+  if (typeof slice === "number") return lookAnew(slice, count, shape);
+  let known = looks.get(slice);
+  if (known?.count !== count || known.shape !== shape) looks.set(slice, known = { count, shape, look: lookAnew(slice, count, shape) });
+  return known.look;
+}
+
+function lookAnew(slice: Slice, count: number, shape: number): Look {
   const large: Box[] = [];
   let largestOther = 0, smallestOther = Infinity, others = 0;
   const visit = (slice: Slice, x: number, y: number, width: number, height: number): void => {
@@ -626,8 +636,17 @@ function spreadOut(photos: readonly Photo[], count: number, { shape, untitledSha
 
 /** The largest part of its width or height that one of the other photos loses. */
 function mostLost(slice: Slice, photos: readonly Photo[], count: number, shape: number): number {
-  if (typeof slice === "number") return slice < count ? 0 : 1 - Math.exp(-Math.abs(Math.log(shape / cellRatio(photos[slice]!, 0.4, 4))));
-  return Math.max(...slice.parts.map((part, i) => mostLost(part, photos, count, slice.across ? shape * slice.shares[i]! : shape / slice.shares[i]!)));
+  let most = 0;
+  const visit = (slice: Slice, shape: number): void => {
+    if (typeof slice === "number") {
+      if (slice >= count) most = Math.max(most, Math.abs(Math.log(shape / cellRatio(photos[slice]!, 0.4, 4))));
+      return;
+    }
+    const { across, parts, shares } = slice;
+    for (let i = 0; i < parts.length; i++) visit(parts[i]!, across ? shape * shares[i]! : shape / shares[i]!);
+  };
+  visit(slice, shape);
+  return 1 - Math.exp(-most);
 }
 
 /** The ways to divide the canvas into fields for these photos, those with the best shapes first. A large photo is `times` as large as another one. */
