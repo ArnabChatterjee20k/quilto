@@ -1,4 +1,4 @@
-import type { Background, CanvasSize, CollageText, TitleRoom, TitleStrip } from "@quilto/engine";
+import type { Background, CanvasSize, CollageText, PatternShape, TitleRoom, TitleStrip } from "@quilto/engine";
 import { isSame, textLimits } from "@quilto/engine";
 import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
@@ -262,10 +262,24 @@ export function withTitlesFollowing<Choices extends { readonly texts: readonly C
   const { texts, background } = choices;
   if (isSame(background, before.background)) return choices;
   if (!following.has(texts)) following.set(texts, texts.some(hasOwnLook) ? texts.map((text) => (hasOwnLook(text) ? { ...text, followsBackground: true, withShadow: true } : text)) : texts);
-  const next = following.get(texts)!.map((text) => inUsualColor(text, background));
+  const next = following.get(texts)!.map((text) => withEdgeFor(inUsualColor(text, background), background));
   return next.every((text, i) => text === texts[i]) ? choices : { ...choices, texts: next };
 }
 
+/** The text with a soft edge around bare letters on a pattern that both white and black ones get lost in, and without one elsewhere. */
+export function withEdgeFor(text: CollageText, background: Background | undefined): CollageText {
+  const isBare = isOnBackground(text) && text.backing.kind === "none" && text.followsBackground === true;
+  const needsEdge = isBare && background?.kind === "pattern" && !FINE_PATTERNS.includes(background.shape) && coveredPart(background) >= LITTLE_COVERED
+    && [WHITE, INK].every((color) => colorsOf(background).some((behind) => contrast(color, behind) < EDGE_CONTRAST));
+  if (needsEdge === Boolean(text.softEdge)) return text;
+  const { softEdge: _, ...rest } = text;
+  return needsEdge ? { ...rest, softEdge: true } : rest;
+}
+
+/** Their shape's color is only in small or faint parts, however much of a tile it covers. */
+const FINE_PATTERNS: readonly PatternShape[] = ["paper", "linen", "lights", "blossoms", "postmarks"];
+/** Below this, bare letters are hard to read on a pattern's large shapes, though they can be told from them. */
+const EDGE_CONTRAST = 3.5;
 /** Letters can hardly be told from shapes with less. */
 const LOST_CONTRAST = 1.5;
 
