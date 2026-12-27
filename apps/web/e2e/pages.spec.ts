@@ -646,11 +646,24 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   await expect(page.locator("#picked-ring")).toBeVisible();
   await page.locator("#undo").click();
   await expect(goOn).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => {
+    const pressed: string[] = Object.assign(window, { pressed: [] as string[] }).pressed;
+    document.addEventListener("click", ({ target, clientX, clientY }) => pressed.push(`${(target as Element).tagName} ${(target as Element).id} at ${clientX}, ${clientY}`), { capture: true });
+  });
   await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart", exact: true }).click();
   await press(0.5);
-  await expect(page.locator("#continue-hint")).toHaveText("Photos go on to the next page with rows, columns and grids");
+  // On a busy computer the hint was missing now and then (#1261), so a failure tells what was pressed and picked.
+  const seen = await page.evaluate(() => JSON.stringify([(window as unknown as { pressed: string[] }).pressed, document.querySelector("#status")!.textContent, document.querySelector<HTMLElement>("#photo-toolbar")!.hidden]));
+  await expect(page.locator("#continue-hint"), seen).toHaveText("Photos go on to the next page with rows, columns and grids");
   await expect(goOn).toBeHidden();
 });
+
+/** Of two photos beside each other. */
+async function pickRight(page: Page): Promise<void> {
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  await page.mouse.click(x + width * 0.7, y + height * 0.5);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+}
 
 test("a photo whose face would be cut says so where the button is, before a tap, also when the face is found later", async ({ page }) => {
   test.slow();
@@ -662,15 +675,16 @@ test("a photo whose face would be cut says so where the button is, before a tap,
   await expect(page.locator("#export")).toBeEnabled();
   await spread(page, 2);
   const goOn = page.getByRole("button", { name: "Continue on next page" }), hint = page.locator("#continue-hint");
-  await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowRight");
+  await pickRight(page);
   await expect(goOn).toBeVisible();
   bringFaceFinder();
   await expect(hint).toHaveText("A face would be cut in this photo", { timeout: 60_000 });
   await expect(goOn).toBeHidden();
   await page.setViewportSize({ width: 320, height: 640 });
-  await hint.scrollIntoViewIfNeeded();
   await expect(hint).toBeInViewport({ ratio: 1 });
+  const [strip, says] = [(await page.locator("#page-strip").boundingBox())!, (await hint.boundingBox())!];
+  expect(says.y).toBeGreaterThanOrEqual(strip.y);
+  expect(says.y + says.height).toBeLessThanOrEqual(strip.y + strip.height);
 });
 
 test("the caption of a photo over the cut is whole on one of the two pages, also in the files", async ({ page }) => {
@@ -689,13 +703,11 @@ test("the caption of a photo over the cut is whole on one of the two pages, also
     const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
     return (await readFile(await file.path())).toString("base64");
   };
-  await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowRight");
+  await pickRight(page);
   await page.getByRole("button", { name: "Continue on next page" }).click();
   const without = [await save(0), await save(1)];
   await pagesOf(page).nth(0).click();
-  await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowRight");
+  await pickRight(page);
   await page.evaluate(() => document.querySelector<HTMLElement>("#caption-words")!.closest("details")!.setAttribute("open", ""));
   await page.locator("#caption-words").fill("Our long way up to the lake");
   await expect(page.locator("#caption-hidden")).toBeHidden();

@@ -1,6 +1,6 @@
 import { isSame } from "@quilto/engine";
 import { pageAmongOf } from "./background-across.ts";
-import { edgesOf, hasEdges } from "./over-cut.ts";
+import { edgesOf, hasOthers, hasEdges } from "./over-cut.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
@@ -203,7 +203,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const next = choices.pages?.after[0];
     const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
-      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
+      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : !hasOthers(choices, picked) ? "Photos go on to the next page when this one has others too" : !hasOthers(next, next.goesOver?.photoId) ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
       : choices.goesOver?.photoId !== picked && !pictures.canGoOver(picked!) ? "A face would be cut in this photo" : "";
     continueButton.hidden = !isPossible || reason !== "";
     continueHint.hidden = reason === "";

@@ -2278,7 +2278,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     max-height: 56px;
   }
 
-  & span {
+  & li span {
     position: absolute;
     right: 3px;
     bottom: 3px;
@@ -2464,6 +2464,19 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     font-size: 0.875rem;
     text-align: center;
     text-wrap: balance;
+  }
+}
+
+/* A low page has room for both only when they are small. */
+#fill-page[data-is-low] {
+  gap: 4px;
+
+  & button {
+    min-height: 0;
+    height: auto;
+    padding: 5px 8px;
+    font-size: 0.8125rem;
+    line-height: 1.2;
   }
 }
 

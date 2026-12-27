@@ -625,7 +625,12 @@ function idsOnPage(choices: CollageChoices): readonly string[] {
   return onPage.ids;
 }
 /** Without the one that comes over from the page before. */
-const photosOnPageItself = () => drawn.photoCount - (edgesOf(editing.choices).left ? 1 : 0);
+const photosOnPageItself = () => drawn.photoCount - (hasComingPhoto() ? 1 : 0);
+/** It is the last one. When it can’t be read, it isn’t there. */
+function hasComingPhoto(): boolean {
+  const { left } = edgesOf(editing.choices);
+  return left !== undefined && drawn.ids.at(-1) === left.photoId;
+}
 const placesToKeep = (choices: CollageChoices) => layoutPlaces.toKeep(photosInPlaces(library.photosOf(choices.photoIds), choices), choices);
 let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
 
@@ -783,7 +788,7 @@ const cropping = createPhotoCropping(editing, {
 }, settings.changesInDrags, announce);
 const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   get ids() {
-    return edgesOf(editing.choices).left ? drawn.ids.slice(0, -1) : drawn.ids; // The one that comes over is the last, and is picked on its own page.
+    return hasComingPhoto() ? drawn.ids.slice(0, -1) : drawn.ids; // The one that comes over is the last, and is picked on its own page.
   },
   get count() {
     return photosOnPageItself();
@@ -2729,12 +2734,19 @@ function showScreen(): void {
 let wantsToExport = false;
 const whyNoPicture = () => (editing.choices.photoIds.length === 0 ? "This page has no photos yet. To export a page, open one that has some." : "The photos on this page can’t be shown now.");
 
+/** On a page less high than this on the screen, its buttons are small, so that they stay within it. */
+const LOW_PAGE = 150;
+
 function showPageWithoutPhotos(): void {
   const { photoIds } = editing.choices;
   const isWithout = library.photosOf(photoIds).length === 0 && !document.body.hasAttribute("data-empty") && !library.isImporting;
   const [place, note] = [element("fill-page"), element("page-note")];
   place.hidden = !isWithout;
-  if (isWithout) place.style.setProperty("--page-width", `${Math.round(wholeCanvas(collageNow()).width * view.scale)}px`);
+  if (isWithout) {
+    const { width, height } = wholeCanvas(collageNow());
+    place.style.setProperty("--page-width", `${Math.round(width * view.scale)}px`);
+    place.toggleAttribute("data-is-low", height * view.scale < LOW_PAGE);
+  }
   place.querySelector("button")!.hidden = photoIds.length > 0;
   note.hidden = photoIds.length === 0 && !wantsToExport;
   setText(note, whyNoPicture());

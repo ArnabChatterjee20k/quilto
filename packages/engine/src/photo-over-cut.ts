@@ -21,18 +21,28 @@ export interface PhotoOverCut {
 const usableShare = (share: number) => clamp(share > 0 ? share : 0, overCutLimits.min, overCutLimits.max);
 
 /** How much of each page it takes to show as much as possible of a photo with this width over height, when it is as tall as `placeOverCut` makes it. */
-export function overCutShare(shape: number, canvas: CanvasSize, margin: number): number {
-  const { first: [, , , tall] } = placeOverCut(0, canvas, margin);
+export function overCutShare(shape: number, canvas: CanvasSize, margin: number, titles?: RoomForTitles): number {
+  const { first: [, , , tall] } = placeOverCut(0, canvas, margin, titles);
   return usableShare((tall * shape) / 2 / usableCanvasSide(canvas.width));
 }
 
-/** As tall as the canvas without its margin. `share` is how much of each page it takes, within `overCutLimits`. */
-export function placeOverCut(share: number, canvas: CanvasSize, askedMargin: number): PhotoOverCut {
+/** How far titles reach from the upper and from the lower edge of the canvas. A page has at least as much free as its margin. */
+export interface RoomForTitles {
+  readonly top: number;
+  readonly bottom: number;
+}
+/** However high titles are, so much of the canvas is left. */
+const LEAST_TALL = 0.2;
+
+/** As tall as the canvas without its margin and the titles of both pages. `share` is how much of each page it takes, within `overCutLimits`. */
+export function placeOverCut(share: number, canvas: CanvasSize, askedMargin: number, titles: RoomForTitles = { top: 0, bottom: 0 }): PhotoOverCut {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(askedMargin, canvasWidth, canvasHeight);
-  const tall = canvasHeight - margin * 2;
+  const most = canvasHeight * (1 - LEAST_TALL);
+  const top = Math.min(Math.max(margin, titles.top), Math.max(margin, most - margin));
+  const tall = canvasHeight - top - Math.min(Math.max(margin, titles.bottom), Math.max(margin, most - top));
   const part = Math.max(1, Math.round(canvasWidth * usableShare(share)));
-  return { part, first: [canvasWidth - part, margin, part * 2, tall], next: [-part, margin, part * 2, tall] };
+  return { part, first: [canvasWidth - part, top, part * 2, tall], next: [-part, top, part * 2, tall] };
 }
 
 /** Hair above a face, as a part of its height. It is kept in sight where there is room. */
