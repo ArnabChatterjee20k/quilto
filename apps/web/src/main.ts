@@ -926,7 +926,7 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
     return library.photosOf(editing.choices.photoIds);
   },
   get ofAllPages() {
-    return library.photosOf(photoIdsToSort());
+    return library.photosOf(photoIdsOfAllPages(editing.choices));
   },
   isChosen: isChosenPhoto,
   areFacesToCome,
@@ -1195,8 +1195,8 @@ const coveringNote = createCoveringNote({
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingNote({
   sortOut: sortedOut,
-  get photoIds() {
-    return photoIdsToSort();
+  get state() {
+    return toSort().state;
   },
   look: (groups) => allPhotos.openGroups(groups),
   isChosen: isChosenPhoto,
@@ -2539,22 +2539,23 @@ function takeBroughtBack(): void {
 
 const allChoicesOfPages = () => Array.from({ length: pageCount(editing.choices) }, (_, index) => choicesOfPage(editing.choices, index));
 
-/** Of all pages, one after the other. The same list until one comes, goes or is moved. */
-let toSort: { readonly choices: CollageChoices; readonly photoIds: readonly string[] } | undefined;
-function photoIdsToSort(): readonly string[] {
-  const { choices } = editing;
-  if (toSort?.choices === choices) return toSort.photoIds;
-  const photoIds = photoIdsOfAllPages(choices), before = toSort?.photoIds;
-  toSort = { choices, photoIds: before?.length === photoIds.length && photoIds.every((id, i) => id === before[i]) ? before : photoIds };
-  return toSort.photoIds;
+/** What there is to sort out on all pages. */
+interface ToSort {
+  readonly choices: CollageChoices;
+  readonly steps: typeof editing.history.undoSteps;
+  /** The person did something with these, so they stay. In a swap both count, because nobody knows which one was meant. */
+  readonly chosenIds: ReadonlySet<string>;
+  readonly state: string;
 }
-
-let chosen: { readonly choices: CollageChoices; readonly steps: typeof editing.history.undoSteps; readonly photoIds: ReadonlySet<string> } | undefined;
-/** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
+let lastToSort: ToSort | undefined;
+function toSort(): ToSort {
+  const { choices, history: { undoSteps: steps } } = editing;
+  if (lastToSort?.choices === choices && lastToSort.steps === steps) return lastToSort;
+  const pages = allChoicesOfPages(), chosenIds = new Set([...photosSwappedByHand(editing.history), ...pages.flatMap(chosenOnPage)]);
+  return (lastToSort = { choices, steps, chosenIds, state: JSON.stringify([pages.map(({ photoIds }) => photoIds), [...chosenIds].sort()]) });
+}
 function isChosenPhoto(id: string): boolean {
-  const { choices, history } = editing;
-  if (chosen?.choices !== choices || chosen.steps !== history.undoSteps) chosen = { choices, steps: history.undoSteps, photoIds: new Set([...photosSwappedByHand(history), ...allChoicesOfPages().flatMap(chosenOnPage)]) };
-  return chosen.photoIds.has(id);
+  return toSort().chosenIds.has(id);
 }
 
 function chosenOnPage(page: CollageChoices): string[] {

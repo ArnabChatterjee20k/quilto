@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { FaceBox } from "@quilto/engine";
-import { groupsWith, kindsText, sortOut, sortText } from "../src/sorting-out.ts";
-import type { MeasuredPhotos } from "../src/sorting-out.ts";
+import { doubtText, groupsWith, kindsText, sortOut, sortText } from "../src/sorting-out.ts";
+import type { MeasuredPhotos, SortGroup } from "../src/sorting-out.ts";
 
 interface Known {
   /** The darkest and the lightest part. */
@@ -154,4 +154,17 @@ test("the same view with and without somebody are two groups, and each has a bes
   const groups = sorted(photos);
   expect(groups.map(({ photoIds }) => [...photoIds].sort())).toEqual([["sea-1", "sea-2", "sea-3"], ["anna-1", "anna-2"]]);
   expect(groups.map(({ doubt }) => doubt)).toEqual([undefined, undefined]);
+});
+
+test("a group says that nothing is ticked only while nothing in it is", () => {
+  const all: SortGroup = { kind: "alike", photoIds: ["a", "b", "c"], doubt: "different people", doubtfulIds: ["b", "c"] }, some: SortGroup = { ...all, doubtfulIds: ["c"] };
+  const text = (group: SortGroup, ...ticked: string[]) => doubtText(group, (id) => ticked.includes(id));
+  expect(text(all)).toBe("Maybe different people, so nothing is ticked");
+  expect(text(all, "b", "c")).toBe("Maybe different people");
+  expect(text(some, "b")).toBe("Maybe different people where nothing is ticked");
+  expect(text(some, "b", "c")).toBe("Maybe different people");
+  expect(text(some)).toBe("Maybe different people, so nothing is ticked");
+  expect(text({ ...all, doubt: "faces to come" })).toBe("Still comparing, nothing is ticked yet");
+  expect(text({ ...all, doubt: "faces to come" }, "b")).toBe("Still comparing");
+  expect(text({ kind: "blurry", photoIds: ["a"] })).toBeUndefined();
 });
