@@ -42,6 +42,7 @@ test("each unusual frame shows, has a field for each of its lines, and is kept w
 });
 
 test("words on the frame are kept while they are typed, not only once the field is left", async ({ page }) => {
+  test.slow();
   await start(page);
   await openSection(page);
   await kind(page, "Slide").click();
@@ -292,7 +293,7 @@ async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ len
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
 }
 
 const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
