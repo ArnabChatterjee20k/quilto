@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
+import { openRow } from "./export-rows.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 /** Export and All photos, which come right after the start. */
@@ -47,6 +48,57 @@ test("while Export and All photos are on their way, everything else works and go
   await page.locator("#all-photos-done").click();
   await page.locator("#export").click();
   await expect(page.locator("#save-picture")).toBeVisible();
+});
+
+test("on a phone, Export has the last choices and its rows in the moment when it can be pressed", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/");
+  await addPhotos(page);
+  await page.locator("#export").click();
+  await openRow(page, "export-file");
+  await page.locator("#export-scale").getByRole("radio", { name: "Full quality" }).click();
+  await page.locator("#export-format").getByRole("radio", { name: "JPEG" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+
+  const openAtOnce = async () => {
+    let bring = () => {};
+    const mayCome = new Promise<void>((resolve) => (bring = resolve));
+    await page.context().route(LATER, async (route) => {
+      await mayCome;
+      await route.continue();
+    });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+    await expect(page.locator("#export")).toBeDisabled();
+    // Pressed by the page itself, in the same moment.
+    await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>("#export")!;
+      new MutationObserver((_, observer) => {
+        if (button.disabled) return;
+        observer.disconnect();
+        button.click();
+      }).observe(button, { attributes: true });
+    });
+    bring();
+    await expect(page.locator("#save-picture")).toBeInViewport({ ratio: 1, timeout: 20_000 });
+    await expect(page.locator("#export-file > summary")).toContainText("JPEG, full quality");
+    await page.context().unroute(LATER);
+  };
+  await openAtOnce();
+  for (const inside of ["#export-format", "#save-collage-file"]) await expect(page.locator(inside)).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.locator("#panel-choice [value=settings]").click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Background/ }).click();
+  await page.locator("#background-tab").getByRole("radio", { name: "None" }).click();
+  await expect(page.locator("#background-summary")).toHaveText("Transparent");
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await openAtOnce();
+  await expect(page.getByText("A JPEG can’t be see-through, so the background turns white.")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#save-collage-file")).toBeHidden();
 });
 
 test("a photo that is being dragged stays under the pointer when they come", async ({ page }) => {

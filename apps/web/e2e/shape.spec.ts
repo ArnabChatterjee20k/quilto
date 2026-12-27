@@ -5,6 +5,7 @@ import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
 import { kept } from "./kept.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -391,6 +392,7 @@ test.describe("on a phone", () => {
     const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
     const note = page.locator("#nothing-new-note");
     for (const [name, says] of [["Monogram", "“M” looks best with 10 photos or more."], ["Pastel name", "“LUNA” looks best with 20 photos or more."], ["Bright star", "A star looks best with 10 photos or more."]] as const) {
+      await showGroupOf(page, name);
       await preset(name).tap();
       await expect(note).toHaveText(says);
       await expect(note).toBeInViewport({ ratio: 1 });
