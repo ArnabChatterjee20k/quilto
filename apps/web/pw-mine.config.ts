@@ -1,2 +1,0 @@
-import base from "./playwright.config.ts";
-export default { ...base, outputDir: "/tmp/claude-0/s/914301735501/scratchpad/ev/tr9", timeout: 180_000, expect: { timeout: 20_000 }, retries: 0, workers: 1, use: { ...base.use, actionTimeout: 20_000, baseURL: "http://localhost:4434" }, webServer: { command: "python3 -m http.server 4434 -d /tmp/claude-0/s/914301735501/scratchpad/ev/share", port: 4434, reuseExistingServer: false } };
