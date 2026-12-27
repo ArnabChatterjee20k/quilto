@@ -4,6 +4,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 import { spread } from "./spread-pages.ts";
 
 const note = (page: Page) => page.locator("#sorting-note");
@@ -88,8 +89,7 @@ test("after Done or Dismiss the line stays away for these photos, also after a r
   await page.locator("#all-photos-done").click();
   await expect(note(page)).toBeHidden();
   await expect(count(page)).toHaveText("5 photos");
-  await page.waitForTimeout(700); // Changes are written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", LATER);
+  await kept(page);
   await page.reload();
   await expect(count(page)).toHaveText("5 photos", LATER);
   await expect(page.locator("#stage")).not.toHaveAttribute("data-photos-coming-back", LATER);

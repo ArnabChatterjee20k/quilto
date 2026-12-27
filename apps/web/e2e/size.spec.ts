@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 test.slow();
 
@@ -310,7 +311,7 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
     await type(page, "Height", height);
     await expectShape(page, shape);
     await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-    const strip = await page.locator("#preset-strip canvas").evaluateAll((canvases) => canvases.map((canvas) => canvas.getBoundingClientRect()).map(({ width, height }) => [width, height] as const));
+    const strip = await page.locator("#preset-strip canvas:visible").evaluateAll((canvases) => canvases.map((canvas) => canvas.getBoundingClientRect()).map(({ width, height }) => [width, height] as const));
     for (const [width, height] of strip) {
       expect(width).toBeLessThanOrEqual(height * 2 + 0.5);
       expect(width).toBeGreaterThan(height * 0.2);
@@ -573,8 +574,7 @@ test("a size of one's own is back after a reload", async ({ page }) => {
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await type(page, "Width", "50");
   await type(page, "Height", "70");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 15_000 });
   await expect(page.locator("#size-summary")).toHaveText("50 × 70 cm");

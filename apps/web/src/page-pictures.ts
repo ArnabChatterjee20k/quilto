@@ -1,3 +1,4 @@
+import { cropIn } from "./faces-on-collage.ts";
 import { effectOf, matchPhotos, outlineOf, placeTiles, wholeCanvas } from "@quilto/engine";
 import type { Collage, FaceBox, Photo, PhotoCrop, PhotoMatch, Thumbnail, TilePlacements } from "@quilto/engine";
 import { captionsAsText, captionsIn, captionStrips } from "./captions.ts";
@@ -31,10 +32,6 @@ export interface PagePictures {
    */
   prepare(page: CollageChoices, places: KeptPlaces | undefined, backgroundPhoto: PhotoToDraw | undefined): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
 }
-
-/** What the person chose, and only without that where the faces are. */
-export const cropIn = ({ crops, hasRoomBelowFaces }: Pick<CollageChoices, "crops" | "hasRoomBelowFaces">, photoId: string, faces: readonly FaceBox[] | undefined): PhotoCrop | undefined =>
-  crops[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: hasRoomBelowFaces } : undefined);
 
 export function createPagePictures(known: PhotosOfPages): PagePictures {
   /** For the photomosaics of pages that aren't open. The one on the screen has its own, which only knows the open page. */

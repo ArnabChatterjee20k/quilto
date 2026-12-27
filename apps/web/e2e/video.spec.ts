@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Download, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 /** A very light and a very dark one, which Match photos changes most. */
 const COLORS = ["#c83232", "#32a046", "#3250c8", "#f8f4d8", "#8c32b4", "#32a0a0", "#e07830", "#101014"];
@@ -83,7 +85,8 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     await page.keyboard.press("Escape");
   }
   if (isRich) for (const [section, name] of [["collage-frame", "Mac window"], ["light", "Palm leaf"]] as const) {
-    await page.locator(`#${section}-section > summary`).click();
+    if (section === "collage-frame") await openFrames(page, "Whole collage");
+    else await page.locator(`#${section}-section > summary`).click();
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
     await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
   }
@@ -143,6 +146,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
 
 test("a video of a preset on a surface has the surface, the shadows of the prints and the small things", async ({ page }) => {
   test.setTimeout(300_000); // Without a graphics card, a surface takes seconds.
+  await showGroupOf(page, "Dark walnut");
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("2 stickers");
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -172,6 +176,7 @@ test("a tour of many photos goes close and still has the surface, from one drawi
   });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 52 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: COLORS[i % COLORS.length]! }))));
   await expect(page.locator("#status")).toContainText("Added 52", { timeout: 30_000 });
+  await showGroupOf(page, "Dark walnut");
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
@@ -243,6 +248,50 @@ test("the preview is the collage from the start, says when it takes long, and ke
   expect(first.reduce((sum, value, i) => sum + Math.abs(value - still[i]!), 0) / first.length).toBeLessThan(3);
   expect(await counted()).toEqual({ empty: 0, seen: true });
 });
+
+for (const reads of ["the preview", "a carried photo"])
+  test(`${reads} isn't empty while the program for the first shape is built`, async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(30_000); // Who reads the picture waits for the program, and software needs long for it.
+    // It is never done, however long the page waits beside it.
+    await page.addInitScript(() => {
+      const { getExtension, getProgramParameter } = WebGL2RenderingContext.prototype;
+      const COMPLETION_STATUS_KHR = 0x91b1;
+      WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+        return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR } : getExtension.call(this, name);
+      } as typeof getExtension;
+      WebGL2RenderingContext.prototype.getProgramParameter = function (program, name) {
+        if (name !== COMPLETION_STATUS_KHR) return getProgramParameter.call(this, program, name);
+        const isHeld = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("#define SHAPED"));
+        if (isHeld) document.documentElement.dataset.held = "";
+        return !isHeld;
+      };
+    });
+    const colorCount = (canvas: string) => page.locator(canvas).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      const colors = new Set<string>();
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && Math.min(...data.slice(i, i + 3)) < 200) colors.add([...data.slice(i, i + 3)].map((value) => value >> 5).join());
+      return colors.size;
+    });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toContainText("8 photos", { timeout: 15_000 });
+    await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-held", "", { timeout: 30_000 });
+    if (reads === "the preview") {
+      await openVideo(page);
+      await expect(page.locator("#video-preview canvas")).toBeVisible();
+      expect(await colorCount("#video-preview canvas")).toBeGreaterThan(5);
+    } else {
+      const box = (await page.locator("#collage").boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 20, { steps: 4 });
+      await expect(page.locator("#carried-photo")).toBeVisible();
+      expect(await colorCount("#carried-photo")).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    }
+  });
 
 /** What the preview shows, and whether that changes within a second. */
 async function previewMoves(page: Page): Promise<boolean> {
@@ -434,6 +483,7 @@ test("an effect with its own color has that color in the video", async ({ page }
     await new Promise((resolve) => (video.onloadeddata = resolve));
     await new Promise((resolve) => {
       video.requestVideoFrameCallback(() => resolve(undefined));
+      video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // It may be painted before the seek ends, and then not again.
       video.currentTime = 4.5;
     });
     const pixels = (source: CanvasImageSource) => {

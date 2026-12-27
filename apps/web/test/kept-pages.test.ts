@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -69,6 +69,18 @@ describe("a kept collage with several pages", () => {
     expect(withPhotoOnPage(choices, "photo-5", 0).matching).toEqual(matching);
     expect(withoutPhotos(choices, new Set(["photo-5"])).matching).toEqual({ strength: 60, photoId: null });
     expect(read(keptAs({ ...choices, matching: { strength: 60, photoId: "photo-9" } })).choices.matching.photoId).toBe(null);
+  });
+
+  it("has its own format while texts on any page are smaller for want of room, and brings back what they were like", () => {
+    const smaller: CollageText = { ...text("t1"), madeSmaller: { part: 0.5, first: { x: 0.5, y: 0.1, size: 0.18, width: 0.8, canvas: { width: 1080, height: 1920 } }, order: 0 } };
+    const choices = withPageOpen({ ...three(), texts: [smaller] }, 1);
+    for (const open of [0, 1, 2]) {
+      const other = withPageOpen(choices, open);
+      expect(formatFor(other)).toBe(SMALLER_TEXTS_FORMAT);
+      expect(choicesOfPage(read({ ...keptAs(other), format: SMALLER_TEXTS_FORMAT }).choices, 1).texts).toEqual([smaller]);
+    }
+    expect(formatFor({ ...startingChoices, texts: [text("t1")] })).toBe(KEPT_FORMAT);
+    for (const texts of ["many", [null]]) expect(formatFor({ ...startingChoices, texts } as never)).toBe(KEPT_FORMAT);
   });
 
   it("has the format of letters with neat rows, or of strips in rows, on any page", () => {

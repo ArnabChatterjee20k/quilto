@@ -55,40 +55,50 @@
               <ui-segmented-control-item value="8">8 seconds</ui-segmented-control-item>
               <ui-segmented-control-item value="12">12 seconds</ui-segmented-control-item>
             </ui-segmented-control>
-            <p id="video-note"></p>
+            <p id="video-note"><span id="video-white-note" tabindex="-1"></span></p>
           </div>
           <ui-segmented-control id="export-pages" class="tabs" aria-label="Which pages" default-value="all" hidden>
             <ui-segmented-control-item value="all">All pages</ui-segmented-control-item>
             <ui-segmented-control-item value="this">This page</ui-segmented-control-item>
           </ui-segmented-control>
           <p id="export-pages-note" aria-live="polite"></p>
-          <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
-            <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
-            <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
-            <ui-segmented-control-item value="pdf"><strong>PDF</strong><span class="note">One file, to print</span></ui-segmented-control-item>
-          </ui-segmented-control>
-          <p id="jpeg-note" aria-live="polite"></p>
-          <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
-            <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
-          </ui-segmented-control>
+          <details id="export-file" class="folded" open>
+            <summary><span><span class="visually-hidden">File: </span><span id="export-file-name"></span> <span id="export-file-size" class="note"></span></span></summary>
+            <div>
+              <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
+                <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="pdf"><strong>PDF</strong><span class="note">One file, to print</span></ui-segmented-control-item>
+              </ui-segmented-control>
+              <p id="jpeg-note" tabindex="-1" aria-live="polite"></p>
+              <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
+                <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
+                <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
+                <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
+                <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
+              </ui-segmented-control>
+              <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
+            </div>
+          </details>
           <p id="notes-page"></p>
-          <p id="print-note" tabindex="-1" aria-live="polite"></p>
+          <div id="print-line">
+            <p id="print-note" tabindex="-1" aria-live="polite"></p>
+            <button type="button" id="choose-paper" hidden>Paper sizes</button>
+          </div>
           <button type="button" id="show-soft-photo" hidden></button>
-          <button type="button" id="choose-paper" hidden>Choose a paper size</button>
           <button type="button" id="blur-background" hidden>Blur the background</button>
           <p id="faces-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-cut-faces" hidden>See who is missing</button>
           <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
-          <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
-          <div id="collage-file">
-            <p>To go on later or on another device, save the collage itself, with its photos. <span id="collage-file-size"></span></p>
-            <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
-            <button type="button" id="save-collage-file">Save as a file…</button>
-          </div>
+          <details id="collage-file" class="folded" open>
+            <summary><span>Save the collage itself <span id="collage-file-row" class="note"></span></span></summary>
+            <div>
+              <p>To go on later or on another device, save the collage itself, with its photos. <span id="collage-file-size"><span id="collage-file-note" tabindex="-1"></span></span></p>
+              <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
+              <button type="button" id="save-collage-file">Save as a file…</button>
+            </div>
+          </details>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -397,6 +407,11 @@
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="part-missing" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Try again</button>
+      </div>
+
       <div id="new-version" class="message" hidden>
         <span>There is a new version of Quilto. Load the page again, or some things won’t work.</span>
         <button type="button" id="load-again" class="quiet accent">Load again</button>
@@ -534,7 +549,7 @@
       </div>
 
       <div id="zoom" role="group" aria-label="Zoom">
-        <button type="button" id="show-all-photos" class="quiet" aria-label="All photos" title="All photos">
+        <button type="button" id="show-all-photos" class="quiet" disabled aria-label="All photos" title="All photos">
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
           <span>All photos</span>
         </button>
@@ -563,13 +578,6 @@
       <ui-segmented-control-item value="settings">Settings</ui-segmented-control-item>
       <ui-segmented-control-item value="text">Text</ui-segmented-control-item>
       <ui-segmented-control-item value="stickers">Stickers</ui-segmented-control-item>
-    </ui-segmented-control>
-
-    <ui-segmented-control id="filter-parts" class="tabs" aria-label="Kind of change" default-value="filters">
-      <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
-      <ui-segmented-control-item value="effects">Effects</ui-segmented-control-item>
-      <ui-segmented-control-item value="frames">Photo frame</ui-segmented-control-item>
-      <ui-segmented-control-item value="adjust">Fine-tune</ui-segmented-control-item>
     </ui-segmented-control>
 
     <section id="presets" aria-labelledby="presets-title">
@@ -976,71 +984,96 @@
           </div>
         </details>
 
-      <details name="settings" id="collage-frame-section">
-        <summary><span>Collage frame</span><span class="summary"><span id="collage-frame-summary"></span></span></summary>
+      <details name="settings" id="frames-section">
+        <summary><span>Frames</span><span class="summary"><span id="frames-summary"><span id="photo-style-summary"></span><span> · </span><span id="collage-frame-summary"></span><span> around it</span></span></span></summary>
         <div class="controls">
-          <p id="collage-frame-missing" class="note" hidden>Some collage frames can’t be shown now. They come once there is a connection.</p>
-          <ui-segmented-control id="collage-frame-kind" aria-label="Collage frame" default-value="none"></ui-segmented-control>
-          <div id="collage-frame-controls" hidden>
-            <div id="collage-frame-words-part" hidden></div>
-            <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark collage frame" default-value="light" hidden>
-              <ui-segmented-control-item value="light">Light</ui-segmented-control-item>
-              <ui-segmented-control-item value="dark">Dark</ui-segmented-control-item>
-            </ui-segmented-control>
-            <ui-slider id="collage-frame-width" min="0" max="100" default-value="0">
-              <div class="row"><span>Width</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Width of the collage frame"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-color-picker id="collage-frame-color" aria-label="Color of the collage frame" default-value="#ffffff">
-              <ui-color-picker-swatches aria-label="Colors of the collage frame">
-                <ui-color-picker-swatch-item id="collage-frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="collage-frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="collage-frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="collage-frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="collage-frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="collage-frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
-              </ui-color-picker-swatches>
-              <details>
-                <summary>Your own color</summary>
-                <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
-                <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
-                <ui-color-picker-input><input aria-label="Color code of the collage frame" spellcheck="false" /></ui-color-picker-input>
-              </details>
-            </ui-color-picker>
-            <ui-slider id="collage-frame-corners" min="0" max="100" default-value="0">
-              <div class="row"><span>Rounded corners</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Rounded corners of the collage frame"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="collage-frame-shadow" min="0" max="100" default-value="0">
-              <div class="row"><span>Shadow</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Shadow of the collage frame"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="collage-frame-space" min="0" max="100" default-value="0">
-              <div class="row"><span>Space outside</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Space outside the collage frame"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
+          <ui-segmented-control id="frames-of" class="tabs" aria-label="What the frame is around" default-value="photos">
+            <ui-segmented-control-item value="photos">Each photo</ui-segmented-control-item>
+            <ui-segmented-control-item value="collage">Whole collage</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="photo-style-section">
+            <p id="no-shadows-or-frames" hidden>Photo frames would hide the picture that these photos form, so they are left out here.</p>
+            <div class="style-group">
+              <ui-segmented-control id="frame" class="tiles styles" aria-label="Photo frame" default-value="none">
+                <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
+                <ui-segmented-control-item value="border"><i style="border: 2px solid #1b1b1c"></i>Border</ui-segmented-control-item>
+                <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
+                <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
+                <ui-segmented-control-item value="double"><i></i>Double</ui-segmented-control-item>
+                <ui-segmented-control-item value="framed"><i></i>Framed</ui-segmented-control-item>
+                <ui-segmented-control-item value="film"><i></i>Film</ui-segmented-control-item>
+                <ui-segmented-control-item value="stamp"><i></i>Stamp</ui-segmented-control-item>
+                <ui-segmented-control-item value="tape"><i></i>Tape</ui-segmented-control-item>
+                <ui-segmented-control-item value="magnet"><i></i>Magnet</ui-segmented-control-item>
+                <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
+              </ui-segmented-control>
+              <p id="frame-note" hidden></p>
+              <button type="button" class="quiet way-to" id="to-border" hidden><span></span>: <b>Adjust, Border</b></button>
+            </div>
           </div>
-          <button type="button" class="quiet other-frames" id="to-photo-frames">Around each photo: <span>Filters, </span><b>Photo frame</b></button>
+          <div id="collage-frame-section" hidden>
+            <p id="collage-frame-missing" class="note" hidden>Some collage frames can’t be shown now. They come once there is a connection.</p>
+            <ui-segmented-control id="collage-frame-kind" aria-label="Collage frame" default-value="none"></ui-segmented-control>
+            <div id="collage-frame-controls" hidden>
+              <div id="collage-frame-words-part" hidden></div>
+              <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark collage frame" default-value="light" hidden>
+                <ui-segmented-control-item value="light">Light</ui-segmented-control-item>
+                <ui-segmented-control-item value="dark">Dark</ui-segmented-control-item>
+              </ui-segmented-control>
+              <ui-slider id="collage-frame-width" min="0" max="100" default-value="0">
+                <div class="row"><span>Width</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Width of the collage frame"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-color-picker id="collage-frame-color" aria-label="Color of the collage frame" default-value="#ffffff">
+                <ui-color-picker-swatches aria-label="Colors of the collage frame">
+                  <ui-color-picker-swatch-item id="collage-frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+                  <ui-color-picker-swatch-item id="collage-frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+                  <ui-color-picker-swatch-item id="collage-frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+                  <ui-color-picker-swatch-item id="collage-frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+                  <ui-color-picker-swatch-item id="collage-frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+                  <ui-color-picker-swatch-item id="collage-frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+                </ui-color-picker-swatches>
+                <details>
+                  <summary>Your own color</summary>
+                  <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+                  <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+                  <ui-color-picker-input><input aria-label="Color code of the collage frame" spellcheck="false" /></ui-color-picker-input>
+                </details>
+              </ui-color-picker>
+              <ui-slider id="collage-frame-corners" min="0" max="100" default-value="0">
+                <div class="row"><span>Rounded corners</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Rounded corners of the collage frame"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="collage-frame-shadow" min="0" max="100" default-value="0">
+                <div class="row"><span>Shadow</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Shadow of the collage frame"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="collage-frame-space" min="0" max="100" default-value="0">
+                <div class="row"><span>Space outside</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Space outside the collage frame"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -1310,31 +1343,7 @@
         </div>
       </details>
 
-      <details name="settings" id="photo-style-section">
-        <summary><span>Photo frame</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
-        <div class="controls">
-          <p id="no-shadows-or-frames" hidden>Photo frames would hide the picture that these photos form, so they are left out here.</p>
-          <div class="style-group">
-            <ui-segmented-control id="frame" class="tiles styles" aria-label="Photo frame" default-value="none">
-              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
-              <ui-segmented-control-item value="border"><i style="border: 2px solid #1b1b1c"></i>Border</ui-segmented-control-item>
-              <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
-              <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
-              <ui-segmented-control-item value="double"><i></i>Double</ui-segmented-control-item>
-              <ui-segmented-control-item value="framed"><i></i>Framed</ui-segmented-control-item>
-              <ui-segmented-control-item value="film"><i></i>Film</ui-segmented-control-item>
-              <ui-segmented-control-item value="stamp"><i></i>Stamp</ui-segmented-control-item>
-              <ui-segmented-control-item value="tape"><i></i>Tape</ui-segmented-control-item>
-              <ui-segmented-control-item value="magnet"><i></i>Magnet</ui-segmented-control-item>
-              <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
-            </ui-segmented-control>
-            <p id="frame-note" hidden></p>
-            <button type="button" class="quiet other-frames" id="to-collage-frame">Around the whole collage: <span>Settings, </span><b>Collage frame</b></button>
-          </div>
-        </div>
-      </details>
-
-      <details name="settings" id="photo-colors-section" data-part="filters">
+      <details name="settings" id="photo-colors-section">
         <summary><span>Filters and effects</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
         <div class="controls">
           <ui-segmented-control id="colors-for" class="tabs" aria-label="Whose colors to change" default-value="all" hidden>
@@ -1372,22 +1381,26 @@
           </ui-slider>
           <p id="match-note" hidden>Brings light and colors of all photos closer together.</p>
           <button type="button" id="match-to" hidden></button>
-          <h2 id="photo-effects-label">Effects</h2>
-          <ui-segmented-control id="photo-effects" class="tiles" aria-labelledby="photo-effects-label" default-value="none"></ui-segmented-control>
-          <ui-slider id="effect-strength" min="0" max="100" default-value="70" hidden>
-            <div class="row"><span>Effect strength</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Effect strength"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <div id="effect-colors" class="swatch-group" hidden>
-            <h2 id="effect-colors-label">Color</h2>
-            <div class="swatches" role="radiogroup" aria-labelledby="effect-colors-label"></div>
-          </div>
-          <button type="button" id="see-original">Hold to see the original</button>
+          <details id="photo-effects-part" class="adjust">
+            <summary>Effects<span></span></summary>
+            <div>
+              <ui-segmented-control id="photo-effects" class="tiles" aria-label="Effects" default-value="none"></ui-segmented-control>
+              <ui-slider id="effect-strength" min="0" max="100" default-value="70" hidden>
+                <div class="row"><span>Effect strength</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Effect strength"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <div id="effect-colors" class="swatch-group" hidden>
+                <h2 id="effect-colors-label">Color</h2>
+                <div class="swatches" role="radiogroup" aria-labelledby="effect-colors-label"></div>
+              </div>
+            </div>
+          </details>
+          <button type="button" id="see-original" hidden>Hold to see the original</button>
           <button type="button" id="same-colors" hidden>Same as the collage</button>
           <details id="photo-adjustments" class="adjust">
             <summary>Fine-tune<span></span></summary>
@@ -1485,6 +1498,7 @@
               </ui-slider>
             </div>
           </details>
+          <button type="button" class="quiet way-to" id="to-frames"><b>Frames</b> are in Settings</button>
         </div>
       </details>
 

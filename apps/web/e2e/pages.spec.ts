@@ -5,6 +5,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { nextFrame, ring } from "./picked-frame.ts";
 import { colors, pagesOf, spread, start } from "./spread-pages.ts";
+import { kept } from "./kept.ts";
 
 const labelsOf = (page: Page) => pagesOf(page).evaluateAll((pages) => pages.map(({ ariaLabel }) => ariaLabel!.replace(/^Page \d+ of \d+, /, "")));
 const openPage = (page: Page) => page.locator("#page-strip [aria-current=page] span");
@@ -226,7 +227,12 @@ test("only another open page is no change: the collage file still has it all, an
 
 test("Make again finds the page that was saved after it was moved, and isn't there once it is gone", async ({ page }) => {
   test.setTimeout(150_000);
-  await page.addInitScript(() => (navigator.canShare = () => true));
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    // The message would go by itself after so long, which a busy computer needs for the steps below.
+    const { setTimeout } = window;
+    window.setTimeout = ((act: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 12_000 ? 0 : setTimeout(act, ms, ...rest))) as typeof window.setTimeout;
+  });
   await start(page, [2, 3, 4]);
   await spread(page, 3);
   await pagesOf(page).nth(2).click();
@@ -402,8 +408,7 @@ test("faces that are found later move nothing on a page that isn't open any more
   await page.locator("#preset-strip").getByRole("radio", { name: "Spotlight", exact: true }).click();
   await pagesOf(page).nth(1).click();
   const firstPage = async () => {
-    await page.waitForTimeout(1500); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await kept(page);
     return page.evaluate(() => new Promise<string>((resolve, reject) => {
       const opening = indexedDB.open("quilto");
       opening.onerror = () => reject(opening.error);

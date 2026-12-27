@@ -434,6 +434,6 @@ test("knows which photos the person swapped, and not those that Shuffle did", ()
 
 test("photos swapped by hand are still known once another page is open", () => {
   const first = withPageOpen({ ...withPageAdded({ ...startingChoices, photoIds: ["a", "b", "c"] }), photoIds: ["d", "e"] }, 0);
-  const swapped = photosSwapped(first, "a", "c");
+  const swapped = { ...first, ...photosSwapped(first, "a", "c") };
   expect([...photosSwappedByHand({ current: withPageOpen(swapped, 1), undoSteps: [{ label: SWAP_PHOTOS, state: first }] })].sort()).toEqual(["a", "c"]);
 });

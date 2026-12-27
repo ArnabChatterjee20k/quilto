@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { openRow } from "./export-rows.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { showBothFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { pagesOf, spread, start } from "./spread-pages.ts";
 
@@ -65,6 +67,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
   await spread(page, 3);
   // Something else on each page, also what is only found out while it is open.
   await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>("aside > details").forEach((details) => (details.removeAttribute("name"), (details.open = true))));
+  await showBothFrames(page);
   await pickPhoto(page);
   await page.locator("#caption-words").fill("Grandma at the lake");
   await page.locator("#add-title").click();
@@ -157,6 +160,7 @@ test("on a phone all pages are shared together, in their order", async ({ browse
   await spread(page, 3);
   await exportButton(page).tap();
   await expect(page.locator("#share-picture")).toHaveClass(/primary/);
+  await openRow(page, "export-file");
   await page.locator("#export-scale").getByRole("radio", { name: "Quick share" }).tap();
   await page.locator("#share-picture").tap();
   await expect(page.locator("#saving-text")).toContainText(/Preparing your collage, page \d of 3/);
