@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
@@ -54,7 +55,7 @@ test("four fonts show at first, and the button below them names another one in u
   await page.reload();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
-  expect(await namesShown()).toEqual(usual);
+  await expect.poll(namesShown).toEqual(usual);
   await expect(more).toHaveText("More fonts Kalam");
   await page.locator("#title-place").getByRole("radio", { checked: true }).focus();
   await page.keyboard.press("Tab");
@@ -601,8 +602,9 @@ test("a text whose font comes after typing gets the lines it would have had", as
     await route.continue();
   });
   await slow.goto("/");
-  await slow.locator("#choose-photos").setInputFiles(await generatePhotos(slow, [{ name: "a.jpg", width: 640, height: 480, color: "#305080" }]));
+  await slow.locator("#choose-photos").setInputFiles(await generatePhotos(slow, [{ name: "a.jpg", width: 600, height: 400, color: "#305080" }])); // In the size of the first page.
   await expect(slow.locator("#collage")).toBeVisible();
+  await slow.waitForFunction(() => performance.getEntriesByName("import-finished").length > 0);
   await add(slow);
   await slow.getByRole("radio", { name: "Red", exact: true }).click();
   expect((await frames(slow))[0]!.width).not.toBeCloseTo(expected[0]!.width, 0);
@@ -2418,6 +2420,7 @@ for (const byHand of [false, true])
       if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
       await page.locator("#size").getByRole("radio", { name }).click();
     };
+    await inPhotoSize(page);
     await expect(async () => {
       await named("Gallery").click();
       await named("Birthday").click();
@@ -2597,6 +2600,7 @@ test("a title makes the only photo lower and narrower, so the head stays whole, 
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   const preset = page.locator("#preset-strip").getByRole("radio", { name: "Birthday", exact: true });
   const wide = async () => parseFloat((await photoFrame(page))[1]!) / (await edge(page)).width;
+  await inPhotoSize(page);
   await expect(async () => {
     await page.locator("#preset-strip").getByRole("radio", { name: "Gallery", exact: true }).click();
     await preset.click();

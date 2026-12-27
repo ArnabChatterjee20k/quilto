@@ -19,10 +19,12 @@ import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { setText } from "./set-text.ts";
+import { keepRowsCut } from "./section-heights.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
+import { isShown } from "./shown.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 import type { NumberField } from "./typed-number.ts";
 
@@ -85,6 +87,7 @@ export interface DrawnLayout {
 
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
+
 
 /** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
@@ -159,8 +162,22 @@ export function createSettings(
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags, framesSection);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
+  // Safari before 17.2 and Firefox before 130 don't close the others by themselves.
+  const sections = document.querySelectorAll<HTMLDetailsElement>("aside > details");
+  if (!("name" in HTMLDetailsElement.prototype)) for (const section of sections) onOpenOrClose(section, () => {
+    if (section.open) for (const other of sections) if (other !== section) other.open = false;
+  });
+  const cutRow = keepRowsCut(document.querySelector("aside")!);
   // Last, when the panels have filled their sections, so it moves only once.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => section.open && showFromTop(section)));
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => {
+    if (!section.open) return;
+    cutRow();
+    showFromTop(section);
+    // Where the section scrolls in itself, its name stays in sight, so it can begin at what is chosen.
+    const choices = getComputedStyle(section).overflowY === "auto" && choicesWithLine.find(([id]) => section.querySelector(`#${id} [data-checked]`)?.getClientRects().length);
+    if (choices) uncoverChosen(choices);
+  }));
+  keepChosenInSight();
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -316,13 +333,65 @@ export function noteLarge({ layout }: CollageChoices): void {
 /** With the large photos where they were the last time, and as large. */
 export const layoutWithLarge = (): FeatureLayout => largeIn(lastLarge.at, lastLarge.size);
 
+/** What scrolls around a part of the settings, and from where to where it shows. With room for all names, it is the open section itself. */
+export function sightOf(part: Element): { readonly panel: HTMLElement; readonly top: number; readonly bottom: number } {
+  const section = part.closest<HTMLElement>("aside > details"), inside = section === part ? null : section;
+  const panel = inside && getComputedStyle(inside).overflowY === "auto" ? inside : part.closest("aside")!;
+  const name = inside?.querySelector<HTMLElement>("summary"), { top, bottom } = panel.getBoundingClientRect();
+  return { panel, top: top + (name && getComputedStyle(name).position === "sticky" ? name.offsetHeight : 0), bottom };
+}
+
+/** In CSS pixels, after scrolling: round a choice, for its ring, and below what comes into sight. */
+const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
+
+/** Scrolls down to what is below a choice, but only as far as the choice stays in sight. */
+export function showBelow(choice: Element, below: Element): void {
+  const { panel, top, bottom } = sightOf(below);
+  const missing = below.getBoundingClientRect().bottom + ROOM_BELOW - bottom, most = choice.getBoundingClientRect().top - ROOM_ABOVE - top;
+  panel.scrollTop += Math.max(0, Math.min(missing, most));
+}
+
+/** Once the section has its new height. */
+export const afterLayout = (act: () => void): void => void requestAnimationFrame(() => setTimeout(act));
+
+/** The choices of a section, each with the setting that stays at its lower edge on a computer while its own place is further down. */
+const choicesWithLine = [["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]] as const;
+
+/** Scrolls as far as the chosen one lies behind the setting that stays at the edge, or behind the edge itself. */
+function uncoverChosen([choicesId, id]: (typeof choicesWithLine)[number]): void {
+  const chosen = document.querySelector(`#${choicesId} [data-checked]`), line = document.getElementById(id)!;
+  if (!chosen || !isShown(chosen)) return;
+  const { panel, bottom } = sightOf(chosen), { top } = line.getBoundingClientRect();
+  const edge = isShown(line) && getComputedStyle(line).position === "sticky" ? Math.min(top, bottom) : bottom;
+  const missing = chosen.getBoundingClientRect().bottom - edge;
+  if (missing > 0) panel.scrollTop += missing + ROOM_ABOVE;
+}
+
+/** Choosing scrolls nothing, so that one can be tried after the other, unless that line would cover the chosen one. The line can come later than the choice, but then not once the person does something else. */
+function keepChosenInSight(): void {
+  let awaited: string | undefined;
+  for (const type of ["pointerdown", "wheel", "keydown"]) addEventListener(type, () => (awaited = undefined), { capture: true, passive: true });
+  for (const pair of choicesWithLine) {
+    const [choicesId, id] = pair, line = document.getElementById(id)!;
+    const uncover = () => afterLayout(() => {
+      if (awaited !== id || !isShown(line) || getComputedStyle(line).position !== "sticky") return;
+      awaited = undefined;
+      uncoverChosen(pair);
+    });
+    document.getElementById(choicesId)!.addEventListener("valuechange", () => {
+      awaited = id;
+      uncover();
+    });
+    new ResizeObserver(() => awaited === id && uncover()).observe(line);
+  }
+}
+
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 export function showFromTop(section: HTMLElement): void {
-  const panel = section.closest("aside")!;
-  const [inside, around] = [section.getBoundingClientRect(), panel.getBoundingClientRect()];
-  const isCut = inside.bottom > around.bottom;
-  const isLow = isCut && (inside.top > around.top + around.height / 3 || inside.height < around.height * 1.1); // One that just fits is best seen whole.
-  if (inside.top < around.top || isLow) panel.scrollTop += inside.top - around.top;
+  const inside = section.getBoundingClientRect(), { panel, top, bottom } = sightOf(section);
+  const height = bottom - top, isCut = inside.bottom > bottom;
+  const isLow = isCut && (inside.top > top + height / 3 || inside.height < height * 1.1); // One that just fits is best seen whole.
+  if (inside.top < top || isLow) panel.scrollTop += inside.top - top;
 }
 
 /** Scrolls a row of choices until this one is in sight, with room for the faded end of the row. */

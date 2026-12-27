@@ -3,6 +3,7 @@ import { frameIn, photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { scrollInRow } from "./settings.ts";
+import { isShown } from "./shown.ts";
 
 /** What a frame is around. */
 export type FramesOf = "photos" | "collage";
@@ -36,7 +37,7 @@ export function createFramesSection(): FramesSection {
     else {
       // On a phone they are in one row.
       const chosen = parts.photos.querySelector<HTMLElement>("[data-checked]");
-      if (chosen?.checkVisibility()) scrollInRow(chosen.closest<HTMLElement>(".tiles")!, chosen);
+      if (chosen && isShown(chosen)) scrollInRow(chosen.closest<HTMLElement>(".tiles")!, chosen);
     }
   }
 

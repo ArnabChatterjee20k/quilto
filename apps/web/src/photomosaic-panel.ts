@@ -6,7 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { cutByShape, formedPhotoId } from "./photomosaics.ts";
 import { setText } from "./set-text.ts";
-import { showWithin, slider } from "./settings.ts";
+import { showBelow, showWithin, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
 /** Photos offered at once. */
@@ -17,8 +17,6 @@ const FEW_PHOTOS = 60;
 const OFFERED_SIZE = 44;
 const PREVIEW = { width: 44, height: 34 };
 const STARTING_LIKENESS = 0.25;
-/** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
-const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
 /** For screen readers. Its photo is near what they just used. */
 export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more";
@@ -88,11 +86,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
 
   /** On a phone the photos to choose from are below the layouts. Scrolls only as far as the layouts, or what `stays` is, stay in sight. */
   function scrollToOffered(stays: Element = panel.closest("details")!.querySelector("#layout")!): void {
-    const settings = panel.closest("aside")!;
-    const around = settings.getBoundingClientRect();
-    const missing = (offerToTurn.hidden ? choicesArea : offerToTurn).getBoundingClientRect().bottom + ROOM_BELOW - around.bottom;
-    const most = stays.getBoundingClientRect().top - ROOM_ABOVE - around.top;
-    settings.scrollTop += Math.max(0, Math.min(missing, most));
+    showBelow(stays, offerToTurn.hidden ? choicesArea : offerToTurn);
   }
 
   /** The picked photo is first and marked, but forms the mosaic only once it is chosen here. Taking photos away leaves the others where they are. */

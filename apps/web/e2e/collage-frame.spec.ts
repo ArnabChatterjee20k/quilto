@@ -158,9 +158,11 @@ test("thin lines are dark or light, whichever can be seen, until a color is chos
   await start(page, 4);
   await openSection(page);
   await kind(page, "Thin line").click();
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Thin line"); // Its color comes with it.
   const color = page.locator("#collage-frame-color");
   const chosen = () => color.evaluate((picker) => (picker as unknown as { value: string }).value.slice(0, 7).toLowerCase());
-  await expect.poll(chosen).toBe("#1b1b1c"); // Dark, as the collage is white.
+  const first = "#1b1b1c"; // On white.
+  await expect.poll(chosen).toBe(first);
   await page.locator("#collage-frame-gold button").click();
   await expect.poll(chosen).toBe("#d6b271");
   await page.getByRole("button", { name: "Undo" }).click();

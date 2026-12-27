@@ -97,6 +97,19 @@ export function cutByShape({ width, height }: Pick<Photo, "width" | "height">, c
   return cut > MUCH_CUT && cutIn(turnedSize(choices.size)) <= cut - MUCH_MORE ? cut : undefined;
 }
 
+/** Of a face, on each side, so that the hair is there as well. */
+const FACE_ROOM = 0.25;
+
+/** Whether the largest face in the photo is there from the hair to the chin when it is formed. Not without a face. */
+export function showsFaceWhole({ width, height }: Pick<Photo, "width" | "height">, faces: readonly FaceBox[] | undefined, crop: PhotoCrop | undefined, choices: CollageChoices, photoCount: number): boolean {
+  if (!faces?.length) return false;
+  const face = faces.reduce((largest, face) => (face.width * face.height > largest.width * largest.height ? face : largest));
+  const area = areaForPhotos(collageFrom(choices, photoCount));
+  const [left, top, shownWidth, shownHeight] = coverCrop(width, height, area.width, area.height, crop, "rectangle");
+  const isIn = (at: number, length: number, from: number, shown: number, whole: number) => Math.max(0, at - length * FACE_ROOM) * whole >= from - 1 && Math.min(1, at + length * (1 + FACE_ROOM)) * whole <= from + shown + 1;
+  return isIn(face.x, face.width, left, shownWidth, width) && isIn(face.y, face.height, top, shownHeight, height);
+}
+
 /** `cropOf` gives which part of the formed photo shows. The small ones all count with their usual part, so finding a face or cropping one doesn't move the others. `alikeTo` counts as far as it is known when a mosaic is made: knowing more later moves nothing. Neither does a face that is found later, until the person chooses the photo again. */
 export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: string) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], onMade: () => void): Photomosaics {
   /** The latest is the last one. */
@@ -454,11 +467,11 @@ function tintsFor({ photoColors, cellColors }: NonNullable<Mosaic["colors"]>, ph
 /** Looking at more would hold up the page. */
 const MOST_LOOKED_AT = 200;
 
-/** The photo to propose: one with a large face, or else one whose middle stands out most from all four corners. */
-export function photoToForm(photoIds: readonly string[], facesOf: (photoId: string) => readonly FaceBox[] | undefined, sampleOf: (photoId: string) => Thumbnail | undefined): string | undefined {
+/** The photo to propose: one with a large face, if possible one that `isWhole`, or else one whose middle stands out most from all four corners. */
+export function photoToForm(photoIds: readonly string[], facesOf: (photoId: string) => readonly FaceBox[] | undefined, sampleOf: (photoId: string) => Thumbnail | undefined, isWhole: (photoId: string) => boolean = () => true): string | undefined {
   const faceIn = (id: string) => Math.max(0, ...(facesOf(id) ?? []).map(({ width, height }) => width * height));
-  const largest = photoIds.reduce<{ id?: string; face: number }>((most, id) => (faceIn(id) > most.face ? { id, face: faceIn(id) } : most), { face: SMALLEST_FACE });
-  if (largest.id) return largest.id;
+  const withFace = photoIds.map((id) => ({ id, face: faceIn(id) })).filter(({ face }) => face > SMALLEST_FACE).sort((one, other) => other.face - one.face);
+  if (withFace[0]) return (withFace.find(({ id }) => isWhole(id)) ?? withFace[0]).id;
   let best: { id: string | undefined; clear: number } = { id: photoIds[0], clear: 0 };
   for (const id of photoIds.slice(0, MOST_LOOKED_AT)) {
     const sample = sampleOf(id);

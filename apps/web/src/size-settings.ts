@@ -8,6 +8,7 @@ import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { setText } from "./set-text.ts";
+import { afterLayout, showBelow } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -21,7 +22,7 @@ export interface SizeSettings {
 }
 
 /** Where the settings are below the collage, as in style.css. */
-export const phone = matchMedia("(width < 480px), (width < 600px) and (height > 520px)");
+export const phone = matchMedia("(width < 480px), (width < 880px) and (height > 520px)");
 
 /** Of the longer side of a size on its tile. */
 const SHAPE_PX = 40;
@@ -40,9 +41,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const [layoutSection, adjustSection] = [element("layout-section"), element("adjust-section")];
   const usualNext = adjustSection.nextElementSibling!;
   const putInPlace = () => {
-    const focused = [section, adjustSection].some((one) => one.contains(document.activeElement)) ? (document.activeElement as HTMLElement) : undefined;
-    for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
-    focused?.focus();
+    // What moves loses the focus, and a number that is being typed. So where one of them is in use, the other part moves.
+    if (![section, adjustSection].some((one) => one.contains(document.activeElement))) for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
+    else if (phone.matches) adjustSection.after(layoutSection);
+    else section.before(layoutSection);
   };
   putInPlace();
   onOpenOrClose(section, () => section.open && showFields(tiles.value === "own"));
@@ -75,6 +77,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
     showFields(name === "own");
+    if (name !== "own") afterLayout(() => turn.parentElement === sides || showBelow(turn.previousElementSibling!, turn));
     if (name === "own") putTurn(undefined); // It makes the fields taller, so before they are scrolled to.
     if (name === "own") for (const part of [sides, unit]) part.scrollIntoView({ block: "nearest" }); // The unit is the more important one.
   });

@@ -275,7 +275,7 @@ export function createTextPicking(
   function handleOfPicked(at: Point, reach: number): FrameHandle | undefined {
     const thing = picked();
     if (!thing) return undefined;
-    const handle = handleAt(boxOf(thing), at, reach, canvas, isSticker(thing) ? "sticker" : "text");
+    const handle = handleAt(boxOf(thing), at, reach, { width: shown.windowWidth, height: shown.windowHeight }, isSticker(thing) ? "sticker" : "text");
     // Its strip decides how wide and how straight a text is.
     return !isSticker(thing) && thing.titleAt && handle && ["e", "w", "turn"].includes(handle) ? undefined : handle;
   }
@@ -1186,7 +1186,7 @@ export function createTextPicking(
       ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
       ring.style.width = `${box.width}px`;
       ring.style.height = `${box.height}px`;
-      showHandles(ring, box, canvas);
+      showHandles(ring, box, { width: shown.windowWidth, height: shown.windowHeight });
       if (drag) showGuides(guideLines, guides, view);
     },
   };

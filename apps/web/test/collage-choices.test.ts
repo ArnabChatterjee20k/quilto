@@ -2,12 +2,28 @@ import { describe, expect, it } from "vitest";
 import { arrangementOf, collagePresets, lookOf, noAdjustments, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, drawnLayout, gapFor, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCaption, withCaptionSide, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, drawnLayout, gapFor, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, sizeForPhoto, startingChoices, withCaption, withCaptionSide, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
 ];
+
+describe("the size for a single photo", () => {
+  it("is the nearest of a few, upright or wide as the photo is", () => {
+    const sizes = [[800, 1200], [3000, 4000], [1080, 1920], [1000, 1000], [1000, 1080], [4000, 3000], [6000, 4000], [1920, 1080], [2600, 1000], [1000, 2000], [1000, 1880], [9000, 1000]] as const;
+    expect(sizes.map(([width, height]) => sizeForPhoto({ width, height }))).toEqual(["Photo 2:3", "Post 4:5", "Photo 2:3", "Square", "Square", "Post 5:4", "Photo 3:2", "Photo 3:2", "Banner 2:1", "Banner 1:2", "Story 9:16", "Banner 2:1"]);
+  });
+
+  it("shows at least 80% of any usual photo, also with the usual padding", () => {
+    for (const [width, height] of [[2, 3], [3, 4], [4, 5], [1, 1], [5, 4], [4, 3], [3, 2], [9, 16], [16, 9], [2, 1], [1, 2]] as const) {
+      const photo = { id: "photo-0", width: width * 100, height: height * 100 };
+      const [, , shownWidth, shownHeight] = placePhotos([photo], collageFrom({ ...startingChoices, photoIds: [photo.id], size: sizeForPhoto(photo) }, 1)) as unknown as [number, number, number, number];
+      const ratio = (shownWidth * height) / (shownHeight * width);
+      expect(Math.min(ratio, 1 / ratio), `${width}:${height}`).toBeGreaterThan(0.8);
+    }
+  });
+});
 
 describe("collageFrom", () => {
   it("looks the same at every size: lengths follow the canvas width", () => {

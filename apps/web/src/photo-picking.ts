@@ -13,6 +13,7 @@ import type { PhotoCropping } from "./photo-cropping.ts";
 import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import type { DragSource, PhotoCommands } from "./view-input.ts";
+import { afterLayout, showBelow } from "./settings.ts";
 
 /** How long the note on a photo stays. */
 const NOTE_MS = 2500;
@@ -47,6 +48,7 @@ export interface ShownPhotos {
   /** Whether a shape leaves the photos there. Without one it leaves them everywhere. */
   readonly isInShape: (at: Point) => boolean;
   /** In a photomosaic, of the copy that was picked. */
+  readonly windowSize: { readonly width: number; readonly height: number };
   boxOf(photoId: string): ScreenBox | undefined;
   /** Of the tile of `ids[index]`. */
   boxAt(index: number): ScreenBox;
@@ -224,7 +226,7 @@ export function createPhotoPicking(
   /** The handle of the picked photo at a point. */
   function handleOfPicked(at: Point, reach: number): FrameHandle | undefined {
     const box = freeform.isOn && picked && !isSwapping && !cropping.photoId && !isLocked(picked) ? shown.boxOf(picked) : undefined;
-    return box && handleAt(box, at, reach, canvas);
+    return box && handleAt(box, at, reach, shown.windowSize);
   }
 
   /** Dragging in Freeform. While the whole collage is in sight, moving that would show nothing new, so every pull is for the photo. */
@@ -431,6 +433,8 @@ export function createPhotoPicking(
     freeform.start();
     document.querySelector<HTMLDetailsElement>("details:has(#layout)")!.open = true; // The photo's size and angle are there.
     show(picked);
+    const sizeAndAngle = document.querySelector("#tile-shape")!;
+    afterLayout(() => showBelow(sizeAndAngle, sizeAndAngle));
     canvas.focus({ preventScroll: true });
   });
   frontButton.addEventListener("click", () => {
@@ -718,7 +722,7 @@ export function createPhotoPicking(
       }
       if (picked && !isCarrying && toolbarChoices !== editing.choices) showToolbar(picked);
       pickedRing.toggleAttribute("data-has-handles", hasHandles);
-      if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, canvas);
+      if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, shown.windowSize);
       showGuides(guideLines, freeform.guides, view);
       cropping.showMarks();
       showCarried();

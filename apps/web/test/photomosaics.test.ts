@@ -6,7 +6,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { KEPT_FORMAT, placesWithout, readCollage } from "../src/kept-collage.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
-import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
+import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm, showsFaceWhole } from "../src/photomosaics.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest } from "../src/photomosaic-worker.ts";
 
 const library = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 1200, height: 900 }));
@@ -447,6 +447,23 @@ describe("the photo that is proposed", () => {
     expect(photoToForm(ids, () => undefined, (id) => samples[id])).toBe("clear");
     expect(photoToForm(["flat"], () => undefined, () => undefined)).toBe("flat");
     expect(photoToForm([], () => undefined, () => undefined)).toBeUndefined();
+  });
+});
+
+describe("a face in the photo that is formed", () => {
+  const face: FaceBox = { x: 0.3, y: 0.15, width: 0.4, height: 0.45 };
+  const isWhole = (width: number, height: number, faces: readonly FaceBox[], size: CollageChoices["size"] = "Photo 3:2") => showsFaceWhole({ width, height }, faces, { zoom: 1, faces }, { ...choices, margin: 0, size }, 40);
+  it("is whole when the size leaves the hair and the chin", () => {
+    expect(isWhole(800, 1200, [face])).toBe(false);
+    expect(isWhole(800, 1200, [face], "Post 4:5")).toBe(true);
+    expect(isWhole(1200, 800, [face])).toBe(true);
+    expect(isWhole(1200, 800, [])).toBe(false);
+  });
+  it("counts more than a larger one that is cut", () => {
+    const faces: Record<string, FaceBox[]> = { upright: [{ ...face, height: 0.5 }], wide: [{ ...face, width: 0.3 }] };
+    expect(photoToForm(["upright", "wide"], (id) => faces[id], () => undefined)).toBe("upright");
+    expect(photoToForm(["upright", "wide"], (id) => faces[id], () => undefined, (id) => id === "wide")).toBe("wide");
+    expect(photoToForm(["upright", "wide"], (id) => faces[id], () => undefined, () => false)).toBe("upright");
   });
 });
 

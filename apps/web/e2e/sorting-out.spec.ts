@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { holdFaceFinder } from "./face-finder.ts";
+import { holdFaceFinder, photosWithFaces } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
@@ -24,23 +24,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
-
-/** Of the kept ones. */
-function photosWithFaces(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    const database = await new Promise<IDBDatabase>((resolve) => {
-      const request = indexedDB.open("quilto");
-      request.onsuccess = () => resolve(request.result);
-    });
-    const all = await new Promise<unknown[]>((resolve) => {
-      const request = database.transaction("pictures").objectStore("pictures").getAll();
-      request.onsuccess = () => resolve(request.result);
-    });
-    database.close();
-    const texts = await Promise.all(all.map((picture) => (picture instanceof Blob ? picture.text() : "")));
-    return texts.filter((text) => text.includes('"faces":[{')).length;
-  });
-}
 
 test("one line after adding leads to alike, blurry and dark photos, and one Undo brings back all that were removed", async ({ page }) => {
   test.slow();
