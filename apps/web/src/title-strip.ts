@@ -222,8 +222,11 @@ export function clearLook(background: Background): Pick<CollageText, "color" | "
     const { color, shapeColor } = background;
     isWhite = contrast(WHITE, color) >= READABLE_CONTRAST || (coveredPart(background) >= LITTLE_COVERED && contrast(INK, shapeColor) < READABLE_CONTRAST);
   }
-  const isCalm = !["pattern", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
-  return isWhite ? { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow } : { color: INK, backing: { kind: "none" } };
+  const isCalm = !["pattern", "surface", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
+  if (isWhite) return { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow };
+  // Beside the page lies a dark desk, whatever color the page has. On the page itself, an edge in its color doesn't show.
+  const isOverDesk = background.kind === "surface" && background.surface === "notebook";
+  return { color: INK, backing: isOverDesk ? { kind: "outline", color: background.color } : { kind: "none" } };
 }
 
 const darkShadow: CollageText["backing"] = { kind: "shadow", color: [INK[0], INK[1], INK[2], SHADOW_OPACITY] };

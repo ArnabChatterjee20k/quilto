@@ -255,7 +255,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
       showShape(element("own-shape"), tile === "own" ? own : lastOwn ?? own);
       for (const item of listed) {
         const name = item.value === other ? size as string : String(item.value);
-        showShape(item.querySelector("i")!, canvasOf(name !== size && isWide(size) && sheetOf(name) ? turnedSize(name) : name));
+        const [shape, isPrint] = [item.querySelector("i")!, sheetOf(name) !== undefined];
+        showShape(shape, canvasOf(name !== size && isWide(size) && isPrint ? turnedSize(name) : name));
+        // It turns with the collage. Its tile stays as high, so that nothing below moves.
+        if (isPrint) shape.style.marginBlock = `${(SHAPE_PX - parseFloat(shape.style.height)) / 2}px`;
         setText(item.querySelector("span")!, name.replace(/^(A\d) .*/, "$1"));
         const measures = item.querySelector("small");
         if (measures) setText(measures, otherMeasures[name] ?? "");

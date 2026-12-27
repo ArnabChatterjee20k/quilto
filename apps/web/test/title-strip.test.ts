@@ -6,7 +6,7 @@ import { canvasSizes, startingChoices } from "../src/collage-choices.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { SHADOW_OPACITY, textFrame, wordFrames } from "../src/text-drawing.ts";
 import { lookNameOf, textLooks } from "../src/text-looks.ts";
-import { asTitle, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip, withTitlesFollowing } from "../src/title-strip.ts";
+import { asTitle, clearLook, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip, withTitlesFollowing } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -296,6 +296,15 @@ it("a change to colors, stickers or a title of the same height leaves the photos
     expect(arePlacedAlike(before, { ...before, ...same } as typeof before), JSON.stringify(same)).toBe(true);
   for (const other of [{ photoIds: ["b", "a"] }, { size: "Square" }, { gap: 40 }, { lockedPhotoIds: ["a"] }, { texts: [] }, { texts: [longer] }, { captions: { a: { words: "Mira" } } }])
     expect(arePlacedAlike(before, { ...before, ...other } as unknown as typeof before), JSON.stringify(other)).toBe(false);
+});
+
+describe("a title over the page of a notebook", () => {
+  const page: Background = { kind: "surface", surface: "notebook", centimeter: 60, angle: 0, color: [0.88, 0.87, 0.84, 1], grain: 0 };
+  it("has an edge in the color of the page, because a dark desk shows beside that", () => {
+    expect(clearLook(page)).toMatchObject({ backing: { kind: "outline", color: page.color } });
+    expect(clearLook({ ...page, surface: "marble" }).backing).toEqual({ kind: "none" });
+    expect(clearLook({ ...page, color: [0.1, 0.1, 0.2, 1] })).toMatchObject({ color: [1, 1, 1, 1], backing: { kind: "shadow" } });
+  });
 });
 
 describe("what somebody chose behind a text", () => {

@@ -116,21 +116,24 @@ export interface CollageChoices {
   readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
+  /** Of the open page, so that it is known after it was moved. Another one has it after each start. */
+  readonly pageId: string;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
   readonly fromLook: readonly PartFromLook[];
 }
 
-export const partsFromLook = ["lightAndShadow", "adjustments", "matching"] as const;
+export const partsFromLook = ["lightAndShadow", "adjustments", "matching", "collageFrame"] as const;
 export type PartFromLook = (typeof partsFromLook)[number];
 
-/** What another look takes away of the saved one before it. */
-export function withoutFormerLook({ fromLook }: CollageChoices): Partial<CollageChoices> {
-  const { lightAndShadow, adjustments, matching } = startingChoices;
+/** What another look takes away of the one before it. What the person chose stays, and with Keep background the frame, too. */
+export function withoutFormerLook({ fromLook, keepBackground }: Pick<CollageChoices, "fromLook" | "keepBackground">): Partial<CollageChoices> {
+  const { lightAndShadow, adjustments, matching, collageFrame } = startingChoices;
+  const hasFrame = fromLook.includes("collageFrame");
   return {
-    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }),
-    fromLook: startingChoices.fromLook,
+    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }), ...(hasFrame && !keepBackground && { collageFrame }),
+    fromLook: hasFrame && keepBackground ? ["collageFrame"] : startingChoices.fromLook,
   };
 }
 
@@ -255,7 +258,7 @@ export function sizeName(size: ChosenSize): string {
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
   "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
 export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
@@ -306,6 +309,7 @@ export const startingChoices: CollageChoices = {
   texts: [],
   stickers: [],
   presetId: "gallery",
+  pageId: "",
   pages: null,
   fromLook: [],
 };
@@ -639,6 +643,22 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
 /** Whether captions go under photos that have the shape for it. */
 export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
   return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
+}
+
+/** Without the small things that a preset brought. The same list when there are none. */
+export const withoutThings = (stickers: readonly CollageSticker[]) => (stickers.some(({ fromPreset }) => fromPreset) ? stickers.filter(({ fromPreset }) => !fromPreset) : stickers);
+
+/** The small things of a preset lie on its background, which all pages share. On another one they go everywhere, except those that `changed` just brought. */
+export function withThingsOnTheirGround(after: CollageChoices, before: CollageChoices, changed: Partial<CollageChoices>): CollageChoices {
+  const [now, then] = [after.background, before.background];
+  // In another color or size, it is still the same table.
+  if (now === then || (now.kind === "surface" && then.kind === "surface" ? now.surface === then.surface : isSame(now, then))) return after;
+  const cleared = <Some extends { readonly stickers: readonly CollageSticker[] }>(some: Some): Some => {
+    const stickers = withoutThings(some.stickers);
+    return stickers === some.stickers ? some : { ...some, stickers };
+  };
+  const pages = after.pages && !("pages" in changed) ? { before: after.pages.before.map(cleared), after: after.pages.after.map(cleared) } : after.pages;
+  return { ...("stickers" in changed ? after : cleared(after)), pages };
 }
 
 /** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */

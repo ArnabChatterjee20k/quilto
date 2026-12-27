@@ -74,10 +74,9 @@ export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(
 export const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** The month on a calendar page. `first` is the weekday that it begins on, from Monday as 0. */
-export function monthOf({ month = "2026-07" }: WordsOnFrame): { readonly name: string; readonly shortName: string; readonly first: number; readonly days: number } {
+export function monthOf({ month = "2026-07" }: WordsOnFrame): { readonly name: string; readonly first: number; readonly days: number } {
   const [year, number] = month.split("-").map(Number) as [number, number];
-  const name = monthNames[number - 1]!;
-  return { name: `${name} ${year}`, shortName: `${name.slice(0, 3)} ${year}`, first: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7, days: new Date(Date.UTC(year, number, 0)).getUTCDate() };
+  return { name: `${monthNames[number - 1]} ${year}`, first: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7, days: new Date(Date.UTC(year, number, 0)).getUTCDate() };
 }
 
 export interface Rectangle {
@@ -278,8 +277,6 @@ export interface WordsPlace {
   readonly align?: "left" | "center" | "right";
   /** Longer words are drawn smaller, down to this size, before anything of them is left out. */
   readonly leastSize?: number;
-  /** Written instead when they are too wide even then. */
-  readonly shorter?: string;
   /** They only take the second one when they need it. */
   readonly mostLines?: 1 | 2;
   /** Two lines of about the same length may be this high together, where the letters are larger that way. */
@@ -465,7 +462,7 @@ function onWholePixels(context: Context, place: FramePlace, end: number | undefi
   return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside };
 }
 
-function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, shorter, room: width, color, align = "left", mostLines = 1, twoLinesIn }: WordsPlace): Rectangle | undefined {
+function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, room: width, color, align = "left", mostLines = 1, twoLinesIn }: WordsPlace): Rectangle | undefined {
   const { size, baseline, lineHeight } = fontShapes[font];
   const fittingIn = (...lines: readonly TextLine[]) => ((width * 0.995) / size / Math.max(...lines.map((line) => line.width))) * EM;
   const inOne = fittingIn(lineOf(words, font)), halves = twoLinesIn === undefined ? [] : halvesOf(words, font);
@@ -473,7 +470,6 @@ function writeWords(context: Context, words: string, font: TextFont, { x, y, siz
   const isInTwo = inTwo > Math.min(wanted, inOne);
   const letters = Math.min(wanted, Math.max(leastSize, isInTwo ? inTwo : inOne)) * size, room = (width / letters) * EM;
   if (!(room > 0)) return undefined;
-  if (shorter !== undefined && lineOf(words, font).width > room) return writeWords(context, shorter, font, { x, y, size: wanted, leastSize, room: width, color, align, mostLines, ...(twoLinesIn !== undefined && { twoLinesIn }) });
   const fitted = (part: string) => (lineOf(part, font).width > room ? shortened(part, font, room) : lineOf(part, font)).words;
   let lines = isInTwo ? halves.map((half) => fitted(half.words)) : [fitted(words)];
   if (!isInTwo && mostLines === 2 && lineOf(words, font).width > room) {

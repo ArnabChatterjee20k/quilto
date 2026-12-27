@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { nextFrame, ring } from "./picked-frame.ts";
 import { colors, pagesOf, spread, start } from "./spread-pages.ts";
 
 const labelsOf = (page: Page) => pagesOf(page).evaluateAll((pages) => pages.map(({ ariaLabel }) => ariaLabel!.replace(/^Page \d+ of \d+, /, "")));
@@ -246,7 +247,11 @@ test("Make again finds the page that was saved after it was moved, and isn't the
   await page.locator("#remove-page").click();
   await expect(pagesOf(page)).toHaveCount(2);
   await expect(news).toHaveText("Saved, but your collage has changed since");
-  await expect(again).toBeHidden();
+  await expect(again).toBeHidden(); // The page beside it has its photos now, and is another one.
+  await expect(news).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(pagesOf(page)).toHaveCount(3);
+  await expect(again).toBeVisible();
 });
 
 test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
@@ -335,6 +340,41 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
     await expect.poll(async () => (await collage.boundingBox())!.height).toBeGreaterThan(area.height + 40); // In the next frame.
   });
 
+test("the small things of a preset go from a closed page with the surface they lay on, and stay while it does", async ({ page }) => {
+  test.slow();
+  await start(page, [2, 2]);
+  await spread(page, 2);
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  const things = page.locator("#sticker-summary");
+  await preset("Wooden desk").click();
+  await expect(things).toHaveText("2 stickers");
+  await pagesOf(page).nth(1).click();
+  await expect(things).toHaveText("None");
+  await preset("Wooden desk").click();
+  await pagesOf(page).nth(0).click();
+  await expect(things).toHaveText("2 stickers");
+  await pagesOf(page).nth(1).click();
+  await preset("Gallery").click();
+  await expect(things).toHaveText("None");
+  await pagesOf(page).nth(0).click();
+  await expect(things).toHaveText("None"); // No pencil on plain white.
+  await page.locator("#undo").click();
+  await expect(things).toHaveText("2 stickers"); // Undo opens the page that the preset was for.
+  await pagesOf(page).nth(0).click();
+  await expect(things).toHaveText("2 stickers");
+  // The same when only the background changes. What was moved is the person's own.
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-list button").first().click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("details:has(> summary #background-summary) > summary").click();
+  await page.getByRole("radio", { name: "Gradient", exact: true }).click();
+  await page.locator("#background-choices label").first().click();
+  await expect(things).toHaveText("Pencil");
+  await pagesOf(page).nth(1).click();
+  await expect(things).toHaveText("None");
+});
+
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {
   await start(page, [2, 1, 1, 1, 1, 1, 1, 1], { width: 390, height: 844 });
   await spread(page, 8);
@@ -397,4 +437,105 @@ test("what is wrong with added photos is said first, and only then a line offers
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(page.locator("#pages-note")).toBeVisible();
   expect(await page.locator("#collage").boundingBox()).toEqual(before); // Nothing moves for it.
+  // Whoever is on its button when it goes away is on the collage then.
+  await page.locator("#spread-many").focus();
+  await page.setInputFiles("#choose-photos", { name: "also broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") });
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("the line that offers pages waits until all photos are there", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const [line, progress] = ["pages-note", "import-progress"].map((id) => document.getElementById(id)!);
+    const look = () => {
+      if (line!.checkVisibility({ visibilityProperty: true })) document.body.dataset.offered ??= "after";
+      if (document.body.dataset.offered && progress!.checkVisibility()) document.body.dataset.offered = "before"; // It shows a moment after the import has begun.
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color })));
+  await page.setInputFiles("#choose-photos", Array.from({ length: 60 }, (_, i) => ({ ...drawn[i % 6]!, name: `${i}.jpg` })));
+  await expect(page.locator("#import-progress")).toBeVisible();
+  await expect(page.locator("#pages-note")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-offered", "after");
+});
+
+test("after loading, the open page is in sight in the strip, and Export says at once what it saves", async ({ page }) => {
+  await page.addInitScript(() => {
+    const ask = window.VideoEncoder?.isConfigSupported;
+    if (ask) VideoEncoder.isConfigSupported = async (config) => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return ask.call(VideoEncoder, config);
+    };
+  });
+  await start(page, Array(9).fill(1), { width: 390, height: 844 });
+  await spread(page, 9);
+  await pagesOf(page).nth(7).click();
+  await expect(page.locator("#keeping")).toContainText("Kept");
+  await page.waitForTimeout(1500); // Which page is open is written a moment later.
+  await page.reload();
+  await expect(openPage(page)).toHaveText("8");
+  await expect(pagesOf(page).nth(7)).toBeInViewport({ ratio: 1 });
+  await page.locator("#export").click();
+  await expect(page.locator("#save-picture")).toHaveText("Save 9 images…", { timeout: 1500 });
+});
+
+test("another size leaves no text on another on any page, and one Undo takes all of it back", async ({ page }) => {
+  test.slow();
+  await start(page, [1, 1]);
+  await spread(page, 2);
+  const words = ["Happy birthday Mum", "With love, Mia", "12 June 2027"];
+  const setOpen = (id: string) => page.locator(id).evaluate((section) => (section as HTMLDetailsElement).open = true);
+  const goTo = async (index: number) => {
+    await pagesOf(page).nth(index).click();
+    await expect(openPage(page)).toHaveText(String(index + 1));
+    await nextFrame(page);
+  };
+  const resize = async (name: string) => {
+    await setOpen("#size-section");
+    await page.locator("#size").getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  /** The middle and size of the frame of each text on each page. */
+  const texts = async () => {
+    const found = [];
+    for (const index of [0, 1]) {
+      await goTo(index);
+      await setOpen("#text-section");
+      for (const text of words) {
+        await page.locator("#text-list button", { hasText: text }).click();
+        found.push({ page: index + 1, text, ...await ring(page) });
+        await page.keyboard.press("Escape");
+      }
+    }
+    await goTo(0);
+    return found;
+  };
+  await resize("Post 4:5");
+  for (const index of [0, 1]) {
+    await goTo(index);
+    await setOpen("#text-section");
+    for (const [i, text] of words.entries()) {
+      await page.locator(i === 0 ? "#add-title" : "#add-text").click();
+      await expect(page.locator("#text-words")).toBeFocused();
+      await page.keyboard.type(text);
+      await nextFrame(page);
+    }
+    await page.keyboard.press("Escape");
+  }
+  const first = await texts();
+  for (const size of ["Banner 2:1", "Photo 3:2", "Story 9:16"]) {
+    await resize(size);
+    const now = await texts();
+    for (const one of now) for (const other of now) {
+      if (one.page !== other.page || one === other) continue;
+      expect.soft(Math.abs(one.y - other.y), `${size}, page ${one.page}: ${one.text} and ${other.text}`).toBeGreaterThan((one.height + other.height) / 2 - 1);
+    }
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
+    await page.locator("#undo").click();
+    await nextFrame(page);
+    expect(await texts()).toEqual(first);
+  }
 });
