@@ -1153,3 +1153,63 @@ test("on a low window, the note leaves the presets to the keyboard, and the focu
   await expect(note(page)).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
 });
+
+test.describe("RV", () => {
+  const people = [0.12, 0.5, 0.88].map((x) => [x, 0.3, 0.065] as const);
+  const specs = (count: number, from = 0) => Array.from({ length: count }, (_, k): PhotoSpec => { const i = k + from; return { name: `${i}.jpg`, color: `hsl(${i * 47} 45% 60%)`, width: 1200, height: 800, ...(i % 2 && { faces: people }) }; });
+  const order = async (page: Page) => (await keptPlaces(page)).inShape;
+  const remove = async (page: Page, right = 0) => {
+    const n = parseInt((await page.locator("#photo-count").textContent())!);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < right; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Delete");
+    await expect(page.locator("#photo-count")).toHaveText(`${n - 1} photos`);
+    await page.keyboard.press("Escape");
+  };
+  const press = async (page: Page, name: string) => { await page.getByRole("button", { name, exact: true }).first().click(); };
+  const color = (page: Page) => page.evaluate(() => { const s = [...document.querySelectorAll<HTMLElement>("aside > details")].find((d) => d.querySelector("summary")!.textContent!.includes("Background"))! as HTMLDetailsElement; s.open = true; });
+  const scenarios: Record<string, (page: Page, faces: () => Promise<void>, log: (what: string) => Promise<void>) => Promise<void>> = {
+    async remove(page, faces, log) { await remove(page); await log("removed"); await faces(); await log("faces"); await press(page, "Undo"); await log("undone"); await press(page, "Redo"); await log("redone"); await remove(page, 3); await log("another removed"); },
+    async twice(page, faces, log) { await remove(page); await remove(page, 4); await log("removed 2"); await faces(); await log("faces"); },
+    async undone(page, faces, log) { await remove(page); await press(page, "Undo"); await log("undone"); await faces(); await log("faces"); },
+    async undoneOther(page, faces, log) { await remove(page); await press(page, "Undo"); await remove(page, 2); await log("other removed"); await faces(); await log("faces"); },
+    async changed(page, faces, log) { await remove(page); await color(page); await page.getByRole("radio", { name: "None", exact: true }).click(); await log("removed, background"); await faces(); await log("faces"); },
+    async changedFirst(page, faces, log) { await color(page); await page.getByRole("radio", { name: "None", exact: true }).click(); await log("background only"); await faces(); await log("faces"); },
+    async reload(page, faces, log) { await remove(page); await log("removed"); await page.reload(); await expect(page.locator("#photo-count")).toHaveText("23 photos"); await faces(); await log("faces after reload"); await remove(page, 2); await log("another removed"); },
+    async locked(page, faces, log) { await page.locator("#collage").focus(); await page.keyboard.press("Enter"); await page.locator("#photo-toolbar [data-photo=lock]").press("Enter"); await page.keyboard.press("Escape"); await remove(page, 3); await log("locked, removed"); await faces(); await log("faces"); },
+    async swapped(page, faces, log) { await swapFirstTwo(page); await log("swapped"); await remove(page, 1); await log("partner removed"); await faces(); await log("faces"); await remove(page, 5); await log("another removed"); },
+  };
+  for (const [name, run] of Object.entries(scenarios)) test(`RV ${name}`, async ({ page }) => {
+    test.setTimeout(280_000);
+    const bring = await holdFaceFinder(page);
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, specs(24)));
+    await expect(page.locator("#photo-count")).toHaveText("24 photos", { timeout: 60_000 });
+    await choosePreset(page, "Sweetheart");
+    let last: string[] = [];
+    const log = async (what: string) => {
+      await page.waitForTimeout(3500);
+      await kept(page, 1000);
+      const now = await order(page), left = last.filter((id) => now.includes(id)), both = now.filter((id) => last.includes(id));
+      console.log(`RV ${name} | ${what}: ${now.length} photos, ${last.length ? `${both.filter((id, i) => left[i] !== id).length} moved` : ""}, note: ${await note(page).isVisible() ? (await note(page).innerText()).replace(/\s+/g, " ").slice(0, 70) : "-"} | taken ${JSON.stringify((await placesKept(page) as any).placesTaken).length > 2}`);
+      last = now;
+    };
+    await log("start");
+    await run(page, async () => { bring(); await expect.poll(() => photosWithFaces(page), { timeout: 90_000 }).toBeGreaterThanOrEqual(11); }, log);
+  });
+  test("RV several goes", async ({ page }) => {
+    test.setTimeout(280_000);
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, specs(12)));
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 60_000 });
+    await choosePreset(page, "Sweetheart");
+    await expect.poll(() => photosWithFaces(page), { timeout: 90_000 }).toBeGreaterThanOrEqual(6);
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, specs(48, 12)));
+    await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 60_000 });
+    const had: number[] = [];
+    for (let i = 0; i < 3; i++) { had.push(await photosWithFaces(page)); await remove(page, i * 3); }
+    had.push(await photosWithFaces(page));
+    await expect.poll(() => photosWithFaces(page), { timeout: 120_000 }).toBeGreaterThanOrEqual(28);
+    await page.waitForTimeout(5000);
+    console.log("RV goes", had, "note:", await note(page).isVisible() ? await note(page).innerText() : "-", (await order(page)).length);
+  });
+});
