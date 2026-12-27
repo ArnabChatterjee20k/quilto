@@ -55,7 +55,7 @@ import { isStandIn } from "./missing-originals.ts";
 import type { AllPhotos } from "./all-photos.ts";
 import type { Exporting } from "./exporting.ts";
 import { createLaterCode } from "./later-code.ts";
-import { areToolsReady, askForTools, laterTool, tools, tryToolsNow } from "./later-tools.ts";
+import { areToolsReady, askForTools, laterTool, tools, toolsReady, tryToolsNow } from "./later-tools.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
 import type { LaterState } from "./later-file.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
@@ -1366,7 +1366,7 @@ const photoRounds = laterTool<{ showCut(): void; showSmall(): void; follow(): vo
     },
   });
   return { showCut: cutPhotos.start, showSmall: smallPhotos.start, follow: rounds.follow };
-}, { showCut() {}, showSmall() {}, follow() {} }, ["showCut"]);
+}, { showCut() {}, showSmall() {}, follow() {} }, ["showCut", "showSmall"]);
 
 const dropTargets: DropTargets = {
   photoAt({ target, clientX, clientY }) {
@@ -1691,6 +1691,7 @@ const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 loadSections(comeBack, noteSections);
 void sectionsReady.then(() => askForTools(noteTools));
+void toolsReady.then(noteFacesToSort); // Groups that are open wait for people to be compared.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const collageOpening = laterTool<CollageOpening>(({ createCollageOpening }) => createCollageOpening(() => keeping, comeBack, (then) => {
@@ -1973,7 +1974,7 @@ function addPhotos(files: readonly File[]): void {
   hideFilesNote();
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   const newIds = addToLibrary(files);
-  photosAddedTwice.noteAdding(newIds);
+  photosAddedTwice.noteAdding(newIds, editing.choices.photoIds);
   const isFirst = editing.choices.photoIds.length === 0;
   isBeginning ||= allPhotoIds().length === 0 && editing.history.undoSteps.length === 0;
   choosesSize = isBeginning && isFirst && newIds.length === 1 ? newIds[0] : undefined;

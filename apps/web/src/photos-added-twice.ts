@@ -17,8 +17,8 @@ const DECIDING = ["photoIds", "lockedPhotoIds", "largePhotoIds", "crops", "ownAd
 
 /** Tells after an import which photos were in the collage already, and can take the new ones out again. */
 export interface PhotosAddedTwice {
-  /** Call it before the collage has them. */
-  noteAdding(newIds: readonly string[]): void;
+  /** `idsBefore` were in the collage before these. */
+  noteAdding(newIds: readonly string[], idsBefore: readonly string[]): void;
   /** Call it after an import. `said` was announced about it. */
   noteImported(said: string): void;
   noteChange(before: CollageChoices, pickedId: string | undefined): void;
@@ -179,11 +179,10 @@ export function createPhotosAddedTwice(
   element("dismiss-added-twice").addEventListener("click", forget);
 
   return {
-    noteAdding(newIds) {
+    noteAdding(newIds, idsBefore) {
       if (olderIds) forget();
       list.removeAttribute("open");
-      const { photoIds } = editing.choices;
-      added = new Map([...added, ...newIds.map((id) => [id, photoIds] as const)]);
+      added = new Map([...added, ...newIds.map((id) => [id, idsBefore] as const)]);
     },
     noteImported(said) {
       if (added.size === 0 || olderIds) return;
