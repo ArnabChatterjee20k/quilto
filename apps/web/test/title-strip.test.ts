@@ -405,14 +405,29 @@ it("gives bare letters a soft edge only on a pattern that no color can be read o
   const bare: CollageText = { ...title, color: INK, followsBackground: true, hasUsualColor: true };
   const onto = (text: CollageText, background: Background, before: Background) => withTitlesFollowing({ texts: [text], background }, { texts: [text], background: before }).texts[0]!;
   const backgrounds = collagePresets.map((preset) => [preset.id, lookOf(preset, { ids: ["a"], colors: [] }).background] as const);
-  const edged = backgrounds.filter(([, background]) => onto(bare, background, white).softEdge);
+  const edged = backgrounds.filter(([, background]) => onto(bare, background, white).clearOfPattern);
   expect(edged.map(([id]) => id).sort()).toEqual(["checkerboard", "disco", "love-notes"]);
   for (const [, checks] of edged) {
     const there = onto(bare, checks, white);
     expect(coloredText(there, checks).backing).toEqual({ kind: "none" }); // It stays what the person chose.
     expect(onto(there, white, checks)).toEqual(bare);
-    expect(coloredText(bare, checks).softEdge).toBeUndefined(); // A kept collage looks as it did.
-    for (const other of [{ ...bare, followsBackground: false }, { ...bare, backing: { kind: "box", color: WHITE } }, { ...title, followsBackground: true, withShadow: true }] as CollageText[]) expect(onto(other, checks, white).softEdge).toBeUndefined();
+    expect(coloredText(bare, checks).clearOfPattern).toBeUndefined(); // A kept collage looks as it did.
+    for (const other of [{ ...bare, followsBackground: false }, { ...bare, backing: { kind: "box", color: WHITE } }] as CollageText[]) expect(onto(other, checks, white).clearOfPattern).toBeUndefined();
+  }
+});
+
+it("gives a title that nobody touched a label where black and white squares are behind it, and only there", () => {
+  const white = solid("#ffffff");
+  const untouched: CollageText = { ...title, color: INK, followsBackground: true, withShadow: true };
+  for (const preset of collagePresets) {
+    const { background } = lookOf(preset, { ids: ["a"], colors: [] });
+    const { texts } = withTitlesFollowing({ texts: [untouched], background }, { texts: [untouched], background: white });
+    const shown = coloredText(texts[0]!, background);
+    expect([preset.id, shown.backing.kind === "box"]).toEqual([preset.id, preset.id === "checkerboard"]);
+    if (shown.backing.kind !== "box") continue;
+    expect(contrast(shown.color, shown.backing.color)).toBeGreaterThan(10);
+    expect(coloredText(untouched, background).backing.kind).toBe("shadow"); // A kept collage looks as it did.
+    expect(withTitlesFollowing({ texts, background: white }, { texts, background }).texts[0]).toEqual(untouched);
   }
 });
 

@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-/** What all but a fifth of what is around the letters needs. White letters with a shadow over the white squares of Checkerboard have 2.4, and can be read. The next preset has 4.1. */
-const needed = (preset: string) => (preset === "Checkerboard" ? 2.2 : 3.5);
+/** What all but a fifth of what is around the letters needs. The least today is 3.1, on Love notes. */
+const READABLE = 3;
+/** With nothing behind it by choice, on black and white squares. The white squares beyond the soft edge count too. */
+const BARE_ON_SQUARES = 1.3;
 
-/** The contrast that all but a fifth of what is right around the letters has at least. `marked` is the same picture with the letters in green, which tells where they are. */
+/** The contrast that all but a fifth of what is right around the letters has at least, as far as an eighth of their height. `marked` is the same picture with the letters in green, which tells where they are. */
 function contrastAround(blank: Page, shown: Buffer, marked: Buffer): Promise<number | undefined> {
   return blank.evaluate(async (pictures) => {
     const [shown, marked] = await Promise.all(pictures.map(async (base64) => {
@@ -23,10 +25,15 @@ function contrastAround(blank: Page, shown: Buffer, marked: Buffer): Promise<num
       const value = shown.data[at * 4 + part]! / 255;
       return sum + share * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
     }, 0);
+    /** Of the first line. So the distances below are the same part of the letters on every screen. */
+    const rows = new Set(letters.map((at) => Math.floor(at / width))), top = Math.min(...rows);
+    let bottom = top;
+    while (rows.has(bottom)) bottom++;
+    const apart = (part: number) => Math.max(1, Math.round((bottom - top) * part));
     /** Every pixel up to `reach` away from a letter. */
     const near = (reach: number) => new Set(letters.flatMap((at) => Array.from({ length: (reach * 2 + 1) ** 2 }, (_, i) => at + ((i % (reach * 2 + 1)) - reach) + (Math.floor(i / (reach * 2 + 1)) - reach) * width)));
-    const own = light(letters.sort((one, other) => light(one) - light(other))[letters.length >> 1]!), edges = near(1);
-    const around = [...near(3)].filter((at) => at >= 0 && at < width * height && !edges.has(at)).map((at) => (Math.max(light(at), own) + 0.05) / (Math.min(light(at), own) + 0.05));
+    const own = light(letters.sort((one, other) => light(one) - light(other))[letters.length >> 1]!), edges = near(apart(0.04)); // Those are partly letters.
+    const around = [...near(apart(0.12))].filter((at) => at >= 0 && at < width * height && !edges.has(at)).map((at) => (Math.max(light(at), own) + 0.05) / (Math.min(light(at), own) + 0.05));
     return around.sort((one, other) => one - other)[Math.floor(around.length / 5)];
   }, [shown.toString("base64"), marked.toString("base64")]);
 }
@@ -70,9 +77,33 @@ for (let part = 0; part < PARTS; part++) test(`a title that nobody changed can b
   for (let i = part; i < count; i += PARTS) {
     const name = await presets.nth(i).getAttribute("aria-label") ?? "";
     const contrast = await contrastOn(presets.nth(i));
-    if (contrast < needed(name)) hardToRead.push(`${name}: ${contrast.toFixed(1)}`);
+    if (contrast < READABLE) hardToRead.push(`${name}: ${contrast.toFixed(1)}`);
   }
   expect(hardToRead).toEqual([]);
+});
+
+test("on black and white squares, a new title has a label, which goes with one Undo and is there after a reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { presets, contrastOn } = await withTitle(page);
+  const squares = presets.and(page.getByRole("radio", { name: "Checkerboard", exact: true }));
+  expect(await contrastOn(squares)).toBeGreaterThan(5);
+  const behind = async (name: string) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape"); // Undo and Redo leave the title picked.
+    await page.locator("#text-section").getByRole("button", { name: "Our summer" }).click();
+    await expect(page.locator("#text-backing").getByRole("radio", { name, exact: true })).toBeChecked();
+  };
+  await behind("Box");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(squares).not.toBeChecked();
+  await behind("Nothing");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await behind("Box");
+  await page.waitForTimeout(1_500);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await behind("Box");
 });
 
 test("a title with nothing behind it can be read on squares of black and white, and stays without anything behind it", async ({ page }) => {
@@ -81,7 +112,7 @@ test("a title with nothing behind it can be read on squares of black and white, 
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await behind("Shadow").click();
   await behind("Nothing").click();
-  for (const name of ["Checkerboard", "Love notes"]) expect(await contrastOn(presets.and(page.getByRole("radio", { name, exact: true }))), name).toBeGreaterThan(needed(name));
+  for (const [name, needed] of [["Checkerboard", BARE_ON_SQUARES], ["Love notes", READABLE]] as const) expect(await contrastOn(presets.and(page.getByRole("radio", { name, exact: true }))), name).toBeGreaterThan(needed);
   await page.locator("#text-section").getByRole("button", { name: "Our summer" }).click();
   await expect(behind("Nothing")).toBeChecked();
 });

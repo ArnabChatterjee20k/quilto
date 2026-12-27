@@ -194,7 +194,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
       draw(line.words, leftOf(line), baselineOf(i));
     });
 
-  const { backing } = text, hasEdge = backing.kind === "none" && text.softEdge && text.followsBackground;
+  const { backing } = text, hasEdge = backing.kind === "none" && text.clearOfPattern && text.followsBackground;
   if (backing.kind === "box") {
     context.fillStyle = cssColor(backing.color);
     context.beginPath();

@@ -46,7 +46,7 @@ uniform vec2 elementPx;
 uniform vec3 viewPx;
 uniform vec2 canvasSize;
 uniform float cornerRadius;
-uniform bool softEdges;
+uniform bool clearOfPatterns;
 uniform bool showsOutside;
 #ifdef STYLED
 uniform highp float hexagonReach;
@@ -100,7 +100,7 @@ void main() {
   vec2 sizePx = cell.zw * viewPx.x;
   // The sides of these tiles run along the pixel rows and columns.
   bool isStraight = turn.x * turn.y == 0.0;
-  bool isSoft = softEdges || !isStraight;
+  bool isSoft = clearOfPatterns || !isStraight;
   // Room for the half pixel of antialiasing outside the edge. Slanted tiles also need room for the last pixel of the
   // canvas, which shows what is just inside it.
   float marginPx = !isStraight ? 2.0 : isSoft ? 0.5 : 0.0;

@@ -136,7 +136,7 @@ test("in a number of photos, Make large says why it can't and leaves the number 
   await page.keyboard.press("Enter");
   const large = toolbar(page).getByRole("button", { name: "Make large" });
   await expect(large).toHaveAttribute("aria-disabled", "true");
-  await expect(large).toHaveAttribute("title", /^That would take your (number|letters|shape) away\. For a larger place, use Swap\.$/);
+  await expect(large).toHaveAttribute("title", /^A large photo would take your .+ away\. With Swap, it can go to a larger place\.$/);
   await large.press("Enter");
   await expect(page.locator("#photo-note")).toContainText("use Swap");
   await expect(page.locator("#layout").getByRole("radio", { name: "Shape", exact: true })).toBeChecked();
