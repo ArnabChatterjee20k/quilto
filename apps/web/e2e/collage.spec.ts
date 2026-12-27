@@ -20,6 +20,7 @@ import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { carried, edge, swipe } from "./picked-frame.ts";
+import { kept } from "./kept.ts";
 import { showGroupOf } from "./preset-group.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
@@ -117,8 +118,7 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
       await nextFrame(page);
       expect(await looks()).toEqual([right]);
 
-      await page.waitForTimeout(600); // A change is written half a second later.
-      await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+      await kept(page);
       await page.reload();
       await expect(page.locator("#photo-count")).toHaveText("8 photos");
       await nextFrame(page);
@@ -3959,8 +3959,7 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" }).click();
     await expect(page.locator("#layout-summary")).toContainText("Large photos");
     await expect.poll(large).toBe(3);
-    await page.waitForTimeout(600); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await kept(page);
     await page.reload();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await expect.poll(large, { timeout: 30_000 }).toBe(3); // 300 photos come one after the other, for some seconds on a busy computer.
@@ -4028,8 +4027,7 @@ test("the large photos spread over the collage and get larger and smaller, also 
   await expect(page.getByRole("radio", { name: "Spread", exact: true })).toBeChecked();
   await expect(shownSize).toHaveText(smallest);
   await expect.poll(parts).toBeCloseTo(least, 2);
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("40 photos");
   await expect.poll(parts).toBeCloseTo(least, 2);
@@ -4249,8 +4247,7 @@ test("after a reload, Shuffle still leaves the photo that was made large in its 
   test.slow(); // Many screenshots.
   const { orders, makeLarge } = await startShufflingOneLarge(page);
   const large = await makeLarge(6);
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("12 photos");
   await nextFrame(page);

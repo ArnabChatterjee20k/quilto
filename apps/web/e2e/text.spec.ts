@@ -6,6 +6,7 @@ import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 import { openAllFonts } from "./fonts.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 
@@ -121,8 +122,7 @@ test("a title in a look follows the background, also after a reload, and gets wh
   await expect(look(page, "Magazine")).toBeChecked();
   await nextFrame(page);
   expect((await ink(page))!.colors).toEqual(["#ffffff"]);
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await kept(page);
   await page.reload();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
@@ -214,8 +214,7 @@ for (const name of ["Handwritten", "Magazine"]) {
     await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
     await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click();
     expect(await letters()).toEqual(["#ffffff"]);
-    await page.waitForTimeout(600); // It is written half a second after a change.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await kept(page);
     await page.reload();
     await page.locator("#text-section > summary").click();
     await page.locator("#text-list button").click();
@@ -350,8 +349,7 @@ test("a text with Nothing behind it can be read at the top and the bottom, also 
   await behind("Nothing").click();
   await nextFrame(page);
   const { colors: onPhotos } = (await ink(page))!;
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await kept(page);
   await page.reload();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
@@ -379,8 +377,7 @@ test("Nothing takes away what a look has behind a title, also after a reload and
   await expect(behind("Nothing")).toBeChecked();
   await page.getByLabel("Text size").press("ArrowRight");
   await expect(behind("Nothing")).toBeChecked();
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await kept(page);
   await page.reload();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
@@ -641,9 +638,8 @@ test("a word that was fitted to the device's font is whole when the font comes a
   await addText(page, "ПУТЕШЕСТВИЕ НА МОРЕ");
   await page.keyboard.press("Escape");
   const before = (await ring(page)).width / (await edge(page)).width;
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
-  const kept = await keptTexts(page);
+  await kept(page);
+  const written = await keptTexts(page);
   await page.unroute(/montserrat-cyrillic/);
   await page.reload();
   await expect(page.locator("#text-summary")).toHaveText("ПУТЕШЕСТВИЕ НА МОРЕ");
@@ -656,9 +652,8 @@ test("a word that was fitted to the device's font is whole when the font comes a
   // That is only how it is drawn.
   await page.getByRole("radio", { name: "Red", exact: true }).click();
   await page.locator("#undo").click();
-  await page.waitForTimeout(1200);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
-  expect(await keptTexts(page)).toEqual(kept);
+  await kept(page);
+  expect(await keptTexts(page)).toEqual(written);
 });
 
 test("a kept text that is drawn with more room for its words is moved and resized like any other", async ({ page }) => {
@@ -668,8 +663,7 @@ test("a kept text that is drawn with more room for its words is moved and resize
   await openAllFonts(page);
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await kept(page);
   await page.unroute(/pacifico/);
   await page.reload();
   await expect.poll(() => page.evaluate(() => document.fonts.check("400 98px quilto-pacifico", "МMira"))).toBe(true);
@@ -846,10 +840,7 @@ test("a kept text stays as it was made after a visit in which one of its font fi
     const { width, height } = await ring(page);
     return { size: await size.inputValue(), width: Math.round(width), height: Math.round(height) };
   };
-  const keep = async () => {
-    await page.waitForTimeout(1200); // It is written half a second after a change.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
-  };
+  const keep = () => kept(page, 1200); // Longer, as nothing may be written on the later visits.
   const visit = async (missing: string) => {
     await page.reload();
     await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ family }) => family.includes("oswald")).map(({ status }) => status).sort().join(" "))).toContain(missing);
@@ -859,12 +850,12 @@ test("a kept text stays as it was made after a visit in which one of its font fi
   };
   const made = await now();
   await keep();
-  const kept = await keptTexts(page);
+  const written = await keptTexts(page);
   await page.route(/oswald-cyrillic-(?!ext)/, (route) => route.abort());
   await visit("error loaded");
   expect(await size.inputValue()).toBe(made.size);
   await keep();
-  expect(await keptTexts(page)).toEqual(kept);
+  expect(await keptTexts(page)).toEqual(written);
   await page.unroute(/oswald-cyrillic-(?!ext)/);
   await visit("loaded loaded");
   expect(await now()).toEqual(made);
@@ -2092,8 +2083,7 @@ for (const layout of ["Rows", "Freeform"]) for (const [when, first] of [["comes 
       letIn();
     }
     if (first !== "fails") await expect.poll(() => hasFont(page, "montserrat")).toBe(true);
-    await page.waitForTimeout(1200); // It is written half a second after a change.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await kept(page, 1200);
     const before = await photoFrame(page);
 
     await page.unrouteAll();
@@ -2113,8 +2103,7 @@ for (const layout of ["Rows", "Freeform"]) for (const [when, first] of [["comes 
 test("the places that photos get when a title's font arrives after a change are kept", async ({ page }) => {
   test.slow();
   const reload = async () => {
-    await page.waitForTimeout(1200); // It is written half a second after a change.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await kept(page, 1200);
     await page.unrouteAll();
     const letIn = await holdFont(page, /montserrat.*woff2/);
     await page.reload();

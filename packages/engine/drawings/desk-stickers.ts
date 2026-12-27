@@ -1,5 +1,6 @@
 import { ellipse, moved, polygon } from "./path-shapes.ts";
-import type { StickerDrawing, StickerPart } from "../src/sticker-drawing.ts";
+import type { StickerPart } from "../src/sticker-drawing.ts";
+import type { DrawnSticker } from "./stickers.ts";
 
 /** Things that lie on a table, drawn as they look from above: with their own shadow, and light from the upper left. */
 const black = (opacity: number, path: string, line?: number): StickerPart => ({ tone: "black", opacity, path, ...(line !== undefined && { line }) });
@@ -76,4 +77,4 @@ export const deskDrawings = {
       own("light", "M13 8 H8 Q4 8 4 12 V20 Q4 24 8 24 H13 Z"), see("dark", 0.35, "M13 8 H8 Q4 8 4 12 V20 Q4 24 8 24 H13 Z"), black(0.16, "M13 24 H8 Q4 24 4 20 V19 H13 Z"), white(0.25, "M6.5 11.5 H13", 2),
     ],
   },
-} as const satisfies Record<string, Omit<StickerDrawing, "isLater">>;
+} as const satisfies Record<string, Omit<DrawnSticker, "isLater">>;

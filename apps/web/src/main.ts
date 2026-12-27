@@ -5,19 +5,15 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
-import { chooseStops } from "./video-looks.ts";
-import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
-import { sortOut } from "./sorting-out.ts";
 import type { SortGroup } from "./sorting-out.ts";
 import { smallPictureOf } from "./small-picture.ts";
-import { createPeopleComparison } from "./people-comparison.ts";
-import { createSortingNote } from "./sorting-note.ts";
-import { createAllPhotos } from "./all-photos.ts";
+import type { PeopleComparison } from "./people-comparison.ts";
+import type { SortingNote } from "./sorting-note.ts";
 import { createArrowDates } from "./arrow-dates.ts";
 import { listenForBack } from "./back-button.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -40,7 +36,6 @@ import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
-import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFilterParts } from "./filter-parts.ts";
 import { isFirstCollage } from "./first-collage.ts";
@@ -53,6 +48,10 @@ import { createLayoutPlaces } from "./layout-places.ts";
 import { createShapeLaying } from "./shape-laying.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
+import type { AllPhotos } from "./all-photos.ts";
+import type { Exporting } from "./exporting.ts";
+import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
+import type { SectionsState } from "./later-sections.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
@@ -66,7 +65,6 @@ import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPageSpreading } from "./page-spreading.ts";
 import { createPageStrip } from "./page-strip.ts";
 import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage, withPageAdded } from "./pages.ts";
-import { textsForAll } from "./picture-name.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import { createMatchedPhotos } from "./photo-matching.ts";
@@ -81,7 +79,6 @@ import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
-import { canMakeVideo } from "./save-video.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
@@ -123,7 +120,8 @@ import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
 import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
 import type { PlacedPhotos } from "./faces-on-collage.ts";
-import { createPagePictures, cropIn } from "./page-pictures.ts";
+import { cropIn } from "./faces-on-collage.ts";
+import type { PagePictures } from "./page-pictures.ts";
 import type { Area } from "./text-place.ts";
 import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
@@ -462,13 +460,13 @@ let laidInShape: CollageChoices | undefined;
 let layAgain: (() => Iterator<void, CollageChoices>) | undefined;
 /** Faces are still to be looked for in one of them, or their people to be compared. */
 const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
-const people = createPeopleComparison((id) => {
+const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => {
   const faces = library.foundFacesOf(id);
   return typeof faces === "object" ? faces : []; // It can be gone by now.
 }, async (id) => {
   const photo = photoOf(id);
   return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
-}, noteFacesToSort);
+}, noteFacesToSort), { showSame: () => "to come", isUnderway: () => false });
 /** What sorting out waited for is known now. */
 function noteFacesToSort(): void {
   sortingNote.noteFaces();
@@ -718,7 +716,7 @@ const matchedPhotos = createMatchedPhotos(library, () => {
 const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, matchedPhotos.matchOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, {
     startPhotomosaic: settings.startPhotomosaic, spreadOverPages: () => pageSpreading.spread(), isSpreadingOffered: () => pageSpreading.isOffering, openVideo: () => exporting.openVideo(),
-    canMakeVideo: (choices) => canMakeVideo(wholeCanvas(collageFrom(choices, choices.photoIds.length))),
+    canMakeVideo: async (choices) => (await sectionsReady).canMakeVideo(wholeCanvas(collageFrom(choices, choices.photoIds.length))),
   }, () => isPressed || !searchPause.isQuiet);
 /** With the places of photos that nobody has moved in Freeform yet, so that they stay when another page opens. */
 const choicesToLeave = () => (editing.choices.isFreeform ? { ...editing.choices, arrangement: freeform.kept } : editing.choices);
@@ -892,7 +890,7 @@ listenForPatterns(() => {
 }, () => patternDrawings.load());
 
 listenForStickers(() => {
-  if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
+  if (editing.choices.stickers.length > 0) exporting.noteChange();
   stickerPanel.showLaterDrawings();
   requestFrame();
 }, () => laterStickers.load());
@@ -925,7 +923,7 @@ const captionField = createCaptionField(editing, {
 }), textPanel.stopTyping, () => showPanel("text"));
 const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId, hasNoRoomForSize: () => captionLayer.hasNoRoomForSize });
 
-const allPhotos = createAllPhotos(renderer, {
+const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(renderer, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
@@ -969,15 +967,16 @@ const allPhotos = createAllPhotos(renderer, {
   if (pickedId) canvas.focus({ preventScroll: true });
   else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
   requestFrame();
-}, announce, requestFrame);
+}, announce, requestFrame), { isOpen: false, isLooking: false, open() {}, openGroups() {}, noteCompared() {}, noteFaces() {}, close() {}, stepBack() {}, noteReplaced() {}, place() {}, prepare: () => false, drawNames() {} });
+void sectionsReady.then(() => (element<HTMLButtonElement>("show-all-photos").disabled = false));
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
-const pagePictures = createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) });
+const pagePictures = later<PagePictures>(({ createPagePictures }) => createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) }), { prepare: () => { throw new Error("Export can’t be open yet"); } });
 /** No photo on it can be shown. */
 const isPageEmpty = ({ photoIds }: Pick<CollageChoices, "photoIds">) => library.photosOf(photoIds).length === 0;
 /** An empty page is left out as long as another one has photos. */
 const hasPageToExport = () => editing.choices.photoIds.length > 0 || !isPageEmpty({ photoIds: allPhotoIds() });
-const exporting = createExporting({
+const exporting = later<Exporting>(({ createExporting }) => createExporting({
   picture() {
     if (library.isImporting || library.hasArrivals || !hasPageToExport()) return undefined;
     if (textPicking.waitingTitle) textPicking.pick(undefined); // Its strip would be empty in the picture.
@@ -986,7 +985,7 @@ const exporting = createExporting({
     if (isMosaicDue && !isPageEmpty(editing.choices)) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), frame: frameNow(), light: editing.choices.lightAndShadow, photos, photoIds: drawn.ids, focus: videoFocus(), stops: photomosaicIn(editing.choices) ? [] : chooseStops(drawn.placements, (i) => editing.choices.lockedPhotoIds.includes(drawn.ids[i]!), (i) => facesAt(i)), placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), matches: drawn.ids.map(matchedPhotos.matchOf), tints: drawn.tints,
+      collage: collageNow(), frame: frameNow(), light: editing.choices.lightAndShadow, photos, photoIds: drawn.ids, focus: videoFocus(), stops: photomosaicIn(editing.choices) ? [] : sections().chooseStops(drawn.placements, (i) => editing.choices.lockedPhotoIds.includes(drawn.ids[i]!), (i) => facesAt(i)), placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), matches: drawn.ids.map(matchedPhotos.matchOf), tints: drawn.tints,
       effects: drawn.ids.map((id) => {
         const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
         return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
@@ -1004,7 +1003,7 @@ const exporting = createExporting({
     const { scale, offsetX, offsetY } = ofWhole(fitted), { width, height } = context.canvas;
     // Zoomed in, a part of it is on the screen.
     if (!viewIsFitted) renderer.setView(fitted);
-    renderer.draw(); // What the canvas shows can only be read right after.
+    renderer.draw(true); // What the canvas shows can only be read right after.
     context.imageSmoothingQuality = "high";
     context.drawImage(canvas, offsetX * devicePixelRatio, offsetY * devicePixelRatio, whole.width * scale * devicePixelRatio, whole.height * scale * devicePixelRatio, 0, 0, width, height);
     if (!viewIsFitted) {
@@ -1018,10 +1017,10 @@ const exporting = createExporting({
     if (!still) return renderer.drawApart(width, height, collageNow(), [], new Float32Array());
     await matchedPhotos.allMatched(whatToMatch);
     const { ids, tints } = drawn, { placements, angles } = still;
-    const ordered = inDrawingOrder(ids, still);
+    const ordered = sections().inDrawingOrder(ids, still);
     return renderer.drawApart(
-      width, height, collageAt(collageNow(), still), ordered, numbersInDrawingOrder(placements, still, 4), numbersInDrawingOrder(angles, still, 1), ordered.map((id) => cropOf(id)), ordered.map(ownAdjustmentsOf),
-      tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), ordered.map(matchedPhotos.matchOf), still,
+      width, height, sections().collageAt(collageNow(), still), ordered, sections().numbersInDrawingOrder(placements, still, 4), sections().numbersInDrawingOrder(angles, still, 1), ordered.map((id) => cropOf(id)), ordered.map(ownAdjustmentsOf),
+      tints && sections().numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), ordered.map(matchedPhotos.matchOf), still,
     );
   },
   async drawSamples(canvas, placements, scale) {
@@ -1045,7 +1044,7 @@ const exporting = createExporting({
   openPage: (number) => openPage(number - 1),
   get textsForName() {
     const { choices } = editing;
-    return textsForAll(Array.from({ length: pageCount(choices) }, (_, index) => textsOf(choicesOfPage(choices, index))));
+    return sections().textsForAll(Array.from({ length: pageCount(choices) }, (_, index) => textsOf(choicesOfPage(choices, index))));
   },
   get page() {
     const count = pageCount(editing.choices);
@@ -1114,7 +1113,7 @@ const exporting = createExporting({
 }, announce, () => {
   askBeforeLosing();
   if (facesAreDue) requestFrame();
-});
+}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
 
 const photoRounds = createPhotoRounds((id) => {
   textPicking.pick(undefined);
@@ -1193,7 +1192,7 @@ const coveringNote = createCoveringNote({
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
-const sortingNote = createSortingNote({
+const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingNote({
   sortOut: sortedOut,
   get photoIds() {
     return editing.choices.photoIds;
@@ -1204,7 +1203,7 @@ const sortingNote = createSortingNote({
   get isSaying() {
     return performance.now() - saidAt < TIME_TO_READ_MS || isMosaicDue || library.isImporting || [...document.querySelectorAll("#stage .message:not(#sorting-note)")].some(isShown);
   },
-}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["add", "ask"]);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
@@ -1318,6 +1317,30 @@ element("load-again").addEventListener("click", () => void leave(() => {
   askBeforeLosing();
   location.reload();
 }));
+const partMissing = element("part-missing");
+const [partMissingText, partMissingButton] = [partMissing.querySelector("span")!, partMissing.querySelector("button")!];
+/** Only loading the page again helps. */
+let needsLoading = false;
+function sayPartMissing(text: string): void {
+  partMissingText.textContent = `Export and All photos ${text}`;
+  partMissingButton.textContent = needsLoading ? "Load again" : "Try again";
+  if (partMissing.hidden) announce(partMissingText.textContent);
+  partMissing.hidden = false;
+}
+function noteSections(state: SectionsState): void {
+  if (state === "ready") return void (partMissing.hidden || keepFocus(() => (partMissing.hidden = true)));
+  if (needsLoading) return;
+  if (state === "slow") return void (partMissing.hidden && sayPartMissing("are still loading."));
+  needsLoading = state === "failed" || window.takeCollageFile !== undefined; // The desktop app has them on this device.
+  if (needsLoading) return sayPartMissing("couldn’t be started.");
+  sayPartMissing("couldn’t be loaded. Check your connection.");
+  void hasNewVersion().then((isNew) => {
+    if (!isNew) return;
+    needsLoading = true; // That has a message of its own. This one stays when it is dismissed.
+    sayPartMissing("are missing until the page is loaded again.");
+  });
+}
+partMissingButton.addEventListener("click", () => (needsLoading ? element("load-again").click() : trySectionsNow()));
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
@@ -1430,6 +1453,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
 readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
+loadSections(comeBack, noteSections);
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
@@ -1640,6 +1664,7 @@ function startRenderer(): Renderer {
       drawSheet,
       onPatternReady: () => requestFrame(),
       onShapeReady: () => requestFrame(),
+      onRest: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;
@@ -2421,7 +2446,7 @@ function drawCollageFrame(): void {
   const wasClearInLight = isClearInLight;
   isClearInLight = lightShown() !== undefined && isClear(collageNow().background);
   // The carried copy and light on a clear background are read from what was just drawn.
-  if (!renderer.isUpToDate || picking.isCarrying || isClearInLight || wasClearInLight) renderer.draw();
+  if (!renderer.isUpToDate || picking.isCarrying || isClearInLight || wasClearInLight) renderer.draw(picking.isCarrying);
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   showPicked();
   lightAndShadowLayer.show(lightShown(), collageNow(), view, isClearInLight);
@@ -2512,7 +2537,7 @@ function isChosenPhoto(id: string): boolean {
 /** Those of these photos that are alike, blurry or very dark, as far as they are compared. */
 function sortedOut(photoIds = editing.choices.photoIds): SortGroup[] {
   const ids = library.photosOf(photoIds).map(({ id }) => id);
-  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+  return sections().sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
