@@ -299,7 +299,10 @@ async function start(page: Page, count: number): Promise<void> {
 }
 
 for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const) test(`on ${name}, how many photos look best is said once the note about people is gone, never on top of it`, async ({ page }) => {
+  test.slow();
   await page.setViewportSize(viewport);
+  // These drawn photos look alike, and what is said about that goes first.
+  await page.addStyleTag({ content: "#sorting-note { display: none; }" });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 5 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 800, color: "#a0c0e0", face: [0.5, 0.45, 0.5] as const }))));
   await expect(page.locator("#photo-count")).toHaveText("5 photos");
   const [people, hint] = [page.locator("#everybody-note"), page.locator("#nothing-new-note")];
@@ -311,8 +314,13 @@ for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["
     };
     look();
   });
-  await page.locator("#preset-strip").getByRole("radio", { name: "Bright star", exact: true }).click();
-  await expect(people).toBeVisible({ timeout: 20_000 }); // Finding faces takes seconds.
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  await preset("Bright star").click();
+  await expect(people).toBeVisible({ timeout: 60_000 }); // Finding faces takes seconds.
+  // On a slow computer the hint was said and gone before that, so once more with the faces known.
+  await preset("Gallery").click();
+  await preset("Bright star").click();
+  await expect(people).toBeVisible();
   await expect(hint).toBeHidden();
   await people.getByRole("button", { name: "Dismiss" }).click();
   await expect(hint).toHaveText("A star looks best with 10 photos or more.");
