@@ -4,11 +4,15 @@ import { join } from "node:path";
 import { test } from "@playwright/test";
 import type { BrowserContext, BrowserType, Page, Route } from "@playwright/test";
 
+/** On Linux without a graphics card, Firefox only has WebGL 2 in a window, and when it is told to. */
+export const needsWindow = (name: string | undefined) => name === "firefox" && process.platform === "linux";
+export const forcedWebGL = { "webgl.force-enabled": true };
+
 /** Makes the tests for Chromium work in Firefox and WebKit. Those that need what only Chromium has are skipped. */
 export function fitTestsTo(browserType: BrowserType): void {
   const launch = browserType.launch.bind(browserType);
   browserType.launch = async (options) => {
-    const browser = await launch(options);
+    const browser = await launch(needsWindow(browserType.name()) ? { ...options, firefoxUserPrefs: { ...options?.firefoxUserPrefs, ...forcedWebGL } } : options);
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (ofTest) => {
       // Playwright's own contexts are private windows, in which WebKit can't store files.

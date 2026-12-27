@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "@playwright/test";
 import type { BrowserContext, BrowserType, Page } from "@playwright/test";
 import { createServer } from "vite";
+import { forcedWebGL, needsWindow } from "../../e2e/other-browsers.ts";
 import type { PictureChoices } from "../../src/picture.ts";
 import type { CheckResult } from "./page.ts";
 
@@ -30,12 +31,13 @@ const server = await createServer({ root: `${import.meta.dirname}/../..`, logLev
 await server.listen();
 const { QUILTO_BROWSER } = process.env;
 const kind: BrowserType = QUILTO_BROWSER ? { firefox, webkit }[QUILTO_BROWSER as "firefox" | "webkit"] : chromium;
-const browser = await kind.launch(QUILTO_BROWSER ? {} : { args: ["--enable-unsafe-swiftshader"] });
+const options = needsWindow(QUILTO_BROWSER) ? { headless: false, firefoxUserPrefs: forcedWebGL } : {};
+const browser = await kind.launch(QUILTO_BROWSER ? options : { args: ["--enable-unsafe-swiftshader"] });
 const profile = await mkdtemp(join(tmpdir(), "quilto-pictures-"));
 let ownWindow: BrowserContext | undefined;
 try {
   // An ordinary window: WebKit stores no files in a private one.
-  ownWindow = QUILTO_BROWSER ? await kind.launchPersistentContext(profile) : undefined;
+  ownWindow = QUILTO_BROWSER ? await kind.launchPersistentContext(profile, options) : undefined;
   const page = await (ownWindow ?? browser).newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));

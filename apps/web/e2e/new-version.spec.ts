@@ -139,7 +139,8 @@ async function expectApart(page: Page, count: number): Promise<void> {
   if (count > 1) expect(boxes[0]!.bottom).toBeLessThanOrEqual(boxes[1]!.top);
 }
 
-test("once the start page is there, photos can be added without a connection", async ({ page }) => {
+test("once the start page is there, photos can be added without a connection", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "its fonts are held back here, and with that Playwright turns the browser's cache off");
   const loaded = page.waitForEvent("requestfinished", (request) => request.url().includes("photo-worker"));
   await page.goto("/");
   await loaded;

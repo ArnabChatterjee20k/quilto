@@ -1,5 +1,5 @@
 import { defineConfig, firefox, webkit } from "@playwright/test";
-import { fitTestsTo } from "./e2e/other-browsers.ts";
+import { fitTestsTo, needsWindow } from "./e2e/other-browsers.ts";
 import { HAD_COLLAGE } from "./src/first-collage.ts";
 
 const port = 4183;
@@ -13,7 +13,6 @@ export default defineConfig({
   workers: 1,
   // Lets --shard and several workers split a file.
   fullyParallel: true,
-  // On a Mac of GitHub, Firefox draws without a graphics card and needs a few times as long.
   timeout: QUILTO_BROWSER ? 60_000 : 20_000,
   expect: { timeout: QUILTO_BROWSER ? 15_000 : 5_000 },
   reporter: QUILTO_BROWSER ? [["list"], ["./e2e/early-errors.ts"]] : "list", // In CI too, so that its log says how long each test takes.
@@ -24,7 +23,7 @@ export default defineConfig({
     // As for somebody who has made a collage before, so that all presets are there at once.
     storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: HAD_COLLAGE, value: "yes" }] }] },
     viewport: { width: 1200, height: 800 },
-    ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
+    ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure", headless: !needsWindow(QUILTO_BROWSER) } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
   },
   // The built app, so the worker is tested the way it ships.
   webServer: {
