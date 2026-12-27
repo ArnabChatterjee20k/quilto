@@ -1003,7 +1003,7 @@ const exporting = createExporting({
     const { scale, offsetX, offsetY } = ofWhole(fitted), { width, height } = context.canvas;
     // Zoomed in, a part of it is on the screen.
     if (!viewIsFitted) renderer.setView(fitted);
-    renderer.draw(); // What the canvas shows can only be read right after.
+    renderer.draw(true); // What the canvas shows can only be read right after.
     context.imageSmoothingQuality = "high";
     context.drawImage(canvas, offsetX * devicePixelRatio, offsetY * devicePixelRatio, whole.width * scale * devicePixelRatio, whole.height * scale * devicePixelRatio, 0, 0, width, height);
     if (!viewIsFitted) {
@@ -1639,6 +1639,7 @@ function startRenderer(): Renderer {
       drawSheet,
       onPatternReady: () => requestFrame(),
       onShapeReady: () => requestFrame(),
+      onRest: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;
@@ -2420,7 +2421,7 @@ function drawCollageFrame(): void {
   const wasClearInLight = isClearInLight;
   isClearInLight = lightShown() !== undefined && isClear(collageNow().background);
   // The carried copy and light on a clear background are read from what was just drawn.
-  if (!renderer.isUpToDate || picking.isCarrying || isClearInLight || wasClearInLight) renderer.draw();
+  if (!renderer.isUpToDate || picking.isCarrying || isClearInLight || wasClearInLight) renderer.draw(picking.isCarrying);
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   showPicked();
   lightAndShadowLayer.show(lightShown(), collageNow(), view, isClearInLight);
