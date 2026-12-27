@@ -1282,11 +1282,12 @@ const noteOpened = listenForBack([
   { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
   { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
   { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  { get isOpen() { return picking.isMoreOpen; }, close: () => void picking.stepBack() },
   { get isOpen() { return picking.isCropping; }, close: () => void picking.stepBack() },
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
-], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
+], [document.body, element("photo-look"), element("more-for-photo"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));

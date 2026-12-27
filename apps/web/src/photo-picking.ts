@@ -98,6 +98,8 @@ export interface PhotoPicking extends PhotoCommands {
   settle(): void;
   /** Goes one step back: out of cropping or swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
+  /** The menu with what a phone has no room for. Then `stepBack` closes it. */
+  readonly isMoreOpen: boolean;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
   showMarks(cornerRadius: number, outline: Outline, view: View): void;
 }
@@ -125,6 +127,8 @@ export function createPhotoPicking(
   const arrangeButton = button("arrange");
   const frontButton = button("front");
   const backButton = button("back");
+  const moreButton = button("more");
+  const more = document.querySelector<HTMLElement>("#more-for-photo")!;
   const guideLines = [...document.querySelectorAll<HTMLElement>(".guide")];
   const pickedRing = document.querySelector<HTMLElement>("#picked-ring")!;
   const targetRing = document.querySelector<HTMLElement>("#swap-target-ring")!;
@@ -161,6 +165,28 @@ export function createPhotoPicking(
   const isMosaic = () => photomosaicIn(editing.choices) !== undefined;
   const isLocked = (id: string) => editing.choices.lockedPhotoIds.includes(id);
 
+  const showMore = (isOpen: boolean) => {
+    if (!isOpen && more.contains(document.activeElement)) moreButton.focus({ preventScroll: true });
+    more.hidden = !isOpen;
+    moreButton.ariaExpanded = `${isOpen}`;
+  };
+  /** On a phone, what is needed less often is behind More. The styles decide where that is. */
+  const putButtons = () => {
+    const isShort = getComputedStyle(moreButton).display !== "none";
+    if (isShort === more.hasChildNodes()) return;
+    showMore(false);
+    const [besideSwap, besideReplace] = [[enlargeButton, lockButton], [button("caption"), button("colors"), arrangeButton, frontButton, backButton]];
+    if (isShort) return more.append(...besideSwap, ...besideReplace);
+    swapButton.after(...besideSwap);
+    button("replace").after(...besideReplace);
+  };
+  new ResizeObserver(putButtons).observe(toolbar.parentElement!);
+  moreButton.addEventListener("click", () => showMore(more.hidden));
+  more.addEventListener("click", () => showMore(false)); // After what the button does.
+  addEventListener("pointerdown", ({ target }) => {
+    if (!more.hidden && !(target as Element).closest("#more-for-photo, [data-photo=more]")) showMore(false);
+  }, { capture: true });
+
   function show(nextPicked: string | undefined): void {
     if (cropping.photoId && nextPicked !== cropping.photoId) endCrop();
     if (nextPicked && nextPicked !== picked) announce(shown.describe(nextPicked));
@@ -171,7 +197,7 @@ export function createPhotoPicking(
     const hadFocus = toolbar.contains(document.activeElement);
     toolbar.hidden = picked === undefined || isCarrying || cropping.photoId !== undefined;
     if (hadFocus && toolbar.hidden) canvas.focus({ preventScroll: true }); // By the next frame, the browser can have taken it from the hidden button.
-    if (isAnother) toolbar.scrollLeft = 0; // Its row can be wider than a small phone.
+    if (isAnother || toolbar.hidden || isSwapping) showMore(false);
     if (!picked) canvas.style.cursor = "";
     toolbarChoices = undefined;
     requestFrame();
@@ -441,10 +467,6 @@ export function createPhotoPicking(
     editing.change("Send to back", { arrangement: freeform.restacked(picked!, "back") });
     announce("Sent to back");
   });
-  // Browsers don't scroll to a button that is partly in sight. Only for keys, because a press would lose its button.
-  toolbar.addEventListener("focusin", ({ target }) => {
-    if ((target as Element).matches(":focus-visible")) (target as Element).scrollIntoView({ inline: "nearest", block: "nearest" });
-  });
   const replacement = document.querySelector<HTMLInputElement>("#choose-replacement")!;
   let toReplace = "";
   button("replace").addEventListener("click", () => {
@@ -615,8 +637,15 @@ export function createPhotoPicking(
       isSwapping = false;
       show(picked);
     },
+    get isMoreOpen() {
+      return !more.hidden;
+    },
     stepBack() {
       if (!picked) return false;
+      if (!more.hidden) {
+        showMore(false);
+        return true;
+      }
       if (cropping.photoId) {
         finishCropping();
         return true;
