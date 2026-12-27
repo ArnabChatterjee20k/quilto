@@ -98,7 +98,8 @@ export interface CollageKeeping {
   open(onComing: () => void, onLate: (opened: OpenedWithPictures) => (() => void) | undefined, page: PageThatStays): Promise<StartedWith>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   /** The person didn't do it when a photo can't be opened. */
-  noteChange(choices: CollageChoices, isDragging: boolean, isByPerson: boolean): void;
+  /** `isTurn`: only another page is open. The next visit opens it too, but the collage is the same. */
+  noteChange(choices: CollageChoices, isDragging: boolean, isByPerson: boolean, isTurn: boolean): void;
   /** Photos can have other places without a change: the shapes of added ones are known, or the title's font has arrived. */
   notePlaces(): void;
   addPicture(id: string, picture: Omit<KeptPicture, "name" | "fileSize" | "fileDate">, file: File): void;
@@ -236,6 +237,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let packedCount = 0;
   /** What the last collage file has. "unknown" when it is an earlier state from another visit. */
   let choicesInFile: CollageChoices | "unknown" | undefined;
+  /** For choices that only have another page open: those before it. */
+  const turnedFrom = new WeakMap<CollageChoices, CollageChoices>();
+  const isSameCollage = (one: CollageChoices | undefined, other: CollageChoices | undefined) => one !== undefined && other !== undefined && (turnedFrom.get(one) ?? one) === (turnedFrom.get(other) ?? other);
+  /** The last choices that the worker of now has. */
+  let workerHas: CollageChoices | undefined;
   let onChecked = (_checked: Awaited<ReturnType<CollageKeeping["checkFile"]>>) => {};
   let onKeptFile = (_keptFile: Awaited<ReturnType<CollageKeeping["keepFile"]>>) => {};
   let openFile: ReadableCollageFile | undefined;
@@ -328,11 +334,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       unwritten = undefined;
       return;
     }
-    sent = { choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: allPhotosOf(unwritten).map(nameOf), places: placesOf(unwritten), number: ++sentCount, isChange };
+    sent = { choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: allPhotosOf(unwritten).map(nameOf), places: placesOf(unwritten), number: ++sentCount, isChange, isSame: isSameCollage(unwritten, workerHas) };
     isChange = false;
     areSentStored = false;
     ask({ task: "keep choices", ...sent });
-    written = unwritten;
+    written = workerHas = unwritten;
     unwritten = undefined;
     // From these two, the worker always tells a new one.
     isStateOld = (state.kind === "empty" || state.kind === "kept");
@@ -408,7 +414,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   function noteOpened({ collageId: id, choices, inFile }: OpenedCollage): void {
     if (id) rememberId(ownId = id);
-    written = opened = choices;
+    written = opened = workerHas = choices;
     isStored = choices !== undefined;
     if (choices) unwritten = undefined; // It would be written over the collage that was opened.
     sent = undefined;
@@ -567,6 +573,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         missed = [];
         tellSilent();
         unwritten ??= written;
+        workerHas = undefined;
         write();
         thisPage.askAgain();
         noteOpenIfLast();
@@ -666,10 +673,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       } catch {}
       ask({ ...openRequest(ids), inSecond: false, hasSecond: hasNotedSecond(), isBack: false });
     }),
-    noteChange(choices, isDragging, isByPerson) {
-      if (choices === (unwritten ?? written)) {
+    noteChange(choices, isDragging, isByPerson, isTurn) {
+      const before = unwritten ?? written;
+      if (choices === before) {
         if (!unwritten || isDragging) return;
       } else {
+        if (isTurn && before) turnedFrom.set(choices, turnedFrom.get(before) ?? before);
         unwritten = choices;
         isChange ||= isByPerson;
       }
@@ -751,7 +760,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       })));
     },
     get inFile() {
-      return choicesInFile === undefined ? "nothing" : choicesInFile === (unwritten ?? written) ? "this" : "earlier";
+      return choicesInFile === undefined ? "nothing" : choicesInFile !== "unknown" && isSameCollage(choicesInFile, unwritten ?? written) ? "this" : "earlier";
     },
     get untilAnswered() {
       return canStillAnswer ? answered : undefined;
@@ -771,7 +780,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     removeKeptFile: (id) => ask({ task: "remove kept file", id }),
     startAnew() {
       write();
-      written = opened = choicesInFile = sent = undefined;
+      written = opened = workerHas = choicesInFile = sent = undefined;
       isStored = false;
       unsaved.clear();
       areSentStored = true;

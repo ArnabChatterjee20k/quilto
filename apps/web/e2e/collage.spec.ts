@@ -127,14 +127,16 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
-/** Counts in `data-styles` when the program for shadows and frames is made, one for each half of it. */
+/** Notes in `data-styles` each program for shadows and frames that is made, and in `data-shapes` those for a collage in a shape. */
 async function countStylePrograms(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const { shaderSource } = WebGL2RenderingContext.prototype;
-    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+    const { linkProgram } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const { dataset } = document.documentElement;
-      if (source.includes("#define STYLED")) dataset.styles = `${dataset.styles ?? ""}made `;
-      shaderSource.call(this, shader, source);
+      const sources = this.getAttachedShaders(program)!.map((shader) => this.getShaderSource(shader)!).join();
+      const kind = sources.includes("#define SHAPED") ? "shapes" : "styles";
+      if (sources.includes("#define STYLED")) dataset[kind] = `${dataset[kind] ?? ""}made `;
+      linkProgram.call(this, program);
     };
   });
 }
@@ -144,12 +146,14 @@ test("the empty page gets ready for shadows and frames, and the first photos and
   await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-shapes", "made ", { timeout: 15_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
-  await expect(html).toHaveAttribute("data-styles", "made made ");
+  await expect(html).toHaveAttribute("data-styles", "made ");
+  await expect(html).toHaveAttribute("data-shapes", "made ");
 });
 
 test("the empty page prepares nothing while photos are dragged over it and read, and goes on when none come", async ({ page }) => {
@@ -179,7 +183,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   await page.waitForTimeout(1000);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("finish-reading")));
-  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
 });
 
 for (const isLost of [false, true]) {
@@ -663,7 +667,7 @@ test.describe("on a phone", () => {
 
     // Also with a message that was left open before, whichever it is.
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+    for (const left of ["everybody-note", "sorting-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
       await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
       await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
       await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
@@ -703,6 +707,8 @@ test.describe("on a phone", () => {
   });
 
   test("the number of photos stays in view beside the zoom buttons, and the header fits", async ({ page }) => {
+    await page.addStyleTag({ content: "#sorting-note { display: none; }" }); // Any message takes the place of the number, and some of these photos are dark.
+    await page.evaluate(() => document.querySelector("#sorting-note")!.classList.remove("message"));
     await choose(page, await solidPhotos(page, Array(24).fill([60, 60])));
     await importFinished(page, "24 photos");
     const count = page.locator("#photo-count");
