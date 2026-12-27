@@ -254,24 +254,33 @@ test("one small file turns it off for everybody and removes what was kept, but n
   }
 });
 
-test("when room gets short, or the browser clears the files, Quilto works as without them", async ({ page, context }) => {
-  test.skip(!isChromium, "Only Chromium can be told how much room there is");
+test("when a photo doesn't fit, or the browser clears the files, Quilto works as without them", async ({ page, context }) => {
   test.slow();
+  // No browser refuses a photo when told how much room there is, so this refuses it for as long as the files are there.
+  await context.route("**/keeping-worker-*.js", async (route) => route.fulfill({ contentType: "text/javascript", headers: { "cache-control": "no-store" }, body: `{
+    let hasFiles = false;
+    const look = async () => { hasFiles = await caches.has("quilto-files"); setTimeout(look, 100); };
+    look();
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...entry) {
+      if (this.name === "originals" && hasFiles) { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); }
+      return put.apply(this, entry);
+    }; }
+    ${await readFile(site.folder + new URL(route.request().url()).pathname, "utf8")}` }));
   await page.goto(address());
-  await addPhotos(page);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await untilKept(page);
-  const session = await context.newCDPSession(page);
-  const origin = address().slice(0, -1);
-  await session.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 60_000_000 });
-  await page.reload();
+  await page.waitForTimeout(300);
+  await addPhotos(page);
   await expect.poll(() => page.evaluate(() => caches.has("quilto-files")), { timeout: 30_000 }).toBe(false); // The room is for photos.
-  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 60_000 }); // Now they fit.
+  await context.unroute("**/keeping-worker-*.js");
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await expect(page.locator(".message:visible")).toHaveCount(0);
-  await session.send("Storage.overrideQuotaForOrigin", { origin });
+  await untilKept(page);
+  await page.evaluate(() => caches.delete("quilto-files")); // As browsers do.
   await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await untilKept(page);
 });
 
@@ -283,7 +292,7 @@ test("without room for the files, or where the browser refuses, everything else 
     await page.goto(address());
     await expect.poll(() => site.asked.filter((path) => path === "/").length, { timeout: 60_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(9000);
-    expect(await keptScript(page)).toBeUndefined();
+    expect(await page.evaluate(() => caches.has("quilto-files"))).toBe(false); // Not half of it either.
     await expect(page.locator("#empty")).toBeVisible();
     await session.send("Storage.overrideQuotaForOrigin", { origin: address().slice(0, -1) });
   }

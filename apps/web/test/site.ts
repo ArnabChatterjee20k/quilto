@@ -66,6 +66,9 @@ try {
   if (!license.ok()) problems.push("the license of the face finder is missing");
 
   await page.waitForFunction(async () => Boolean(await caches.match(location.href)), null, { timeout: 60_000 });
+  // Other websites of the owner have the same address.
+  const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(({ scope }) => scope));
+  if (scopes.join(" ") !== address) problems.push(`without a connection, it answers for ${scopes.join(" ")}`);
   await server.close();
   await page.reload();
   await page.locator("#photo-count", { hasText: "4 photos" }).waitFor();

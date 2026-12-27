@@ -60,7 +60,7 @@ test("a removed photo is gone at the next start in another tab, and Back loads i
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
-  await page.waitForTimeout(1500);
+  await kept(page);
   const other = new URL("/other", page.url()).href;
   await page.evaluate((other) => void setTimeout(() => (location.href = other)), other);
   await page.waitForURL(other);

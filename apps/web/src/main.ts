@@ -52,7 +52,7 @@ import type { AllPhotos } from "./all-photos.ts";
 import type { Exporting } from "./exporting.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
 import type { SectionsState } from "./later-sections.ts";
-import { keepForLater } from "./without-connection.ts";
+import { keepForLater, makeRoomForPhotos } from "./without-connection.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
@@ -1487,6 +1487,7 @@ const collageList = createCollageList({
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state, keeping.inFile);
+  if (state.kind === "not kept" || (state.kind === "kept" && state.hasNoRoom)) makeRoomForPhotos();
   if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
     saysWhenKept = false;
     announce(keepingNotes.showKept());

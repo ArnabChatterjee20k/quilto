@@ -25,10 +25,8 @@ const own = globalThis as unknown as {
   addEventListener(type: "message", listener: (event: Lasting & MessageEvent<KeepRequest>) => void): void;
 };
 
-/** What a page sends once it has started: the files it has loaded, by their addresses. */
-export interface KeepRequest {
-  readonly loaded: readonly string[];
-}
+/** What a page sends: the files it has loaded, by their addresses, once it has started. Or that a photo doesn't fit on the device. */
+export type KeepRequest = { readonly loaded: readonly string[] } | { readonly needsRoom: true };
 
 /** The build puts the names of this version's files here (see `vite.config.ts`). */
 const files = new Set("__FILES__".split(","));
@@ -37,7 +35,7 @@ const needed = "__NEEDED__".split(",");
 
 /** Also in `offline-worker-off.js`. */
 const CACHE = "quilto-files";
-/** With less than that, the room is for photos. */
+/** With less than that, the room is for photos. Chromium always names more, so the page also says when a photo didn't fit. */
 const LEAST_ROOM = 100_000_000;
 /** Longer than a slow phone needs for the first answer. Then the kept page opens instead. */
 const TOO_LONG_MS = 5000;
@@ -56,7 +54,13 @@ own.addEventListener("fetch", (event) => {
   } else if (url.startsWith(assets)) event.respondWith(readFile(event));
 });
 
-own.addEventListener("message", (event) => event.waitUntil(keepVersion(event.data.loaded).catch(() => {}))); // Without room or connection, what was kept before stays.
+let isRoomForPhotos = false;
+own.addEventListener("message", (event) => {
+  isRoomForPhotos = "needsRoom" in event.data;
+  event.waitUntil(("needsRoom" in event.data ? caches.delete(CACHE) : keepVersion(event.data.loaded)).catch((error: Error) => {
+    if (error.name === "QuotaExceededError") return caches.delete(CACHE);
+  }).catch(() => {})); // Without a connection, what was kept before stays.
+});
 
 async function openPage(event: Asking): Promise<Response> {
   const asked = fetch(event.request);
@@ -94,14 +98,15 @@ async function keepVersion(loaded: readonly string[]): Promise<void> {
   for (const name of new Set([...needed, ...seen])) {
     if (!files.has(name) || await keptAnswer(assets + name)) continue;
     const file = await fetch(assets + name, { priority: "low" });
-    if (!isRight(file, assets + name)) return;
+    if (!isRight(file, assets + name) || isRoomForPhotos) return;
     await keep(assets + name, file);
   }
-  const cache = await caches.open(CACHE);
-  await cache.put(page, new Response(text, { headers: { "content-type": "text/html; charset=utf-8" } }));
+  if (isRoomForPhotos) return;
+  await keep(page, new Response(text, { headers: { "content-type": "text/html; charset=utf-8" } }));
   // A page of an earlier version can still need its files.
   const open = await own.clients.matchAll({ type: "window", includeUncontrolled: true });
-  if (open.filter(({ url, frameType }) => frameType === "top-level" && url.startsWith(page)).length > 1) return;
+  if (open.filter(({ url, frameType }) => frameType === "top-level" && url.startsWith(page)).length > 1 || isRoomForPhotos) return;
+  const cache = await caches.open(CACHE);
   for (const { url } of await cache.keys()) if (url !== page && !files.has(url.slice(assets.length))) await cache.delete(url);
 }
 
@@ -112,7 +117,11 @@ const isRight = (answer: Response, address: string) =>
 
 const withoutSearch = (url: string) => url.replace(/[?#].*/, "");
 
-const keep = async (address: string, answer: Response) => (await caches.open(CACHE)).put(address, answer);
+async function keep(address: string, answer: Response): Promise<void> {
+  const cache = await caches.open(CACHE);
+  await cache.put(address, answer);
+  if (isRoomForPhotos) await caches.delete(CACHE); // It was needed meanwhile.
+}
 
 /** Only beside a version that is kept. Else there was no room. */
 async function keepMore(address: string, answer: Response): Promise<void> {
