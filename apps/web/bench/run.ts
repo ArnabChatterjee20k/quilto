@@ -42,6 +42,8 @@ const FRAMES_PER_SECOND_TARGET = 60;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
+/** On 10 pages. */
+const PHOTOS_ON_PAGES = 60;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
   <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
@@ -132,6 +134,7 @@ try {
   const onBlankPage = await framesWhile(blankPage, "panning");
   await blankPage.close();
 
+  const withPagesMs = await openPages(appUrl, photos.paths.slice(0, PHOTOS_ON_PAGES));
   const chosen = await traceImport(appUrl, photos.paths, choosePhotos);
   const dropped = await traceImport(appUrl, photos.paths, dropPhotos);
   const camera = await traceImport(appUrl, cameraPhotos.paths, choosePhotos);
@@ -163,6 +166,8 @@ try {
     mainThreadWithoutDrawing: withoutDrawing,
     layoutChangeMs,
     numberWithPeopleMs,
+    /** Until the next frame was drawn. Opening a page is meant to take no longer than another layout there. */
+    withPagesMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
@@ -247,6 +252,33 @@ async function writePhotos(name: string, count: number, size: { width: number; h
 async function openVisibleBrowser() {
   const visible = { headless: false, args: ["--window-size=1440,1000"] };
   return chromium.launch({ ...visible, channel: "chrome" }).catch(() => chromium.launch(visible));
+}
+
+async function openPages(url: string, paths: readonly string[]): Promise<Record<"openingPage" | "otherLayout", ReturnType<typeof summary>>> {
+  const page = await openPage(url);
+  await importPhotos(page, paths);
+  await page.locator("#show-size").click();
+  await page.locator("#page-count input").press("End");
+  await page.locator("#spread-photos").click();
+  await page.locator("#page-strip").waitFor();
+  await page.waitForTimeout(5000); // Until the pictures of all pages are drawn.
+  const timesOf = (selector: string) => page.evaluate(async (selector) => {
+    const buttons = [...document.querySelectorAll<HTMLElement>(selector)];
+    const times: number[] = [];
+    for (let i = 1; i <= 2 * buttons.length; i++) {
+      const pressedAt = performance.now();
+      buttons[i % buttons.length]!.click();
+      await new Promise(requestAnimationFrame);
+      await new Promise((resolve) => setTimeout(resolve)); // The frame is drawn then.
+      times.push(performance.now() - pressedAt);
+      await new Promise((resolve) => setTimeout(resolve, 1000)); // For what follows in quiet.
+    }
+    return times;
+  }, selector);
+  const otherLayout = summary(await timesOf("#layout :is([value=grid], [value=justified], [value=masonry], [value=mosaic])"));
+  const openingPage = summary(await timesOf("#page-strip li button"));
+  await page.close();
+  return { openingPage, otherLayout };
 }
 
 async function openPage(url: string): Promise<Page> {

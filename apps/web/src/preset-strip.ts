@@ -35,6 +35,7 @@ import type { TitleCommands } from "./title-offer.ts";
 import { withTitlesFollowing } from "./title-strip.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
+import { turnWheelSideways } from "./wheel-sideways.ts";
 
 /** In CSS pixels. */
 const PREVIEW_HEIGHT = 84;
@@ -493,10 +494,8 @@ export function createPresetStrip(
 
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
   keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
-  // A mouse wheel only turns up and down.
-  for (const line of [strip, groups]) line.addEventListener("wheel", (event) => {
-    if (event.deltaX === 0 && !event.ctrlKey) line.scrollLeft += event.deltaY;
-  }, { passive: true });
+  turnWheelSideways(strip);
+  turnWheelSideways(groups);
 
   function show(choices: CollageChoices): void {
     if (choices !== shown) hideNote();

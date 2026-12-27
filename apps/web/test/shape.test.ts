@@ -192,6 +192,18 @@ it("draws no shadow in a shape, and has less room for a gap than rows have", () 
   expect(mostSpacing(heart, 400).gap).toBeLessThan(mostSpacing(grid, 400).gap);
 });
 
+it("ends the gap in letters where it stops getting wider, and draws a wider one that was kept as before", () => {
+  for (const words of ["50", "2027", "A&B"]) for (const size of ["Photo 3:2", "Story 9:16"] as const) {
+    const letters: CollageChoices = { ...grid, size, layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true } }, most = mostSpacing(letters, 30).gap;
+    const placed = (gap: number) => placeLayout(photosOf(letters), collageFrom({ ...letters, gap }, 30)).placements;
+    expect(most, words).toBeGreaterThan(3);
+    for (let gap = 3; gap < most; gap++) expect(placed(gap + 1), `${words}, ${gap}`).not.toEqual(placed(gap));
+    // What collages from before it ended there have.
+    const asked = { ...collageFrom(letters, 30), gap: 400 };
+    expect(placed(50)).toEqual(placeLayout(photosOf(letters), asked).placements);
+  }
+});
+
 it("reads a kept shape, and takes only what it can use", () => {
   const read = (layout: unknown) => {
     const result = readCollage({ format: KEPT_FORMAT, changedAt: 5, choices: { ...grid, photoIds: ["photo-0", "photo-1"], layout }, photoNames: ["a", "b"] }, new Set(grid.photoIds));

@@ -43,15 +43,19 @@ export function mapOf(drawing: WordDrawing): DistanceMap {
 }
 
 /** From a kept collage, which can say anything. */
-export function parseWordDrawing(value: unknown): WordDrawing | undefined {
+export function parseWordDrawing(value: unknown, isOneRow = true): WordDrawing | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { columns, cells } = value as Partial<Record<keyof WordDrawing, unknown>>;
+  const { rows, inRows } = value as { readonly rows?: unknown; readonly inRows?: unknown };
   if (typeof columns !== "number" || !Number.isInteger(columns) || columns < 2 || typeof cells !== "string" || cells.length > MOST_CELLS * 2) return undefined;
   const lines = cells.length / 2 / columns;
   if (!Number.isInteger(lines) || lines < 2 || lines > MOST_LINES || !/^[#-[]*$/.test(cells)) return undefined;
   let inside = 0;
   for (let i = 0; i < cells.length / 2; i++) if (distanceAt(cells, i) < 0) inside++;
-  return inside * 2 >= cells.length * LEAST_INSIDE ? { columns, cells } : undefined;
+  if (inside * 2 < cells.length * LEAST_INSIDE) return undefined;
+  if (typeof rows === "number") return (rows === 2 || rows === 3) && lines % rows === 0 && lines / rows >= 2 ? { columns, cells, rows } : undefined;
+  const parsed = isOneRow && inRows !== undefined ? parseWordDrawing(inRows, false) : undefined;
+  return { columns, cells, ...(parsed?.rows && { inRows: parsed }) };
 }
 
 /** Scripts that a font draws, because their letters change with the ones beside them. Another script needs its font in the app and a line here. */
