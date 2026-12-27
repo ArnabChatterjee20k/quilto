@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { FaceBox } from "@quilto/engine";
 import { captionInk as ink } from "./caption-ink.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 import { kept } from "./kept.ts";
@@ -112,7 +113,7 @@ for (const frame of [undefined, "Wood"]) test(`the saved picture has it at the s
   await expectOnPhoto(page, colors[2]!);
   const without = (await ink(page))!;
   if (frame) {
-    await page.locator("#collage-frame-section > summary").click();
+    await openFrames(page, "Whole collage");
     await page.locator("#collage-frame-kind").getByRole("radio", { name: frame, exact: true }).click();
     await page.getByRole("slider", { name: "Width of the collage frame", exact: true }).press("End");
     await expect.poll(async () => (await ink(page))!.y).not.toBeCloseTo(without.y, 0);

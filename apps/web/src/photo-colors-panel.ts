@@ -11,6 +11,7 @@ import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
+import { phone } from "./size-settings.ts";
 
 export interface PhotoColorsPanel {
   /** Puts the colors in the controls: those of the picked photo if the person chose to change only that one. */
@@ -52,6 +53,8 @@ export function createPhotoColorsPanel(
   const effects = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-effects")!;
   const sameButton = section.querySelector<HTMLButtonElement>("#same-colors")!;
   const seeOriginal = section.querySelector<HTMLButtonElement>("#see-original")!;
+  const effectsPart = section.querySelector<HTMLDetailsElement>("#photo-effects-part")!, fineTune = section.querySelector<HTMLDetailsElement>("#photo-adjustments")!;
+  effectsPart.open = !phone.matches; // Where there is room, all of them are in sight.
   const note = section.querySelector<HTMLElement>("#own-colors-note")!;
   const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
   const tiles = [original, ...photoFilters].map((look) => {
@@ -157,8 +160,13 @@ export function createPhotoColorsPanel(
     show();
   });
 
+  onOpenOrClose(effectsPart, () => {
+    markedEffect = undefined;
+    show();
+  });
+
   function compare(isHeld: boolean): void {
-    const now = !isHeld || seeOriginal.disabled ? undefined : isForOne && picked !== undefined ? picked : "all";
+    const now = !isHeld || seeOriginal.hidden ? undefined : isForOne && picked !== undefined ? picked : "all";
     if (now === shownAsTheyWere) return;
     shownAsTheyWere = now;
     onCompare();
@@ -209,7 +217,7 @@ export function createPhotoColorsPanel(
     showWithin(strength, shown.strength, 100);
     strength.hidden = current === original && shown.strength === 100; // So the effects are in sight on a phone.
     const isUnchanged = (colors: PhotoAdjustments) => (nameOf(colors) === original || colors.strength === 0) && (colors.effect === "none" || colors.effectStrength === 0);
-    seeOriginal.disabled = (matching.strength === 0 || photoIds.length < 2) && isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
+    showCompare((matching.strength === 0 || photoIds.length < 2) && isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged)));
     const isMatched = matching.strength > 0 && matching.photoId !== null;
     // One photo has none to come closer to.
     matchSwitch.hidden = photoIds.length < 2;
@@ -228,18 +236,28 @@ export function createPhotoColorsPanel(
       control.disabled = (name === "warmth" || name === "tint") && isGrey;
     }
     // A look that is marked says it all.
-    sayAdjusted(section.querySelector("#photo-adjustments")!, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
+    sayAdjusted(fineTune, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
     if (effects.value !== shown.effect) effects.value = shown.effect;
-    if (section.open && markedEffect !== shown.effect) scrollInRow(effects, effectTiles.find(({ id }) => id === shown.effect)!.item);
+    if (section.open && effectsPart.open && markedEffect !== shown.effect) scrollInRow(effects, effectTiles.find(({ id }) => id === shown.effect)!.item);
     markedEffect = shown.effect;
     effectStrength.hidden = shown.effect === "none";
     showWithin(effectStrength, shown.effectStrength, 100);
     effectColorsRow.show(shown);
+    setText(effectsPart.querySelector("summary > span")!, effectName(shown) ?? "");
     const [filterName, nameOfEffect] = [nameOf(adjustments)?.name ?? "Your own", effectName(adjustments)];
     summarize("photo-colors", !nameOfEffect ? filterName : filterName === original.name ? nameOfEffect : `${filterName}, ${nameOfEffect}`);
     const { sample, crop, photoId = "" } = sampleNow();
     if (sample) drawLooks(sample, showPart(sample, crop), photoId, shown);
     last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y, matching, photoIds.length];
+  }
+
+  /** Only once there is something to compare. What is pressed below it stays where it is. */
+  function showCompare(isSame: boolean): void {
+    if (seeOriginal.hidden === isSame) return;
+    const panel = section.closest("aside")!, top = () => fineTune.getBoundingClientRect().top;
+    const before = fineTune.open && fineTune.contains(document.activeElement) ? top() : undefined;
+    seeOriginal.hidden = isSame;
+    if (before !== undefined) panel.scrollTop += top() - before;
   }
 
   function sampleNow(): { readonly sample?: Thumbnail; readonly crop?: PhotoCrop; readonly photoId?: string } {
@@ -288,6 +306,7 @@ export function createPhotoColorsPanel(
       if (amounts) adjustPixels(colors, width, 0, 0, amounts, place);
       put(picture, colors);
     }
+    if (!effectsPart.open) return;
     const half = Math.min(halfWidth, halfHeight);
     let around: Surroundings | undefined;
     for (const { id, picture } of effectTiles) {

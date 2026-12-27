@@ -479,7 +479,7 @@ test("the tiles read a large photo no larger than they need, and one photo at a 
 test("holding a button shows the photos as they were, for as long as it is held", async ({ page }) => {
   test.slow();
   const button = page.getByRole("button", { name: "Hold to see the original" });
-  await expect(button).toBeDisabled();
+  await expect(button).toBeHidden();
   await choose(page, "Ink");
   await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
   await button.hover();
@@ -505,7 +505,7 @@ test("holding a button shows the photos as they were, for as long as it is held"
   await expect.poll(() => colorsOf(page)).not.toContain("red");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(look(page, "Original")).toBeChecked(); // It was one step, from choosing the filter.
-  await expect(button).toBeDisabled();
+  await expect(button).toBeHidden();
 });
 
 test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {
@@ -668,7 +668,7 @@ for (const width of [320, 390])
   test(`at ${width} px, the colors of an effect are in one row below its strength`, async ({ page }) => {
     await resizeWindow(page, { width, height: 844 });
     await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
-    await part(page, "Effects").click();
+    await part(page, "Effects");
     for (const name of ["Pink light", "Two colors"]) {
       await effect(page, name).click();
       const swatches = page.locator("#effect-colors .swatches > label");
@@ -680,8 +680,6 @@ for (const width of [320, 390])
       expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBeLessThanOrEqual(width === 390 && name === "Pink light" ? 1 : 2);
       for (const box of boxes) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
     }
-    await part(page, "Fine-tune").click();
-    await expect(page.locator("#effect-colors")).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 
@@ -691,7 +689,7 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
     await resizeWindow(page, size);
     if (size.width < 500) {
       await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
-      await part(page, "Effects").click();
+      await part(page, "Effects");
     }
     for (const { name } of photoEffects) {
       await effect(page, name).click();
@@ -708,40 +706,62 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
   });
 
-test("on a phone, Filters has the filters, effects, frames and colors, each in sight at once, and Settings has the rest", async ({ page }) => {
+test("on a phone, Filters has the filters, and effects and colors in lines that open, and Settings has the rest", async ({ page }) => {
   test.slow();
-  await resizeWindow(page, { width: 360, height: 740 });
+  await resizeWindow(page, { width: 390, height: 844 });
   const tab = (name: string) => page.locator("#panel-choice").getByRole("radio", { name });
   const collage = () => page.locator("#stage").boundingBox();
-  await expect(tab("Filters")).toBeInViewport({ ratio: 1 });
+  const line = (name: string) => page.locator("#photo-colors-section .adjust > summary", { hasText: name });
   await tab("Settings").click();
-  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Collage frame/, /^Light and shadow/, /^Background/]);
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Frames/, /^Light and shadow/, /^Background/]);
   const before = await collage();
   await tab("Filters").click();
   expect(await collage()).toEqual(before);
   await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
-  await part(page, "Effects").click();
-  await expect(effect(page, "Warm light")).toBeInViewport({ ratio: 1 });
-  await expect(look(page, "Bright")).toBeHidden();
+  for (const name of ["Fine-tune", "Effects"]) // Open from the start of the test, which had more room.
+    if (await line(name).evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open)) await line(name).click();
+  await look(page, "Original").scrollIntoViewIfNeeded();
+  await expect(line("Effects")).toBeInViewport({ ratio: 1 });
+  await expect(line("Fine-tune")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#see-original")).toBeHidden();
+  await look(page, "Bright").click();
+  await expect(page.getByRole("slider", { name: "Strength", exact: true })).toBeVisible();
+  await expect(line("Effects"), "with a filter chosen").toBeInViewport({ ratio: 1 });
+
+  // With the keyboard.
+  await page.getByRole("checkbox", { name: "Match photos" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(line("Effects")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-effects").getByRole("radio")).toHaveText(["None", ...photoEffects.map(({ name }) => name)]);
   await effect(page, "Two colors").click();
-  await part(page, "Photo frame").click();
-  await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 1 });
-  await part(page, "Fine-tune").click();
+  await expect(line("Effects")).toHaveText("EffectsTwo colors");
+  await expect(page.locator("#see-original")).toBeVisible();
+  await part(page, "Fine-tune");
   await expect(slider(page, "Brightness")).toBeVisible();
-  await part(page, "Effects").click();
-  await expect(effect(page, "Two colors")).toBeInViewport({ ratio: 0.99 });
 
   // The other tabs open what they showed before, and so does this one.
-  await part(page, "Photo frame").click();
   await tab("Text").click();
   await tab("Filters").click();
-  await expect(page.locator("#frame")).toBeVisible();
+  await expect(effect(page, "Two colors")).toBeVisible();
   await pickFirst(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
-  await expect(page.locator("#frame")).toBeHidden();
   await tab("Settings").click();
   await expect(page.locator("aside > details[open] > summary")).toBeVisible();
+});
+
+test("on a phone, the first change with a slider doesn't move it", async ({ page }) => {
+  await resizeWindow(page, { width: 390, height: 844 });
+  await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+  await part(page, "Fine-tune");
+  const contrast = slider(page, "Contrast");
+  await contrast.scrollIntoViewIfNeeded();
+  await contrast.focus();
+  const { y } = (await contrast.boundingBox())!;
+  await contrast.press("ArrowRight");
+  await expect(page.locator("#see-original")).toHaveJSProperty("hidden", false);
+  expect((await contrast.boundingBox())!.y).toBeCloseTo(y, 0);
 });
 
 /** With the sliders. */
@@ -877,7 +897,11 @@ async function open(page: Page): Promise<void> {
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
 }
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
-const part = (page: Page, name: string) => page.locator("#filter-parts").getByRole("radio", { name });
+/** Opens a line of Filters. */
+async function part(page: Page, name: "Effects" | "Fine-tune"): Promise<void> {
+  const line = page.locator(name === "Effects" ? "#photo-effects-part" : "#photo-adjustments");
+  if (!(await line.evaluate((details: HTMLDetailsElement) => details.open))) await line.locator("> summary").click();
+}
 const effect = (page: Page, name: string) => page.locator("#photo-effects").getByRole("radio", { name, exact: true });
 const group = (page: Page, name: string) => page.locator("#filter-groups").getByRole("radio", { name, exact: true });
 async function choose(page: Page, name: string): Promise<void> {
