@@ -39,6 +39,30 @@ test("a photo alone chooses the size once, which is no step, and photos that com
   await expect(size(page)).toHaveText("Photo 3:2");
 });
 
+test("a photo chooses the size also when a file that came with it can't be opened", async ({ page }) => {
+  const [photo] = await generatePhotos(page, [upright]);
+  const broken = { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") };
+  for (const files of [[photo!, broken], [broken, photo!]]) {
+    await page.locator("#choose-photos").setInputFiles(files);
+    await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 30_000 });
+    await expect(size(page)).toHaveText("Photo 2:3");
+    await page.locator("#undo").click();
+    await expect(page.locator("#photo-count")).toBeHidden({ timeout: 20_000 });
+    await page.reload();
+  }
+});
+
+test("a kept collage that gets many photos offers pages, also when For you was open the last time", async ({ page }) => {
+  test.slow();
+  await add(page, [upright, wide]);
+  await group(page, "For you").click();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await add(page, Array.from({ length: 48 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 200, color: `hsl(${i * 37} 50% 50%)` })), 50);
+  await expect(page.locator("#pages-note")).toBeVisible();
+});
+
 test("a size that somebody chose stays, also after a reload", async ({ page }) => {
   await add(page, [upright]);
   await inPhotoSize(page);
@@ -83,8 +107,10 @@ test("a finished look is marked only while the collage has its light, filter or 
   await suggested(page);
   const look = shown(page).filter({ hasText: /Palm shadow|Light from a window|Shadow of a branch/ }).first();
   const name = (await look.locator("span").first().textContent())!;
+  const preset = strip(page).getByRole("radio", { name, exact: true });
   await group(page, "All").click();
-  await strip(page).getByRole("radio", { name, exact: true }).click();
+  if (!(await preset.isVisible())) await group(page, "On a surface").click(); // Some are only in their group.
+  await preset.click();
   await expect(page.locator("#preset-name")).toHaveText(name);
   await group(page, "For you").click();
   const again = strip(page).getByRole("radio", { name: new RegExp(`^${name}, `) });
