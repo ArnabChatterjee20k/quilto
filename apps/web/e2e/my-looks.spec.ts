@@ -420,7 +420,7 @@ test("a look opened on the start page waits for photos, goes with the next prese
   await page.reload();
   await expectLook(true);
 
-  const filters = page.locator("details:has(#photo-effects) > summary");
+  const filters = page.locator("#photo-colors-section > summary");
   if (!(await effect("warm-light").isVisible())) await filters.click();
   await effect("warm-light").click();
   await group(page, "All").click();
