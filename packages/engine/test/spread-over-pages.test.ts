@@ -27,8 +27,8 @@ describe("spreadOverPages", () => {
 
   it("cuts a busy day where its longest break is, before a page has three times as many photos as another", () => {
     expect(sizes(days(4, 5, 5, 12, 14), 5)).toEqual([9, 5, 12, 7, 7]);
-    const lunch = days(4, 4, 16).map((at, i) => (i < 13 ? at : at + 2 * HOUR));
-    expect(sizes(lunch, 4)).toEqual([4, 4, 5, 11]);
+    const lunch = days(4, 4, 16).map((at, i) => (i < 14 ? at : at + 2 * HOUR));
+    expect(sizes(lunch, 4)).toEqual([4, 4, 6, 10]);
     expect(sizes(days(4, 10, 10), 3)).toEqual([4, 10, 10]); // So a day may stay together.
   });
 
