@@ -24,6 +24,7 @@ import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
+import { isShown } from "./shown.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 import type { NumberField } from "./typed-number.ts";
 
@@ -167,8 +168,11 @@ export function createSettings(
     if (!section.open) return;
     cutRow();
     showFromTop(section);
+    // Where the section scrolls in itself, its name stays in sight, so it can begin at what is chosen.
+    const choices = getComputedStyle(section).overflowY === "auto" && choicesWithLine.find(([id]) => section.querySelector(`#${id} [data-checked]`)?.getClientRects().length);
+    if (choices) uncoverChosen(choices);
   }));
-  keepChosenInSight([["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]]);
+  keepChosenInSight();
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -342,28 +346,34 @@ export function showBelow(choice: Element, below: Element): void {
   panel.scrollTop += Math.max(0, Math.min(missing, most));
 }
 
-/**
- * On a computer, the setting that belongs to a choice stays at the lower edge while its own place is out of sight. Choosing scrolls
- * nothing, so that one can be tried after the other, unless that line would cover the chosen one. The line can come later than the
- * choice, but then not once the person does something else.
- */
-function keepChosenInSight(pairs: readonly (readonly [choices: string, setting: string])[]): void {
+/** The choices of a section, each with the setting that stays at its lower edge on a computer while its own place is further down. */
+const choicesWithLine = [["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]] as const;
+
+/** Scrolls as far as the chosen one lies behind the setting that stays at the edge, or behind the edge itself. */
+function uncoverChosen([choicesId, id]: (typeof choicesWithLine)[number]): void {
+  const chosen = document.querySelector(`#${choicesId} [data-checked]`), line = document.getElementById(id)!;
+  if (!chosen || !isShown(chosen)) return;
+  const { panel, bottom } = sightOf(chosen), { top } = line.getBoundingClientRect();
+  const edge = isShown(line) && getComputedStyle(line).position === "sticky" ? Math.min(top, bottom) : bottom;
+  panel.scrollTop += Math.max(0, chosen.getBoundingClientRect().bottom + ROOM_ABOVE - edge);
+}
+
+/** Choosing scrolls nothing, so that one can be tried after the other, unless that line would cover the chosen one. The line can come later than the choice, but then not once the person does something else. */
+function keepChosenInSight(): void {
   let awaited: string | undefined;
   for (const type of ["pointerdown", "wheel", "keydown"]) addEventListener(type, () => (awaited = undefined), { capture: true, passive: true });
-  for (const [choicesId, id] of pairs) {
-    const [choices, setting] = [document.getElementById(choicesId)!, document.getElementById(id)!];
+  for (const pair of choicesWithLine) {
+    const [choicesId, id] = pair, line = document.getElementById(id)!;
     const uncover = () => requestAnimationFrame(() => setTimeout(() => { // After the section has its new height.
-      const chosen = choices.querySelector("[data-checked]")?.getBoundingClientRect();
-      if (awaited !== id || !chosen || !setting.checkVisibility() || getComputedStyle(setting).position !== "sticky") return;
+      if (awaited !== id || !isShown(line) || getComputedStyle(line).position !== "sticky") return;
       awaited = undefined;
-      const line = setting.getBoundingClientRect();
-      if (chosen.bottom > line.top && chosen.top < line.bottom) sightOf(setting).panel.scrollTop += chosen.bottom + ROOM_ABOVE - line.top;
+      uncoverChosen(pair);
     }));
-    choices.addEventListener("valuechange", () => {
+    document.getElementById(choicesId)!.addEventListener("valuechange", () => {
       awaited = id;
       uncover();
     });
-    new ResizeObserver(() => awaited === id && uncover()).observe(setting);
+    new ResizeObserver(() => awaited === id && uncover()).observe(line);
   }
 }
 

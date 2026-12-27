@@ -1287,11 +1287,11 @@ const noteOpened = listenForBack([
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", () => {
   // What somebody has open beside the collage stays in sight below it. The layouts are open from the start.
-  const section = document.querySelector<HTMLElement>("aside > details[open]"), open = section?.id ?? "", isShown = (document.body.dataset.panel ?? "presets") !== "presets";
+  const section = document.querySelector<HTMLElement>("aside > details[open]"), open = section?.id ?? "", isPanelShown = (document.body.dataset.panel ?? "presets") !== "presets";
   const inUse = document.activeElement, isWriting = inUse?.matches("textarea, input:not([type=range], [type=checkbox], [type=color])");
   if (phone.matches && isWriting && inUse!.closest("#presets")) showPanel("presets");
-  else if (phone.matches && (isShown || (open && open !== "layout-section") || (isWriting && inUse!.closest("aside")))) showPanel(panelOf[open] ?? "settings");
-  if (section?.checkVisibility()) showFromTop(section);
+  else if (phone.matches && (isPanelShown || (open && open !== "layout-section") || (isWriting && inUse!.closest("aside")))) showPanel(panelOf[open] ?? "settings");
+  if (section && isShown(section)) showFromTop(section);
   noteOpened();
 });
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);

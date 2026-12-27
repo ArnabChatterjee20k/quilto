@@ -1,3 +1,5 @@
+import { isShown } from "./shown.ts";
+
 /** What can be cut by the lower edge. */
 const PARTS = "[role=radio], button, label, summary, p, h2, .row, input";
 /** What stays at the lower edge and covers what is behind it, while its own place is further down. */
@@ -20,13 +22,13 @@ export function keepRowsCut(panel: HTMLElement): () => void {
     if (!isInItself || section.scrollHeight <= height + 1) return;
     if (scrollTop > 0) section.scrollTop = 0; // It is about what shows before anybody scrolls.
     const start = section.getBoundingClientRect().top + section.clientTop;
-    const lines = [...section.querySelectorAll<HTMLElement>(LINES)].filter((line) => line.checkVisibility() && getComputedStyle(line).position === "sticky");
+    const lines = [...section.querySelectorAll<HTMLElement>(LINES)].filter((line) => isShown(line) && getComputedStyle(line).position === "sticky");
     const covered = Math.max(0, ...lines.map((line) => line.getBoundingClientRect()).filter(({ bottom }) => Math.abs(bottom - start - height) < 2).map(({ height }) => height));
     const edge = height - covered;
     let last = { top: 0, bottom: 0 };
     let isCut = false;
     for (const part of section.querySelectorAll<HTMLElement>(PARTS)) {
-      if (lines.some((line) => line.contains(part)) || part.parentElement === section || !part.checkVisibility()) continue;
+      if (lines.some((line) => line.contains(part)) || part.parentElement === section || !isShown(part)) continue;
       const box = part.getBoundingClientRect(), top = box.top - start, bottom = box.bottom - start;
       if (box.height < 2 * SEEN) continue;
       if (top < edge - SEEN && bottom > edge + SEEN) isCut = true;

@@ -4620,7 +4620,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
   background: var(--panel);
 }
 
-/* On a computer the names of all sections stay in sight, and the open one scrolls in itself. */
+/* On a computer the names of all sections stay in sight, and the open one scrolls in itself. Older browsers let several be open, which would leave none of them any room. */
 @media (width >= 880px) and (height > 520px) {
   aside {
     display: flex;
@@ -4636,7 +4636,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
     flex: none;
   }
 
-  aside > details[open] > summary {
+  aside:not(:has(> details[open] ~ details[open])) > details[open] > summary {
     position: sticky;
     z-index: 2;
     top: 0;
@@ -4650,7 +4650,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
   }
 
   /* What belongs to the choice above it stays at the lower edge while its own place is further down. So choosing needn't scroll. */
-  :is(#filter-strength, #effect-strength, #light-strength, #collage-frame-width, #to-border):not([hidden]) {
+  aside:not(:has(> details[open] ~ details[open])) :is(#filter-strength, #effect-strength, #light-strength, #collage-frame-width, #to-border):not([hidden]) {
     position: sticky;
     z-index: 1;
     bottom: 0;
@@ -4660,7 +4660,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
     background: var(--panel);
   }
 
-  :is(#filter-strength, #effect-strength, #light-strength, #collage-frame-width, #to-border)::before {
+  aside:not(:has(> details[open] ~ details[open])) :is(#filter-strength, #effect-strength, #light-strength, #collage-frame-width, #to-border)::before {
     content: "";
     position: absolute;
     inset: -10px 0 100%;
@@ -4698,7 +4698,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
 
   /* With larger letters it needs a higher window, or too little of the open one would be left. */
   @media (height >= 42.5rem) {
-    aside > details[open] {
+    aside:not(:has(> details[open] ~ details[open])) > details[open] {
       flex: 0 1 auto;
       min-height: 0;
       overflow-y: auto;
