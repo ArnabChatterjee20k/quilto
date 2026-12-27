@@ -545,6 +545,9 @@ export function createTextPicking(
     editing.endDrag();
     if (!isSticker(thing)) {
       letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? thing : one)));
+      const now = storedText(thing.id);
+      // Out of its strip it got a box, which it loses again beside the photos.
+      if (now && thing.titleAt && !now.titleAt && thing.backing.kind === "none" && now.backing.kind !== "none") gotUnderneath.set(thing.id, { was: ownLook(thing), given: ownLook(now) });
       void letBeRead(thing.id);
     }
     requestFrame();
