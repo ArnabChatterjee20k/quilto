@@ -1,4 +1,4 @@
-import { cropBesideFaces, overCutShare, photoArea, placeOverCut } from "@quilto/engine";
+import { coverCrop, cropBesideFaces, overCutShare, photoArea, placeOverCut } from "@quilto/engine";
 import type { Collage, FaceBox, Photo, PhotoCrop, RoomForTitles, TilePlacements } from "@quilto/engine";
 import { insideOf, marginFor, pixelsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -80,6 +80,25 @@ export function isFaceCut(edge: PhotoAtEdge, choices: CollageChoices, known: Kno
   const photo = known.photoOf(edge.photoId), faces = known.facesOf(edge.photoId) ?? [];
   const crop = cropAsShown(edge, choices, faces);
   return photo !== undefined && cropAtEdge(photo, crop, choices, edge, faces, choices.photoStyle) === undefined;
+}
+
+/** Less of a face than this isn't seen, or isn't missed. */
+const HARDLY = 0.02;
+
+/** Which half of a photo with a cut face shows only a part of one, when the other half looks right. The first is on the page where it begins. */
+export function halfWithCutFace(edge: PhotoAtEdge, choices: CollageChoices, known: KnownPhotos): "first" | "next" | undefined {
+  const photo = known.photoOf(edge.photoId), faces = known.facesOf(edge.photoId) ?? [];
+  if (!photo) return undefined;
+  const [, , across, height] = placeOf(choices, edge).first;
+  const area = photoArea(across, height, 0, choices.photoStyle.frame, "rectangle");
+  const [left, , width] = coverCrop(photo.width, photo.height, area.width, area.height, cropAsShown(edge, choices, faces), "rectangle");
+  const [start, half] = [left / photo.width, width / photo.width / 2];
+  const [first, next] = [start, start + half].map((from) => faces.some((face) => {
+    const [begin, end] = [Math.max(0, face.x), Math.min(1, face.x + face.width)];
+    const seen = (Math.min(end, from + half) - Math.max(begin, from)) / (end - begin);
+    return seen > HARDLY && seen < 1 - HARDLY;
+  })) as [boolean, boolean];
+  return first === next ? undefined : first ? "first" : "next";
 }
 
 bringOverCut({ roomAtEdges, placedAtEdges, cropAtEdge });

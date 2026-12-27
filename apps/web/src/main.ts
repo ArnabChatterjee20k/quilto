@@ -1230,8 +1230,15 @@ const edgeNote = laterTool<EdgeNote>(({ createEdgeNote }) => createEdgeNote({
   find() {
     const { choices } = editing;
     const { left, right } = edgesOf(choices);
-      const [open, isOn] = [openPageIndex(choices), (edge: PhotoAtEdge) => ({ photoId: edge.photoId, isFaceCut: tools().isFaceCut(edge, choices, knownPhotos) })];
-    return [...(right ? [{ ...isOn(right), page: open + 1, isOpenPage: true }] : []), ...(left ? [{ ...isOn(left), page: open, isOpenPage: false }] : [])];
+    const open = openPageIndex(choices) + 1;
+    /** `page` is where the photo begins. */
+    const lookAt = (edge: PhotoAtEdge | undefined, page: number) => {
+      if (!edge) return [];
+      const [isFaceCut, isOpenPage] = [tools().isFaceCut(edge, choices, knownPhotos), page === open];
+      const half = isFaceCut ? tools().halfWithCutFace(edge, choices, knownPhotos) : undefined;
+      return [{ photoId: edge.photoId, page, isOpenPage, isFaceCut, ...(half && (half === "first") !== isOpenPage && { onlyOnPage: half === "first" ? page : page + 1 }) }];
+    };
+    return [...lookAt(right, open), ...lookAt(left, open - 1)];
   },
   keepOnItsPage({ page }) {
     editing.change(tools().KEEP_ON_PAGE, tools().withoutPhotoOver(editing.choices, page - 1));
