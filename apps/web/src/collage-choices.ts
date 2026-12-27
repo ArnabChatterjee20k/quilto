@@ -237,6 +237,23 @@ export function frameIn({ collageFrame, frameWords, background }: Pick<CollageCh
   return collageFrame ? drawnFrame(collageFrame, frameWords, background) : undefined;
 }
 
+/** What a collage begins with for a single photo. */
+const sizesForOne = ["Photo 3:2", "Square", "Post 4:5", "Post 5:4", "Photo 2:3"];
+/** Only for a photo of which those would show less than `LEAST_SHOWN`, such as a panorama. */
+const sizesForLong = ["Wide 16:9", "Story 9:16", "Banner 2:1", "Banner 1:2"];
+const LEAST_SHOWN = 0.8;
+
+/** The one that cuts off least of the photo. */
+export function sizeForPhoto({ width, height }: CanvasSize): ChosenSize {
+  const shown = (name: string) => {
+    const canvas = canvasSizes[name]!, ratio = (canvas.width * height) / (canvas.height * width);
+    return Math.min(ratio, 1 / ratio);
+  };
+  const bestOf = (names: readonly string[]) => names.reduce((best, name) => (shown(name) > shown(best) ? name : best));
+  const usual = bestOf(sizesForOne);
+  return shown(usual) < LEAST_SHOWN ? bestOf([usual, ...sizesForLong]) : usual;
+}
+
 /** The paper that a size is made for, in cm. Sizes in pixels have none. */
 export function sheetOf(size: ChosenSize): CanvasSize | undefined {
   if (typeof size === "string") return sheets[size];

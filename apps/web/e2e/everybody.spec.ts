@@ -3,9 +3,10 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
 import { captionInk } from "./caption-ink.ts";
-import { holdFaceFinder } from "./face-finder.ts";
+import { holdFaceFinder, photosWithFaces } from "./face-finder.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import { edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { kept } from "./kept.ts";
@@ -58,23 +59,6 @@ async function skinCovered(page: Page): Promise<number> {
   };
   const free = await seen(false);
   return free - (await seen(true));
-}
-
-/** Of the kept ones. */
-function photosWithFaces(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    const database = await new Promise<IDBDatabase>((resolve) => {
-      const request = indexedDB.open("quilto");
-      request.onsuccess = () => resolve(request.result);
-    });
-    const all = await new Promise<unknown[]>((resolve) => {
-      const request = database.transaction("pictures").objectStore("pictures").getAll();
-      request.onsuccess = () => resolve(request.result);
-    });
-    database.close();
-    const texts = await Promise.all(all.map((picture) => (picture instanceof Blob ? picture.text() : "")));
-    return texts.filter((text) => text.includes('"faces":[{')).length;
-  });
 }
 
 /** The photos of the kept collage, those in wide places, and those of a shape as they are read. */
@@ -416,6 +400,7 @@ test("a caption goes off a face as soon as that is found, on screen and in the s
   const bringFaceFinder = await holdFaceFinder(page);
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 600, height: 800, face: [0.5, 0.62, 0.4] }]));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await inPhotoSize(page);
   const mouthOnScreen = async () => mouthIn(page, await page.locator("#stage").screenshot());
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -913,7 +898,7 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
 for (const isChanged of [false, true])
   test(isChanged ? "photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
     const bringFaceFinder = await holdFaceFinder(page);
-    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "portrait.jpg", width: 900, height: 1200, color: "hsl(200 45% 60%)", face: [0.5, 0.3, 0.2] }]));
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "far apart.jpg", width: 2400, height: 900, color: "hsl(200 45% 60%)", faces: [[0.08, 0.5, 0.045], [0.92, 0.5, 0.045]] }]));
     await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
     if (isChanged) {
       await choosePreset(page, "Gallery");

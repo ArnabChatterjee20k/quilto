@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { startingFrame } from "../src/collage-frame.ts";
-import { finishedWith, finishesFor } from "../src/finished-looks.ts";
+import { finishedWith, finishesFor, hasFinish } from "../src/finished-looks.ts";
 import type { Finish } from "../src/finished-looks.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 
@@ -30,6 +30,15 @@ describe("finished looks", () => {
     const looks = all.flatMap((suggested) => [...finishesFor(suggested).values()]);
     expect(new Set(looks.map(({ words }) => words)).size).toBeGreaterThan(8);
     for (const finish of looks) for (const { background } of collagePresets) if (typeof background !== "string") expect(finishedWith(finish, startingChoices, { background })).toBeDefined();
+  });
+
+  it("are in the collage only with all of it", () => {
+    for (const [i, finish] of ([filter, light, frame] as Finish[]).entries()) {
+      expect(hasFinish(finish, startingChoices)).toBe(false);
+      const chosen = { ...startingChoices, ...finishedWith(finish, startingChoices, {}) };
+      expect([filter, light, frame].map((other) => hasFinish(other!, chosen))).toEqual([0, 1, 2].map((place) => place === i));
+    }
+    expect(hasFinish(light!, { ...startingChoices, lightAndShadow: startingLight("window") })).toBe(false);
   });
 
   it("replace nothing that the person chose, only what a look brought", () => {

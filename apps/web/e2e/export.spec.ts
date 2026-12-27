@@ -16,6 +16,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { openAllFonts } from "./fonts.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -215,6 +216,7 @@ test("a saved picture shows the faces that the screen shows", async ({ page }) =
   const [topColor, color] = ["#d02020", "#2050d0"];
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
+  await inPhotoSize(page);
   await page.getByRole("radio", { name: "Grid" }).click();
   await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
@@ -227,6 +229,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
   const [topColor, color] = ["#d02020", "#2050d0"];
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
+  await inPhotoSize(page);
   await page.getByRole("radio", { name: "Grid" }).click();
   await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
@@ -323,6 +326,7 @@ test("a title is saved in its strip, and photos beside it as they are on screen"
 test("a text whose font can't be loaded is saved as it is on screen, and that is said", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 900, height: 700, color: "#305080" }]));
+  await inPhotoSize(page);
   await page.route(/fonts?.*woff2|montserrat.*woff2/, (route) => route.abort());
   await page.locator("#text-section > summary").click();
   await page.locator("#add-text").click();
@@ -470,6 +474,7 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
       page.setDefaultTimeout(20_000);
     }
     await choose(page, await generatePhotos(page, [{ name: "red.jpg", width: 1600, height: 1200, color: "#d02020" }]));
+    await inPhotoSize(page);
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     await page.getByRole("radio", { name: kind === "photo" ? "Photo" : "Image", exact: true }).click();
     if (kind === "photo") await page.locator("#background-choices input").first().check();
@@ -1217,7 +1222,7 @@ test.describe("on a touch screen", () => {
       await page.getByRole("button", { name: "Dismiss" }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused(); // Export is hidden here.
-      await choose(page, await generatePhotos(page, photos.slice(0, 1)));
+      await choose(page, await generatePhotos(page, [{ name: "e.jpg", width: 900, height: 600, color: "#e06090" }]));
       // The next save is about the new collage again.
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toContainText("Saving your collage.");
@@ -2101,6 +2106,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator("#empty")).toBeVisible();
     await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]));
     await expect(page.locator("#status")).toContainText("Added");
+    await inPhotoSize(page);
     await page.getByRole("radio", { name: "Grid" }).click();
     const letDraw = await holdSaving(page);
     await prepare(page, "PNG");

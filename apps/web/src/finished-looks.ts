@@ -58,8 +58,15 @@ export function finishesFor(suggested: readonly SuggestedPreset[]): ReadonlyMap<
 /** What it changes on top of the preset's own `changes`. Undefined while it couldn't show, or when it would replace what the person chose. */
 export function finishedWith(finish: Finish, choices: CollageChoices, changes: Partial<CollageChoices>): Partial<CollageChoices> | undefined {
   if (choices.keepBackground) return undefined;
-  const part = ({ filter: "adjustments", light: "lightAndShadow", frame: "collageFrame" } as const)[finish.kind];
+  const part = partOf[finish.kind];
   if (!isSame(choices[part], startingChoices[part]) && !choices.fromLook.includes(part)) return undefined;
-  const brought = finish.kind === "frame" ? { collageFrame: startingFrame(finish.frame, changes.background ?? choices.background) } : finish.kind === "filter" ? { adjustments: photoFilters.find(({ id }) => id === finish.filterId)!.adjustments } : { lightAndShadow: startingLight(finish.shade) };
-  return { ...brought, fromLook: [...(changes.fromLook ?? []), part] };
+  return { [part]: broughtBy(finish, changes.background ?? choices.background), fromLook: [...(changes.fromLook ?? []), part] };
 }
+
+const partOf = { filter: "adjustments", light: "lightAndShadow", frame: "collageFrame" } as const;
+
+const broughtBy = (finish: Finish, background: CollageChoices["background"]) =>
+  finish.kind === "frame" ? startingFrame(finish.frame, background) : finish.kind === "filter" ? photoFilters.find(({ id }) => id === finish.filterId)!.adjustments : startingLight(finish.shade);
+
+/** Whether the collage has all that it brings. */
+export const hasFinish = (finish: Finish, choices: CollageChoices): boolean => isSame(choices[partOf[finish.kind]], broughtBy(finish, choices.background));

@@ -58,7 +58,7 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
   readonly count?: number;
   /** Shown already, so they stay the first ones. */
   readonly first?: readonly SuggestedPreset[];
-  /** The collage has it already, so it isn't among the first six. */
+  /** The collage has it already, so it isn't suggested. */
   readonly chosenId?: string | null;
   /** False while nobody knows of faces and colors. Then none is suggested that would often cut faces, or that is made from the colors. */
   readonly isLookedAt?: boolean;
@@ -78,7 +78,7 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
     let bestFit = -Infinity;
     const beside = [...chosen.slice(0, SUGGESTED_AT_ONCE), ...chosen.slice(Math.max(SUGGESTED_AT_ONCE, chosen.length - (chosen.length % SUGGESTED_AT_ONCE)))];
     for (const candidate of candidates) {
-      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst) || (chosen.length < SUGGESTED_AT_ONCE && candidate.preset.id === chosenId)) continue;
+      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst) || candidate.preset.id === chosenId) continue;
       const fit = candidate.fit - beside.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
       if (fit > bestFit) [best, bestFit] = [candidate, fit];
     }

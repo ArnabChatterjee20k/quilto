@@ -752,6 +752,32 @@ test("on a phone, Filters has the filters, and effects and colors in lines that 
   await expect(page.locator("aside > details[open] > summary")).toBeVisible();
 });
 
+test("on a phone, Move and resize after Colors leads to the settings of the photo, and no tab is empty when something else opens", async ({ page }) => {
+  test.slow();
+  await resizeWindow(page, { width: 390, height: 844 });
+  const tab = (name: string) => page.locator("#panel-choice").getByRole("radio", { name, exact: true });
+  await tab("Text").click();
+  await page.locator("#add-title").click();
+  await page.locator("#text-words").fill("Us");
+  await expect(page.locator("#text-ring")).toBeVisible();
+  const title = (await page.locator("#text-ring").boundingBox())!;
+  await page.locator("#text-toolbar [data-text=done]").click();
+  await tab("Filters").click();
+  await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2);
+  await expect(tab("Text")).toBeChecked();
+  await expect(page.locator("#text-words")).toBeInViewport();
+  await page.locator("#text-toolbar [data-text=done]").click();
+
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(tab("Filters")).toBeChecked();
+  await page.getByRole("button", { name: "Move and resize" }).click();
+  await expect(tab("Settings")).toBeChecked();
+  await expect(page.locator("#layout")).toBeInViewport();
+  await tab("Filters").click();
+  await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
+});
+
 test("on a phone, the first change with a slider doesn't move it", async ({ page }) => {
   await resizeWindow(page, { width: 390, height: 844 });
   await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();

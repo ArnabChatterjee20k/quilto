@@ -15,6 +15,7 @@ import { adjusting } from "./adjusting.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { inPhotoSize } from "./photo-size.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -216,7 +217,7 @@ for (const isLost of [false, true]) {
 
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
-    { name: "turned.jpg", width: 800, height: 600, topColor: "#d02020", color: "#2050d0", orientation: 6 },
+    { name: "turned.jpg", width: 800, height: 1200, topColor: "#d02020", color: "#2050d0", orientation: 6 },
   ]));
   await importFinished(page, "1 photo");
   const { x, y, width } = await wholeCanvas(page);
@@ -419,7 +420,7 @@ test("focus stays on something visible when the control that had it goes away", 
 });
 
 test("zoom and arrow keys before there are photos don't change how the first ones open", async ({ page }) => {
-  const photos = await solidPhotos(page, [[400, 400]]);
+  const photos = await solidPhotos(page, [[600, 400]]);
   const spoilView = async () => {
     for (const key of ["-", "-", "-", "ArrowRight", "ArrowDown"]) await page.keyboard.press(key);
     await nextFrame(page);
@@ -510,7 +511,7 @@ test("zooming keeps what is under the cursor in place, and 0 fits the canvas aga
 });
 
 test("dragging beside the photos or with the middle button pans, and resizing the window only refits an untouched view", async ({ page }) => {
-  await choose(page, await solidPhotos(page, [[400, 400]]));
+  await choose(page, await solidPhotos(page, [[600, 400]]));
   await importFinished(page, "1 photo");
   const fitted = await zoomLevel(page);
   await page.setViewportSize({ width: 1000, height: 500 });
@@ -2674,7 +2675,7 @@ test("three groups of presets or more are in sight in a window of any width, als
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
   await watchPictures(page);
   await page.evaluate(() => window.letFilesDecode());
-  await choose(page, await solidPhotos(page, [[100, 100]])); // So small that the collage needs no sharper copy.
+  await choose(page, await solidPhotos(page, [[150, 100]])); // So small that the collage needs no sharper copy.
   await importFinished(page, "1 photo");
   const drawn = await countPreviews(page);
   expect(await photoColorIn(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
@@ -2785,7 +2786,7 @@ test("a preset chosen while previews still wait for a pause has the colors from 
 });
 
 test("previews still get drawn after the graphics card was gone for a moment", async ({ page }) => {
-  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await choose(page, await solidPhotos(page, [[300, 200]]));
   await importFinished(page, "1 photo");
   await allPreviewsDrawn(page);
   await openSection(page, "Size");
@@ -2973,7 +2974,7 @@ test("during an import, previews follow Shuffle, but not a photo that arrives am
 });
 
 test("previews wait for a pause between changes", async ({ page }) => {
-  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await choose(page, await solidPhotos(page, [[300, 200]]));
   await importFinished(page, "1 photo");
   await openSection(page, "Size");
   const drawn = await countPreviews(page);
@@ -2989,7 +2990,7 @@ test("previews wait for a pause between changes", async ({ page }) => {
 });
 
 test("previews in sight are drawn first, others once they come near or nobody does anything", async ({ page }) => {
-  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await choose(page, await solidPhotos(page, [[300, 200]]));
   await importFinished(page, "1 photo");
   await openSection(page, "Size");
   await allPreviewsDrawn(page);
@@ -3033,7 +3034,7 @@ test("previews in sight are drawn first, others once they come near or nobody do
 
 test("on a phone, previews are only drawn while they show", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
-  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await choose(page, await solidPhotos(page, [[300, 200]]));
   await importFinished(page, "1 photo");
   const drawn = await countPreviews(page);
   await showSettings(page);
@@ -6334,7 +6335,9 @@ test.describe("on a phone", () => {
 
 test("a photo is moved and zoomed inside its frame, each time as one undo step", async ({ page }) => {
   await startWithTallPhotos(page, 1, 1200);
-  const undo = page.getByRole("button", { name: "Undo" });
+  await inPhotoSize(page);
+  await page.locator("#collage").focus();
+  const undo = page.getByRole("button", { name: "Undo" }), stepBefore = (await undo.getAttribute("title"))!;
   const zoom = page.getByRole("slider", { name: "Photo zoom" });
   const { frame, whole } = await startCropping(page);
   await expectColors(page, [[middleOf(frame), TOP]]);
@@ -6381,7 +6384,7 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
     expect((await boxOf(page, "#crop-whole")).width).toBeCloseTo(width, 0);
   }
   expect(await boxOf(page, "#crop-whole")).toEqual(whole);
-  await expect(undo).toHaveAttribute("title", "Undo: Grid layout");
+  await expect(undo).toHaveAttribute("title", stepBefore);
   await expect(page.locator("#reset-crop")).toBeDisabled();
 
   await page.keyboard.press("Control+Shift+z");
@@ -6830,6 +6833,7 @@ test("a photo doesn't move to its face while it is being cropped", async ({ page
   const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
+  await inPhotoSize(page);
   await asked;
   await page.locator("#collage").focus();
   const { frame, whole } = await startCropping(page);
@@ -6869,6 +6873,7 @@ for (const [way, key, focus] of [["the slider", "ArrowRight", "#crop-toolbar inp
 test("the slider takes a zoom back without leaving a crop", async ({ page }) => {
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
+  await inPhotoSize(page);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   const ring = await boxOf(page, "#picked-ring");
