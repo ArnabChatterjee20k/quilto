@@ -19,8 +19,7 @@ const own = globalThis as unknown as {
     claim(): Promise<void>;
     matchAll(options: { type: "window"; includeUncontrolled: true }): Promise<readonly { readonly url: string; readonly frameType: string }[]>;
   };
-  skipWaiting(): Promise<void>;
-  addEventListener(type: "install" | "activate", listener: (event: Lasting) => void): void;
+  addEventListener(type: "activate", listener: (event: Lasting) => void): void;
   addEventListener(type: "fetch", listener: (event: Asking) => void): void;
   addEventListener(type: "message", listener: (event: Lasting & MessageEvent<KeepRequest>) => void): void;
 };
@@ -42,7 +41,8 @@ const TOO_LONG_MS = 5000;
 const page = own.registration.scope;
 const assets = `${page}assets/`;
 
-own.addEventListener("install", () => void own.skipWaiting());
+// While a page of an earlier version is open, the worker of that one goes on answering, for all pages. It does so as this one would. Taking its
+// place at once would never end in Safari. A page's message reaches this one all the same.
 own.addEventListener("activate", (event) => event.waitUntil(own.clients.claim()));
 
 own.addEventListener("fetch", (event) => {
@@ -85,6 +85,12 @@ async function readFile(event: Asking): Promise<Response> {
   }
 }
 
+/** For what is kept while the room turns out to be needed. */
+async function keepIfRoom(address: string, answer: Response): Promise<void> {
+  if (!isRoomForPhotos) await keep(address, answer);
+  if (isRoomForPhotos) await caches.delete(CACHE);
+}
+
 /** Keeps all of a version before its page, so that there is never a page without its files. */
 async function keepVersion(loaded: readonly string[]): Promise<void> {
   const { quota, usage } = await navigator.storage.estimate();
@@ -99,10 +105,10 @@ async function keepVersion(loaded: readonly string[]): Promise<void> {
     if (!files.has(name) || await keptAnswer(assets + name)) continue;
     const file = await fetch(assets + name, { priority: "low" });
     if (!isRight(file, assets + name) || isRoomForPhotos) return;
-    await keep(assets + name, file);
+    await keepIfRoom(assets + name, file);
   }
   if (isRoomForPhotos) return;
-  await keep(page, new Response(text, { headers: { "content-type": "text/html; charset=utf-8" } }));
+  await keepIfRoom(page, new Response(text, { headers: { "content-type": "text/html; charset=utf-8" } }));
   // A page of an earlier version can still need its files.
   const open = await own.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (open.filter(({ url, frameType }) => frameType === "top-level" && url.startsWith(page)).length > 1 || isRoomForPhotos) return;
@@ -117,11 +123,7 @@ const isRight = (answer: Response, address: string) =>
 
 const withoutSearch = (url: string) => url.replace(/[?#].*/, "");
 
-async function keep(address: string, answer: Response): Promise<void> {
-  const cache = await caches.open(CACHE);
-  await cache.put(address, answer);
-  if (isRoomForPhotos) await caches.delete(CACHE); // It was needed meanwhile.
-}
+const keep = async (address: string, answer: Response) => (await caches.open(CACHE)).put(address, answer);
 
 /** Only beside a version that is kept. Else there was no room. */
 async function keepMore(address: string, answer: Response): Promise<void> {
