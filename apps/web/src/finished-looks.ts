@@ -20,6 +20,7 @@ const frame = (frame: CollageFrame["kind"], words: string): Finish => ({ kind: "
 
 /** What goes with the presets of a group. */
 const finishes: Readonly<Record<PresetGroup, Readonly<Record<Finish["kind"], readonly Finish[]>>>> = {
+  "On a surface": { filter: [filter("album", "Like an old album"), filter("warm", "Warm filter")], light: [light("palm", "Palm shadow, warm light"), light("window", "Light from a window"), light("branch", "Shadow of a branch")], frame: [frame("line", "With a thin line around"), frame("border", "With a white border")] },
   Calm: { filter: [filter("black-and-white", "All in black and white"), filter("soft", "Soft filter")], light: [light("palm", "Palm shadow, warm light"), light("window", "Light from a window"), light("branch", "Shadow of a branch")], frame: [frame("wood", "In a wooden frame"), frame("line", "With a thin line around"), frame("print", "Like one large print")] },
   Colorful: { filter: [filter("vivid", "Vivid filter"), filter("postcard", "Postcard filter")], light: [light("monstera", "Leaf shadow, warm light"), light("palm", "Palm shadow, warm light")], frame: [frame("mac", "In a Mac window"), frame("border", "With a white border"), frame("print", "Like one large print")] },
   Dark: { filter: [filter("matinee", "Matinee film filter"), filter("ink", "Black and white, like ink")], light: [light("blinds", "Light through blinds"), light("window", "Light from a window")], frame: [frame("double", "With a double line around"), frame("border", "With a white border")] },
@@ -31,7 +32,7 @@ const presets = new Map(collagePresets.map((preset) => [preset.id, preset]));
 const placeOf = new Map(collagePresets.map(({ id }, place) => [id, place]));
 /** Which groups each looks best with, the best first. */
 const groupsFor: Readonly<Record<Finish["kind"], readonly PresetGroup[]>> = {
-  light: ["Calm", "Handmade", "Occasions", "Colorful", "Dark"], frame: ["Colorful", "Dark", "Calm", "Handmade", "Occasions"], filter: ["Handmade", "Dark", "Calm", "Occasions", "Colorful"],
+  light: ["On a surface", "Calm", "Handmade", "Occasions", "Colorful", "Dark"], frame: ["Colorful", "Dark", "Calm", "Handmade", "Occasions", "On a surface"], filter: ["Handmade", "Dark", "On a surface", "Calm", "Occasions", "Colorful"],
 };
 
 /** After the first six, three of each six bring more: a light, a frame around the collage and a filter. By preset. */

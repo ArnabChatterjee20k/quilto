@@ -37,7 +37,7 @@ function started(count: number) {
     },
     findFacesSooner: (photoIds) => state.sooner.push(photoIds),
     foundFacesOf: (id) => state.faces(id),
-  }, () => [], () => state.isInUse, onReady);
+  }, () => [], () => "gallery", () => state.isInUse, onReady);
   return { ids, state, onReady, suggestions };
 }
 
@@ -126,6 +126,7 @@ test("six are there at once without a face, a date or a color, and the others co
   suggestions.goOn(ids);
   const first = suggestions.first!;
   expect(new Set(first.map(({ presetId }) => presetId)).size).toBe(6);
+  expect(first.map(({ presetId }) => presetId)).not.toContain("gallery"); // The collage has it already.
   expect(asked).toEqual([]);
   state.isInUse = false;
   state.faces = () => [face, face, face]; // Others would fit better now.

@@ -54,10 +54,12 @@ const SAME_REASON = 0.7;
  * Presets that fit these photos, the best first, and each with another reason where there are enough. They differ in layout and background, so
  * that they are a real choice: from the first six, and from those of the same six after them. More of them never change the ones before. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
  */
-export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = SUGGESTED_AT_ONCE, first = [], isLookedAt = true, isGood = (id) => !notYetGood.has(id) }: {
+export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = SUGGESTED_AT_ONCE, first = [], chosenId, isLookedAt = true, isGood = (id) => !notYetGood.has(id) }: {
   readonly count?: number;
   /** Shown already, so they stay the first ones. */
   readonly first?: readonly SuggestedPreset[];
+  /** The collage has it already, so it isn't among the first six. */
+  readonly chosenId?: string | null;
   /** False while nobody knows of faces and colors. Then none is suggested that would often cut faces, or that is made from the colors. */
   readonly isLookedAt?: boolean;
   readonly isGood?: (presetId: string) => boolean;
@@ -65,7 +67,7 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
   if (photos.length === 0) return [];
   const known = factsOf(photos, colors);
   const candidates = presetsInOrder.filter(({ id, background }) => isGood(id) && (isLookedAt || typeof background !== "string")).flatMap((preset, place) => {
-    const general = generalFit(preset, isLookedAt ? known : { ...known, withGroups: 0.5 });
+    const general = generalFit(preset, isLookedAt ? known : { ...known, withFaces: 0.5, withGroups: 0.5 });
     // Among equals, the one that is shown earlier.
     return reasonsFor(preset, known).map(({ reason, fit }) => ({ preset, reason, fit: fit + general - place * 0.001 }));
   });
@@ -76,7 +78,7 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
     let bestFit = -Infinity;
     const beside = [...chosen.slice(0, SUGGESTED_AT_ONCE), ...chosen.slice(Math.max(SUGGESTED_AT_ONCE, chosen.length - (chosen.length % SUGGESTED_AT_ONCE)))];
     for (const candidate of candidates) {
-      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst)) continue;
+      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst) || (chosen.length < SUGGESTED_AT_ONCE && candidate.preset.id === chosenId)) continue;
       const fit = candidate.fit - beside.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
       if (fit > bestFit) [best, bestFit] = [candidate, fit];
     }
@@ -194,7 +196,7 @@ function findBackdrop(background: CollagePreset["background"]): Backdrop {
 }
 function colorsIn(background: Background): (readonly [color: readonly [number, number, number, ...number[]], weight: number])[] {
   switch (background.kind) {
-    case "solid": return [[background.color, 1]];
+    case "solid": case "surface": return [[background.color, 1]];
     case "pattern": return [[background.color, 0.7], [background.shapeColor, 0.3]];
     case "mesh": return background.points.map(({ color }) => [color, 1]);
     case "linear-gradient": case "radial-gradient": return background.stops.map(({ color }) => [color, 1]);
@@ -217,6 +219,7 @@ function generalFit(preset: CollagePreset, { count, withFaces, withGroups, light
   // Wide frames and gaps leave little of many photos.
   if (count > 45) fit -= (Math.max(0, preset.gap - 18) + ("width" in (preset.photoStyle.frame ?? {}) ? Math.max(0, preset.photoStyle.frame!.width - 8) : 0)) * 0.012 * Math.log2(count / 45 + 1);
   if (cutsRound(form)) fit -= withGroups * 6;
+  if (preset.layout.kind === "shape") fit -= withFaces * 4; // Its edges cut whoever is there.
   if (form === "scatter") fit -= withGroups * 0.5;
   if (form === "grid" || form === "strips") fit -= Math.min(0.6, spread * 0.35) + withGroups * 0.3;
   if (keepsShapes(form)) fit += withFaces * 0.15;
