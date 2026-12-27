@@ -262,7 +262,7 @@ test("one line and one list are for the photos of all pages, and removing them i
 });
 
 test("once the best one is gone, one of those left stays out of the group's button", async ({ page }) => {
-  await add(page, (await photosToSort(page)).slice(0, 3)); // All alike.
+  await add(page, (await photosToSort(page)).filter(({ name }) => name.startsWith("beach"))); // All alike.
   await expect(note(page)).toBeVisible(LATER);
   await look(page);
   await page.getByRole("button", { name: "Untick all" }).click();
@@ -291,13 +291,14 @@ test("after an arrow key on a group's button, Space ticks the photo that was rea
 
 test("one photo of somebody leaves the group of the same view when its face is found while that is open", async ({ page }) => {
   test.slow();
-  const bringFaceFinder = await holdFaceFinder(page), size = { width: 1200, height: 800, color: "#e0b020" };
+  const bringFaceFinder = await holdFaceFinder(page), size = { width: 1200, height: 800, color: "#2050d0" };
   await add(page, await generatePhotos(page, [
-    ...[0, 0.003, 0.006, 0.009].map((x, i): PhotoSpec => ({ ...size, name: `view-${i}.jpg`, scene: { place: 1, x } })),
-    { ...size, name: "anna.jpg", scene: { place: 1 }, faces: [[0.5, 0.4, 0.05]] },
+    ...[0, 0.001, 0.002, 0.003].map((x, i): PhotoSpec => ({ ...size, name: `view-${i}.jpg`, scene: { place: 5, x } })),
+    { ...size, name: "anna.jpg", scene: { place: 5, x: 0.0015 }, faces: [[0.2, 0.4, 0.05]] },
   ]));
+  await expect(note(page)).toBeVisible(LATER); // All are compared, and the line has waited long enough for faces.
   await page.locator("#show-all-photos").click();
-  await page.locator("#sort-out").click(LATER);
+  await page.locator("#sort-out").click();
   await expect(list(page)).toHaveAttribute("aria-label", /^5 photos/);
   await expect(page.locator("#ticked-photos")).toBeHidden();
   bringFaceFinder();
