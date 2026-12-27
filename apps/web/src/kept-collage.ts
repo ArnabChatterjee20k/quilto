@@ -14,7 +14,7 @@ import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import { patternSizes } from "./pattern-choices.ts";
 import type { OwnSize } from "./own-size.ts";
-import { MOST_PAGES } from "./pages.ts";
+import { MOST_PAGES, pagesOf } from "./pages.ts";
 import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
@@ -101,7 +101,8 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
   const size = sizeForOlder(withFonts?.size);
   const sized = size === withFonts?.size ? withFonts : { ...withFonts, size };
   const pages = choices?.pages;
-  const known = pages ? { ...sized, pages: { before: pages.before.map(pageWrittenDown), after: pages.after.map(pageWrittenDown) } } : sized;
+  const withPages = pages ? { ...sized, pages: { before: pages.before.map(pageWrittenDown), after: pages.after.map(pageWrittenDown) } } : sized;
+  const known = choices?.aside ? { ...withPages, aside: choices.aside.map(pageWrittenDown) } : withPages;
   const layout = known?.layout;
   if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return known;
   const { example, ...shape } = layout;
@@ -340,6 +341,7 @@ const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "page
     return partsFromLook.filter((part) => value.includes(part));
   },
   pages: () => null, // They are read one by one, see `readCollage`.
+  aside: () => null, // So is this.
 };
 
 /** One that the person saved. It can be gone, or be on another device. */
@@ -356,6 +358,24 @@ function knownLook(value: unknown): string | null {
  * stored: if the list of photos is broken, it is all of them. With several pages, it is those that are on no other page.
  */
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
+  const read = readWithPages(value, pictureIds);
+  return read.kind === "collage" ? { ...read, choices: { ...read.choices, aside: asideIn(value, read.choices, pictureIds) } } : read;
+}
+
+/** What the switch for pages goes back to. Nothing of it shows, so it is left out if anything in it is broken, and that is no repair. */
+function asideIn(value: unknown, { pages }: CollageChoices, pictureIds: ReadonlySet<string>): CollageChoices["aside"] {
+  const from = fieldsOf(value);
+  const { aside, ...shared } = fieldsOf(from?.choices) ?? {};
+  if (!Array.isArray(aside) || (pages ? aside.length !== 1 : aside.length < 2 || aside.length > MOST_PAGES)) return null;
+  const all = aside.map(fieldsOf);
+  const [first, ...after] = all.map((page) => ({ ...startingPage, ...page }));
+  const choices = { ...shared, ...first, usuals: { ...fieldsOf(shared.usuals), spaces: all[0]?.usualSpaces }, pages: after.length > 0 ? { before: [], after } : null };
+  const read = readWithPages({ format: from!.format, choices, places: all[0]?.places }, pictureIds);
+  if (read.kind !== "collage" || read.isRepaired || all.includes(undefined)) return null;
+  return pagesOf(read.choices).map((page, i) => ({ ...page, ...(i === 0 && read.places && { places: read.places }), pageId: `aside-${i}` }));
+}
+
+function readWithPages(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const stored = fieldsOf(from?.choices);
   if (!stored?.pages || (typeof from!.format === "number" && isTooNew(from!.format))) return readPage(value, pictureIds);

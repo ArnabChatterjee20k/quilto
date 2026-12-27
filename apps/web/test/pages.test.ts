@@ -131,11 +131,11 @@ describe("pages", () => {
     expect(photosOn(added).map(({ length }) => length)).toEqual([2, 0, 2, 2]);
   });
 
-  it("moves pages around the open one, and gives a removed page's photos to its neighbour", () => {
+  it("moves pages around the open one, and gives a removed page's photos to those beside it", () => {
     const open = withPageOpen(three(), 1);
     const moved = withPageMoved(open, 0, 2);
     expect([photosOn(moved).map((ids) => ids[0]), openPageIndex(moved), moved.photoIds]).toEqual([["photo-2", "photo-4", "photo-0"], 0, open.photoIds]);
-    expect(photosOn(withoutPage(open, 1))).toEqual([idsOf(4), ["photo-4", "photo-5"]]);
+    expect(photosOn(withoutPage(open, 1))).toEqual([idsOf(3), ["photo-4", "photo-5", "photo-3"]]);
     expect(openPageIndex(withoutPage(open, 1))).toBe(0);
     expect(photosOn(withoutPage(open, 0))).toEqual([["photo-2", "photo-3", "photo-0", "photo-1"], ["photo-4", "photo-5"]]);
     expect(withoutPage(withoutPage(open, 0), 1).pages).toBeNull();

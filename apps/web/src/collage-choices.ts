@@ -123,6 +123,11 @@ export interface CollageChoices {
   readonly pageId: string;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
+  /**
+   * What the switch for pages goes back to: the single page while there are several, and otherwise all of several. Null before the first time.
+   * Only what is their own. Photos can have come or gone since, and what is chosen for a photo is in the pages that show.
+   */
+  readonly aside: readonly Page[] | null;
   /** The photo that begins at the right edge of this page and goes on on the next one, and how much of each page it takes. */
   readonly goesOver: { readonly photoId: string; readonly share: number } | null;
   /** One background goes on across all pages, instead of beginning again on each. */
@@ -322,6 +327,7 @@ export const startingChoices: CollageChoices = {
   presetId: "gallery",
   pageId: "",
   pages: null,
+  aside: null,
   goesOver: null,
   isBackgroundAcross: false,
   fromLook: [],
@@ -331,7 +337,7 @@ export const ownOf = (choices: CollageChoices): Page => ({ ...(Object.fromEntrie
 
 /** The choices for this page alone, with what it shares. */
 export const inLookOf = (shared: CollageChoices, { usualSpaces, places: _, ...page }: Page): CollageChoices =>
-  ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style }, pages: null });
+  ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style }, pages: null, aside: null });
 
 /** Whoever keeps, copies or cleans up photos has to ask for these and not for `photoIds`, or those of the other pages get lost. */
 export const photoIdsOfAllPages = ({ pages, photoIds }: Pick<CollageChoices, "pages" | "photoIds">): readonly string[] => (pages ? inPageOrder(pages, photoIds, (page) => page.photoIds) : photoIds);
@@ -355,7 +361,7 @@ export function withoutPersonalThings({ background }: Pick<CollageChoices, "back
 /** Nothing personal is left with the last photo, and only one page. The preset stays marked if it still looks the same. */
 export function clearedIfEmpty(left: CollageChoices): CollageChoices {
   if (photoIdsOfAllPages(left).length > 0) return left;
-  const cleared = { ...left, ...withoutPersonalThings(left), pages: null };
+  const cleared = { ...left, ...withoutPersonalThings(left), pages: null, aside: null };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
 }
 
@@ -690,7 +696,7 @@ export function withThingsOnTheirGround(after: CollageChoices, before: CollageCh
     return stickers === some.stickers ? some : { ...some, stickers };
   };
   const pages = after.pages && !("pages" in changed) ? { before: after.pages.before.map(cleared), after: after.pages.after.map(cleared) } : after.pages;
-  return { ...("stickers" in changed ? after : cleared(after)), pages };
+  return { ...("stickers" in changed ? after : cleared(after)), pages, aside: after.aside && !("aside" in changed) ? after.aside.map(cleared) : after.aside };
 }
 
 /** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */

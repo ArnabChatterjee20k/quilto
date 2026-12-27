@@ -1,8 +1,10 @@
 import { spreadOverPages } from "@quilto/engine";
-import { largeInFront, layoutAnew, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
+import { hasSameLook, inLookOf, largeInFront, layoutAnew, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
-import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, pagesOf, pageWithPhoto, withPages } from "./pages.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, pagesOf, pageWithPhoto, withPageOpen, withPages } from "./pages.ts";
+
+type TakenAt = (photoId: string) => number | undefined;
 
 /** An empty one behind the open page, with the same layout. It is open then. `places` are where the photos of the page that was open are. */
 export function withPageAdded(choices: CollageChoices, places?: KeptPlaces): CollageChoices {
@@ -22,14 +24,17 @@ export function withPageMoved(choices: CollageChoices, from: number, to: number)
   return withPages(choices, now, moved.indexOf(all[openPageIndex(choices)]!));
 }
 
-/** The photos of the page go to the one before it, or after it if it is the first. Its texts and stickers go with the page. */
-export function withoutPage(choices: CollageChoices, index: number): CollageChoices {
+/** The photos of the page are shared out to the pages beside it, by date, or go to the only one. Its texts and stickers go with the page. */
+export function withoutPage(choices: CollageChoices, index: number, takenAt: TakenAt = () => undefined): CollageChoices {
   const all = pagesOf(choices);
   const gone = all[index];
   if (!gone || all.length === 1) return choices;
-  const heir = index === 0 ? 1 : index - 1;
-  const left = all.with(heir, withPhotosOf(choicesOfPage(choices, heir), gone, gone.photoIds))
-    .map((page, i) => (i === index - 1 ? { ...page, goesOver: null } : page)).toSpliced(index, 1);
+  const [earlier, later] = all[index - 1] && all[index + 1] ? halvesOf(gone.photoIds, takenAt) : all[index - 1] ? [gone.photoIds, []] : [[], gone.photoIds];
+  const left = all.map((page, i) => {
+    const comes = i === index - 1 ? earlier : i === index + 1 ? later : [];
+    const heir = comes.length > 0 ? withPhotosOf(choicesOfPage(choices, i), gone, comes) : page;
+    return i === index - 1 && heir.goesOver ? { ...heir, goesOver: null } : heir;
+  }).toSpliced(index, 1);
   const open = openPageIndex(choices);
   return withPages(choices, left, open > index || (open === index && index > 0) ? open - 1 : open);
 }
@@ -43,17 +48,25 @@ export function withPhotoOnPage(choices: CollageChoices, photoId: string, index:
   return withPages(choices, all.with(from, ownOf(left)).with(index, reached), openPageIndex(choices));
 }
 
+const spreadIds = (photoIds: readonly string[], count: number, takenAt: TakenAt) => spreadOverPages(photoIds.map(takenAt), count).pages.map((places) => places.map((place) => photoIds[place]!));
+
+/** By date. A single photo is the first half. */
+const halvesOf = (photoIds: readonly string[], takenAt: TakenAt): readonly [readonly string[], readonly string[]] => {
+  const [earlier = [], later = []] = spreadIds(photoIds, 2, takenAt);
+  return [earlier, later];
+};
+
 /**
  * The photos of all pages, spread by the time they were taken, see `spreadOverPages`. All pages get the layout of the open one, without what was
  * placed by hand in Freeform. Texts and stickers stay on their page, or go to the last one if theirs is gone. The first page is open then.
  */
-export function spreadByDate(choices: CollageChoices, count: number, takenAt: (photoId: string) => number | undefined): CollageChoices {
+export function spreadByDate(choices: CollageChoices, count: number, takenAt: TakenAt): CollageChoices {
   const all = pagesOf(choices);
   const photoIds = photoIdsOfAllPages(choices);
   if (photoIds.length === 0) return choices;
   const own = joined(all);
   const large = all.flatMap((page) => largeInFront(page.photoIds, page.largePhotoIds));
-  const spread = spreadOverPages(photoIds.map(takenAt), count).pages.map((places) => places.map((place) => photoIds[place]!));
+  const spread = spreadIds(photoIds, count, takenAt);
   const { corners } = withSpacesFor(choices, spread[0]!); // They were for all photos on one page.
   return withPages({ ...choices, corners }, spread.map((ids, i) => {
     const beside = i === spread.length - 1 ? all.slice(i) : all.slice(i, i + 1);
@@ -79,15 +92,98 @@ export function pagesToFill(choices: CollageChoices): number {
 }
 
 /** Fills the open page, which is empty: the photos are spread anew by date, but pages that were placed by hand stay as they are. Texts and stickers stay on their page, and the open one stays open. */
-export function withPagesFilled(choices: CollageChoices, takenAt: (photoId: string) => number | undefined): CollageChoices {
+export function withPagesFilled(choices: CollageChoices, takenAt: TakenAt): CollageChoices {
   if (pagesToFill(choices) === 0) return choices;
   const all = pagesOf(choices);
   const loose = all.filter((page) => !isPlacedByHand(page));
   const photoIds = loose.flatMap((page) => page.photoIds);
   const own = joined(loose);
   const large = loose.flatMap((page) => largeInFront(page.photoIds, page.largePhotoIds));
-  const spread = spreadOverPages(photoIds.map(takenAt), loose.length).pages.map((places) => places.map((place) => photoIds[place]!));
+  const spread = spreadIds(photoIds, loose.length, takenAt);
   return withPages(choices, all.map((page) => (loose.includes(page) ? { ...filledPage(choices, spread[loose.indexOf(page)]!, own, large), texts: page.texts, stickers: page.stickers } : page)), openPageIndex(choices));
+}
+
+const layoutAlone = (page: Page, choices: CollageChoices): CollageChoices => ({ ...inLookOf(choices, page), gap: 0, margin: 0 });
+
+/** Somebody gave a page its own layout, words or stickers, or a photo another page than it has by date. */
+export function arePagesArranged(choices: CollageChoices, takenAt: TakenAt): boolean {
+  const all = pagesOf(choices);
+  if (all.some((page) => isPlacedByHand(page) || page.photoIds.length === 0 || page.texts.length > 0 || page.stickers.some(({ fromPreset }) => !fromPreset))) return true;
+  if (all.some((page) => !hasSameLook(layoutAlone(page, choices), layoutAlone(all[0]!, choices)))) return true;
+  const byDate = spreadIds(all.flatMap(({ photoIds }) => photoIds), all.length, takenAt);
+  return all.some(({ photoIds }, i) => byDate[i]?.length !== photoIds.length || new Set([...byDate[i], ...photoIds]).size > photoIds.length);
+}
+
+export const canHaveMorePages = (choices: CollageChoices): boolean => pageCount(choices) < MOST_PAGES && pagesOf(choices).some(({ photoIds }) => photoIds.length > 1);
+
+/** By one page. All photos are spread anew, or, when somebody arranged the pages, only the fullest one is halved. No page is empty, and the same place is open. */
+export function withPageMore(choices: CollageChoices, takenAt: TakenAt): CollageChoices {
+  if (!canHaveMorePages(choices)) return choices;
+  const all = pagesOf(choices);
+  const open = openPageIndex(choices);
+  if (!arePagesArranged(choices, takenAt)) return withPageOpen(spreadByDate(choices, all.length + 1, takenAt), open);
+  const most = Math.max(...all.map(({ photoIds }) => photoIds.length));
+  const index = all.findIndex(({ photoIds }) => photoIds.length === most);
+  const fullest = all[index]!;
+  const [, later] = halvesOf(fullest.photoIds, takenAt);
+  const page = choicesOfPage(choices, index);
+  const halved = { ...ownOf(withoutPhotos(page, new Set(later))), goesOver: null };
+  return withPages(choices, all.toSpliced(index, 1, halved, filledPage(page, later, fullest, largeInFront(fullest.photoIds, fullest.largePhotoIds))), open > index ? open + 1 : open);
+}
+
+/** The other way around. When somebody arranged the pages, everything on the last one goes to the one before it. */
+export function withPageLess(choices: CollageChoices, takenAt: TakenAt): CollageChoices {
+  const all = pagesOf(choices);
+  if (all.length < 3) return choices; // One page is what the switch is for.
+  const open = Math.min(openPageIndex(choices), all.length - 2);
+  if (!arePagesArranged(choices, takenAt)) return withPageOpen(spreadByDate(choices, all.length - 1, takenAt), open);
+  const [heir, last] = all.slice(-2) as [Page, Page];
+  const both = last.photoIds.length > 0 ? withPhotosOf(choicesOfPage(choices, all.length - 2), last, last.photoIds) : heir;
+  return withPages(choices, [...all.slice(0, -2), { ...both, texts: [...heir.texts, ...last.texts], stickers: [...heir.stickers, ...last.stickers], goesOver: null }], open);
+}
+
+/** What stays with a page that is put aside. The rest is in what shows, so that nothing of it is there twice or comes back after it was taken away. */
+const putAside = (page: Page, i: number): Page => ({ ...page, crops: {}, ownAdjustments: {}, captions: {}, ...(i === 0 && { texts: [], stickers: [] }) });
+
+/** The same page with these photos, whichever came or went since. */
+function withPhotosNow(choices: CollageChoices, page: Page, photoIds: readonly string[], own: Belongings): Page {
+  const [now, before] = [new Set(photoIds), new Set(page.photoIds)];
+  const gone = page.photoIds.filter((id) => !now.has(id));
+  const come = photoIds.filter((id) => !before.has(id));
+  const left = gone.length > 0 ? ownOf(withoutPhotos(inLookOf(choices, page), new Set(gone))) : page;
+  const { lockedPhotoIds: _, ...looks } = belongingsOf(own, photoIds);
+  return { ...(come.length > 0 ? ownOf(withSpacesFor(inLookOf(choices, left), [...left.photoIds, ...come])) : left), ...looks };
+}
+
+/** All photos on one page, with the texts and stickers of the first one. It is as it was when there was only one last, and the others wait. */
+export function withOnePage(choices: CollageChoices, places?: KeptPlaces): CollageChoices {
+  if (!choices.pages) return choices;
+  const open = openPageIndex(choices);
+  const all = pagesOf(choices).map((page, i) => (i === open && places ? { ...page, places } : page));
+  const photoIds = photoIdsOfAllPages(choices);
+  const [own, former] = [joined(all), choices.aside?.[0]];
+  const large = all.flatMap((page) => largeInFront(page.photoIds, page.largePhotoIds));
+  const page = former ? withPhotosNow(choices, former, photoIds, own) : filledPage(choices, photoIds, own, large);
+  return { ...inLookOf(choices, { ...page, texts: all[0]!.texts, stickers: all[0]!.stickers }), aside: all.map(putAside) };
+}
+
+/** The pages that waited, with the photos that came since where others of that time are. The first time, all photos are spread over `count` pages. */
+export function withSeveralPages(choices: CollageChoices, count: number, takenAt: TakenAt, places?: KeptPlaces): CollageChoices {
+  if (choices.pages) return choices;
+  const one = { ...ownOf(choices), ...(places && { places }) };
+  const aside = [putAside(one, 0)];
+  if (!choices.aside) return { ...(choices.photoIds.length > 1 ? spreadByDate(choices, count, takenAt) : withPageOpen(withPageAdded(choices), 0)), aside };
+  const pageOf = new Map(choices.aside.flatMap(({ photoIds }, i) => photoIds.map((id) => [id, i] as const)));
+  const dated = choices.photoIds.flatMap((id) => (pageOf.has(id) && takenAt(id) !== undefined ? [{ page: pageOf.get(id)!, at: takenAt(id)! }] : []));
+  const last = choices.aside.length - 1;
+  const pageFor = (id: string) => {
+    const at = takenAt(id);
+    return pageOf.get(id) ?? (at === undefined || dated.length === 0 ? last : dated.reduce((best, each) => (Math.abs(each.at - at) < Math.abs(best.at - at) ? each : best)).page);
+  };
+  const photosFor = choices.aside.map((): string[] => []);
+  for (const id of choices.photoIds) photosFor[pageFor(id)]!.push(id);
+  const all = choices.aside.map((page, i) => ({ ...withPhotosNow(choices, page, photosFor[i]!, one), ...(i === 0 && { texts: one.texts, stickers: one.stickers }) }));
+  return { ...withPages(choices, all, 0), aside };
 }
 
 /** What goes along with a photo to another page. A swapped place or the shape of a replaced photo only means something on its old one. */
