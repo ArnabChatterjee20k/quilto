@@ -4961,9 +4961,16 @@ body[data-keyboard] {
     padding-top: 8px;
   }
 
-  /* A small phone needs a little more for a filter and its strength, and for a frame and its width. */
-  :is([data-panel="filters"], [data-panel="settings"]) aside {
+  /* A small phone needs a little more for a filter and its strength. */
+  [data-panel="filters"] aside {
     height: max(round(36dvh, 1px), 252px);
+  }
+
+  /* And for a frame and its width. On the smallest ones, messages over the collage need the room, or they wait and nobody reads them. */
+  @media (height >= 600px) {
+    [data-panel="settings"] aside {
+      height: max(round(36dvh, 1px), 252px);
+    }
   }
 
   #frames-section > .controls,
