@@ -21,9 +21,9 @@ export interface LaterFile<Code> {
   load(isStarted: Promise<unknown>, tell: (state: LaterState) => void): void;
   /**
    * Stands in for a part until the code is there. Until then `meanwhile` answers, and of each call named in `repeated` the last one is made
-   * again later. Only for what can't be opened before: its buttons are disabled so long.
+   * again later, and of those in `collected` each. Only for what can't be opened before: its buttons are disabled so long.
    */
-  later<Part extends object>(make: (code: Code) => Part, meanwhile: NoInfer<Part>, repeated?: readonly (keyof NoInfer<Part>)[]): Part;
+  later<Part extends object>(make: (code: Code) => Part, meanwhile: NoInfer<Part>, repeated?: readonly (keyof NoInfer<Part>)[], collected?: readonly (keyof NoInfer<Part>)[]): Part;
 }
 
 export function createLaterFile<Code>(importCode: () => Promise<Code>): LaterFile<Code> {
@@ -83,14 +83,14 @@ export function createLaterFile<Code>(importCode: () => Promise<Code>): LaterFil
     });
   }
 
-  function later<Section extends object>(make: (code: Code) => Section, meanwhile: NoInfer<Section>, repeated: readonly (keyof NoInfer<Section>)[] = []): Section {
+  function later<Section extends object>(make: (code: Code) => Section, meanwhile: NoInfer<Section>, repeated: readonly (keyof NoInfer<Section>)[] = [], collected: readonly (keyof NoInfer<Section>)[] = []): Section {
     type Call = (...values: unknown[]) => unknown;
     let section: Section | undefined;
-    const calls = new Map<PropertyKey, readonly unknown[]>();
+    let calls: { readonly name: PropertyKey; readonly values: readonly unknown[] }[] = [];
     waiting.push((code) => {
       section = make(code);
-      for (const [name, values] of calls) (Reflect.get(section, name) as Call)(...values);
-      calls.clear();
+      for (const { name, values } of calls) (Reflect.get(section, name) as Call)(...values);
+      calls = [];
     });
     return new Proxy({} as Section, {
       get(_, name) {
@@ -100,10 +100,8 @@ export function createLaterFile<Code>(importCode: () => Promise<Code>): LaterFil
         // Somebody can keep this and call it when the section is there.
         return (...values: unknown[]) => {
           if (section) return (Reflect.get(section, name) as Call)(...values);
-          if ((repeated as readonly PropertyKey[]).includes(name)) {
-            calls.delete(name); // So that they are made again in the order of the last ones.
-            calls.set(name, values);
-          }
+          if ((repeated as readonly PropertyKey[]).includes(name)) calls = [...calls.filter((call) => call.name !== name), { name, values }];
+          else if ((collected as readonly PropertyKey[]).includes(name)) calls.push({ name, values });
           return (answer as Call)(...values);
         };
       },

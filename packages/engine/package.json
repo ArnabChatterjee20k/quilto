@@ -1,1 +1,1 @@
-{ "name": "@quilto/engine", "version": "0.0.0", "private": true, "type": "module", "sideEffects": false, "exports": "./src/index.ts" }
+{ "name": "@quilto/engine", "version": "0.0.0", "private": true, "type": "module", "sideEffects": false, "exports": { ".": "./src/index.ts", "./lying": "./src/lying.ts" } }

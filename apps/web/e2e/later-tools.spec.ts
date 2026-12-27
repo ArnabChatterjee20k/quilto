@@ -49,7 +49,8 @@ test("without them, the page says so while such a collage waits, and Try again b
   await page.context().route(LATER, (route) => route.fulfill({ status: 404, body: "" }));
   await page.reload();
   const message = page.locator("#part-missing");
-  await expect(message).toHaveText(/^\s*The rest of Quilto couldn’t be loaded\. Check your connection\. Your collage is still on this device and opens as soon as the rest is there\.\s*Try again\s*$/, { timeout: 20_000 });
+  await expect(message).toHaveText(/^\s*The rest of Quilto couldn’t be loaded\. Check your connection\. Your collage is still on this device and opens as soon as the rest is there\.\s*Try again\s*Dismiss\s*$/, { timeout: 20_000 });
+  await expect(message.getByRole("button", { name: "Dismiss" })).toBeHidden();
   await page.waitForTimeout(700); // By now, "Opening your collage…" would be there.
   await expect(page.locator("#opening")).toBeHidden();
   for (const [width, height] of [[1280, 800], [390, 844], [320, 568]] as const) {
@@ -108,13 +109,40 @@ test("in a new version, Load again loads the page although a collage waits", asy
   });
   await page.reload();
   const message = page.locator("#part-missing");
-  await expect(message).toHaveText(/^\s*There is a new version of Quilto\. Your collage is still on this device and opens once the page is loaded again\.\s*Load again\s*$/, { timeout: 25_000 });
+  await expect(message).toHaveText(/^\s*There is a new version of Quilto\. Your collage is still on this device and opens once the page is loaded again\.\s*Load again\s*Dismiss\s*$/, { timeout: 25_000 });
   await page.evaluate(() => Object.assign(window, { isSamePage: true }));
   hasPressed = true;
   await Promise.all([page.waitForEvent("load"), page.locator("#load-again").click()]);
   expect(await page.evaluate(() => "isSamePage" in window)).toBe(false);
   await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 3 of 5 photos", { timeout: 20_000 });
   await expect(page.locator("#leave-dialog")).toBeHidden();
+});
+
+test("a collage that the storage had late and that waits for them opens, and nothing goes into a second storage", async ({ page }) => {
+  test.slow();
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  await kept(page);
+  await page.addInitScript(() => {
+    const { setTimeout } = window;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 4000 : ms, ...args)) as typeof window.setTimeout;
+  });
+  const bring = await hold(page);
+  let answer = () => {};
+  const mayAnswer = new Promise<void>((resolve) => (answer = resolve));
+  await page.context().route(/\/assets\/keeping-worker-/, async (route) => {
+    await mayAnswer;
+    await route.continue();
+  });
+  await page.reload();
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("Quilto goes on waiting", { timeout: 20_000 });
+  answer();
+  await page.waitForTimeout(6000); // Longer than the long wait.
+  await expect(note).not.toContainText("second one");
+  bring();
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 3 of 5 photos", { timeout: 20_000 });
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name))).not.toContain("quilto-second");
 });
 
 for (const [name, change] of [["says so of a collage on one page", "one page"], ["names one that is gone", "gone"], ["is missing", "none"], ["can’t be read", "refused"]] as const) {

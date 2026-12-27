@@ -124,7 +124,7 @@ function inGrid(faces: readonly FaceBox[]) {
   const choices = { ...startingChoices, photoIds: many.map(({ id }) => id), layout: { kind: "grid", columns: "auto" } } as const;
   const clock = { now: 0, longest: 0, partFrom: 0 };
   vi.spyOn(performance, "now").mockImplementation(() => clock.now);
-  const { layoutForEverybody } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => many } as Partial<PhotoLibrary> as PhotoLibrary, () => {
+  const { betterPlaces } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => many } as Partial<PhotoLibrary> as PhotoLibrary, () => {
     clock.now += 0.05;
     clock.longest = Math.max(clock.longest, clock.now - clock.partFrom);
     return { zoom: 1, faces };
@@ -135,22 +135,23 @@ function inGrid(faces: readonly FaceBox[]) {
     turns++;
     clock.partFrom = clock.now;
   });
-  const look = (isWanted = () => true) => layoutForEverybody(choices, isWanted).finally(() => clearInterval(timer));
+  const look = (isWanted = () => true) => betterPlaces(choices, isWanted).finally(() => clearInterval(timer));
   return { look, clock, turns: () => turns };
 }
 
 it("looks for another layout in short parts, and for as long as it did in one go", async () => {
-  // At opposite edges, so that nobody can be shown but in a photo's own shape.
+  // At opposite edges, so that nobody can be shown but in a photo's own shape. No layout has that for all.
   const { look, clock, turns } = inGrid([{ x: 0, y: 0, width: 0.2, height: 0.2 }, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 }]);
-  expect(await look()).toBeUndefined();
+  expect((await look())!.leftCount).toBeGreaterThan(0);
   expect(turns()).toBeGreaterThan(3);
   expect(clock.longest).toBeLessThan(20);
   expect(clock.now).toBeGreaterThan(50);
-  expect(clock.now).toBeLessThan(420);
+  expect(clock.now).toBeLessThan(620); // Swaps first, then layouts.
 });
 
-it("finds a layout, and stops once nobody wants one", async () => {
-  expect(await inGrid([face(0.5)]).look()).toMatchObject({ layout: { kind: "justified" } });
+it("finds places in the layout there is, or else a layout, and stops once nobody wants one", async () => {
+  const { changed, leftCount } = (await inGrid([{ x: 0.05, y: 0.3, width: 0.15, height: 0.2 }, { x: 0.8, y: 0.3, width: 0.15, height: 0.2 }]).look())!;
+  expect([changed.layout, leftCount]).toEqual([{ kind: "justified", rows: "auto" }, 0]);
   const { look, clock } = inGrid([{ x: 0, y: 0, width: 0.2, height: 0.2 }, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 }]);
   expect(await look(() => false)).toBeUndefined();
   expect(clock.now).toBeLessThan(20);

@@ -59,9 +59,9 @@ export function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
     // A picture of the person's own is no part of a look, and a photo of the collage stands for the first one.
     background: background.kind === "photo" ? { ...background, photoId: FIRST_PHOTO } : background,
     patternOnTop: choices.patternOnTop,
-    texts: samples.map(({ font, color, backing, titleAt, followsBackground, withShadow, hasUsualColor }, i): CollageText => ({
+    texts: samples.map(({ font, color, backing, titleAt, followsBackground, withShadow, hasUsualColor, clearOfPattern }, i): CollageText => ({
       id: `text-${i + 1}`, words: NO_WORDS, x: 0.5, y: 0.5, width: 0.5, size: 0.06, angle: 0, align: "center", font, color, backing,
-      ...(titleAt && { titleAt }), ...(followsBackground !== undefined && (titleAt || !followsBackground || hasUsualColor) && { followsBackground: followsBackground && titleAt !== undefined, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
+      ...(clearOfPattern && { clearOfPattern }), ...(titleAt && { titleAt }), ...(followsBackground !== undefined && (titleAt || !followsBackground || hasUsualColor) && { followsBackground: followsBackground && titleAt !== undefined, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
     })),
   };
 }
@@ -185,9 +185,9 @@ function withLookOf(samples: readonly CollageText[], { texts, size }: CollageCho
   return texts.map((text) => {
     const sample = samples.find(({ titleAt }) => (titleAt === undefined) === (text.titleAt === undefined));
     if (!sample) return text;
-    const { followsBackground: _, withShadow: __, hasUsualColor: ___, ...rest } = text;
-    const { font, color, backing, followsBackground, withShadow, hasUsualColor } = sample;
-    return { ...(font === rest.font ? rest : withFont(rest, font, canvasOf(size))), color, backing, ...(followsBackground !== undefined && { followsBackground }), ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) };
+    const { followsBackground: _, withShadow: __, hasUsualColor: ___, clearOfPattern: ____, ...rest } = text;
+    const { font, color, backing, followsBackground, withShadow, hasUsualColor, clearOfPattern } = sample;
+    return { ...(font === rest.font ? rest : withFont(rest, font, canvasOf(size))), color, backing, ...(followsBackground !== undefined && { followsBackground }), ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }), ...(clearOfPattern && { clearOfPattern }) };
   });
 }
 

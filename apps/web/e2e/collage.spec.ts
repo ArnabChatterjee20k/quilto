@@ -22,6 +22,7 @@ import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { carried, edge, swipe } from "./picked-frame.ts";
+import { moveView } from "./moving-view.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
@@ -494,8 +495,7 @@ test("zooming keeps what is under the cursor in place, and 0 fits the canvas aga
   ];
 
   // Off center first, so zooming at the middle of the window would not pass.
-  await page.mouse.move(meeting.x, meeting.y);
-  await page.mouse.wheel(150, -120);
+  await moveView(page, -150, 120);
   meeting.x -= 150;
   meeting.y += 120;
   await page.mouse.move(meeting.x, meeting.y);
@@ -555,14 +555,13 @@ test("the collage can't be moved out of sight", async ({ page }) => {
   await (await adjusting(page, "Padding")).slider.press("Home");
   const stage = (await page.locator("#stage").boundingBox())!;
   const top = stage.y + 20;
-  await page.mouse.move(200, 200);
-  for (let i = 0; i < 30; i++) await page.mouse.wheel(-400, -400);
+  for (let i = 0; i < 4; i++) await moveView(page, 350, 250);
   await expectColors(page, [[{ x: stage.width - 20, y: stage.y + stage.height - 100 }, colors[0]!]]);
-  for (let i = 0; i < 30; i++) await page.mouse.wheel(400, 400);
+  for (let i = 0; i < 8; i++) await moveView(page, -350, -250);
   await expectColors(page, [[{ x: 20, y: top }, colors[0]!]]);
 
   // A smaller window must not lose it either.
-  for (let i = 0; i < 30; i++) await page.mouse.wheel(-400, -400);
+  for (let i = 0; i < 8; i++) await moveView(page, 350, 250);
   await page.setViewportSize({ width: 900, height: 500 });
   const smaller = (await page.locator("#stage").boundingBox())!;
   await expectColors(page, [[{ x: smaller.width - 20, y: smaller.y + smaller.height - 80 }, colors[0]!]]);
@@ -604,18 +603,25 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
       ] as const)));
     }
 
-    // A message about saving comes on top of another one, and the collage makes room for it.
+    // A message about saving comes on top of another one, and the collage makes room for it. On a phone it is alone, or above the buttons of a photo.
+    const isPhone = (await page.locator("#stage").boundingBox())!.width < 600;
     const tall = { size: "Story 9:16" };
     for (const saving of ["saving", "saving-result"]) {
       await page.evaluate((saving) => {
         document.getElementById("saving-result-text")!.textContent = "Nothing was saved. Something went wrong. Try again, or pick a smaller size.";
         for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== saving;
       }, saving);
-      const { height } = (await page.locator(`#${saving}`).boundingBox())!;
-      const canvas = await wholeCanvas(page, tall, height + 10);
+      const { y, height } = (await page.locator(`#${saving}`).boundingBox())!;
+      const stage = (await page.locator("#stage").boundingBox())!;
+      const canvas = await wholeCanvas(page, tall, isPhone ? Math.max(0, stage.y + stage.height - y + 8 - 72) : height + 10);
       await expectColors(page, [[{ x: canvas.x + canvas.width / 2, y: canvas.y + 3 }, colors[0]!], [{ x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height + 3 }, "#161617"]]);
       for (const box of ["import-progress", "photo-toolbar", "skipped", undefined]) {
         const { message: upper, other } = await shownBoxes(page, saving, box);
+        if (isPhone && box === "photo-toolbar") continue; // Nothing is picked here, so the collage hasn't made room for both.
+        if (isPhone && box) {
+          await expect(page.locator(`#${box}`), `${box} waits`).toHaveCSS("visibility", "hidden");
+          continue;
+        }
         expect(upper.y, `${saving} above ${box}`).toBeGreaterThanOrEqual(canvas.y + canvas.height);
         if (other) expect(upper.y + upper.height, `${saving} above ${box}`).toBeLessThanOrEqual(other.y);
       }
@@ -923,6 +929,67 @@ test.describe("on a phone", () => {
     await expect(page.locator("#more-for-photo")).toBeHidden();
     await openMore(page);
     await expect(page.getByRole("button", { name: "Make small" })).toHaveAttribute("aria-disabled", "true"); // The only large one.
+  });
+
+  test("messages leave the collage its size, and never make it smaller twice", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(6).fill([400, 400])));
+    await importFinished(page, "6 photos");
+    await showSettings(page);
+    await page.evaluate(() => (document.getElementById("unreadable-names")!.hidden = true));
+    const show = (id: string, text?: string) => page.evaluate(({ id, text }) => {
+      const message = document.getElementById(id)!;
+      message.hidden = text === undefined;
+      if (text !== undefined) message.querySelector(":scope > span")!.textContent = text;
+    }, { id, text });
+    const settled = async () => {
+      for (let i = 0; i < 4; i++) await nextFrame(page);
+    };
+    // It has the place of the collage, although it isn't shown.
+    const collage = () => page.locator("#collage-edge").evaluate((edge: HTMLElement) => {
+      const { width, height, transform } = edge.style;
+      return { y: edge.parentElement!.getBoundingClientRect().y + new DOMMatrix(transform).f, width: parseFloat(width), height: parseFloat(height) };
+    });
+    const seen = () => page.locator("#stage > .message:visible").evaluateAll((all) => all.map(({ id }) => id));
+    // One that Quilto itself doesn't look at again here, and long.
+    const note = "2 people are cut off at the edge of their places, and 3 more are only half in sight in the photos of this collage.";
+
+    const open = (part: string) => page.locator(part).locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await open("#size");
+    for (const size of ["Story 9:16", "Banner 2:1"]) {
+      await page.getByRole("radio", { name: size }).click();
+      await settled();
+      const before = await collage();
+      await show("saving-result", "Your picture is now in Downloads.");
+      await settled();
+      expect(await seen()).toEqual(["saving-result"]);
+      expect(await collage(), size).toEqual(before);
+      await show("saving-result");
+
+      await show("kept-note", size === "Banner 2:1" ? "2 people are cut off." : note);
+      await settled();
+      const withNote = await collage();
+      expect(withNote.y + withNote.height).toBeLessThanOrEqual((await boxOf(page, "#kept-note")).y);
+      if (size === "Banner 2:1") expect(withNote).toEqual(before); // There is room enough below it.
+      else expect(withNote.width).toBeLessThan(before.width);
+      // Each next one takes the place of the one before, which is back when it goes.
+      await show("saving-result", "Your picture is now in Downloads.");
+      await settled();
+      expect(await seen()).toEqual(["saving-result"]);
+      await show("removed", "Photo removed");
+      await settled();
+      expect(await seen()).toEqual(["removed"]);
+      expect(await collage(), size).toEqual(withNote);
+      await show("removed");
+      await settled();
+      expect(await seen()).toEqual(["saving-result"]);
+      await show("saving-result");
+      await settled();
+      expect(await seen()).toEqual(["kept-note"]);
+      expect(await collage(), size).toEqual(withNote);
+      await show("kept-note");
+      await settled();
+      expect(await collage(), size).toEqual(before);
+    }
   });
 
   test("a long message about saving stays above the buttons in Freeform, and off the collage", async ({ page }) => {
@@ -2155,8 +2222,7 @@ test("a locked photo has a mark, says why it won't move, and keeps its place", a
   await page.keyboard.press("Control+z");
   await expectPhotoColors(page, colors.slice(0, 4), grid);
   // Moves with the view.
-  await page.mouse.move(second.x, second.y);
-  await page.mouse.wheel(-60, 0);
+  await moveView(page, 60, 0);
   await expectColors(page, [[{ x: mark.x + 60, y: mark.y }, "#f4f3f1"], [mark, colors[2]!]]);
 });
 
@@ -2773,8 +2839,7 @@ test("colors from the photos that are found late still reach the previews", asyn
   await importFinished(page, "9 photos");
   // Frames in the meantime, here from moving the view, draw the previews with the new photos but the old colors.
   await page.waitForTimeout(400);
-  await page.locator("#collage").hover();
-  await page.mouse.wheel(0, 40);
+  await moveView(page, 0, -40);
   await expect.poll(lastPreview).not.toBe(before);
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => (window as unknown as { findColors: () => number }).findColors())).toBeGreaterThan(0);
@@ -3214,8 +3279,7 @@ test("pressing where nothing changes doesn't draw the collage", async ({ page })
   await page.keyboard.press("Escape");
   await page.waitForTimeout(2000); // A second without input counts as quiet.
   expect(await drawn()).toBe(0);
-  await page.locator("#collage").hover();
-  await page.mouse.wheel(0, 30);
+  await moveView(page, 0, -30);
   await expect.poll(drawn).toBeGreaterThan(0);
 });
 
@@ -3795,7 +3859,7 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
     document.querySelector<HTMLElement>("#keep-layout")!.click();
     const canvas = document.querySelector("#collage")!;
     for (let i = 0; i < 10; i++) {
-      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 3, cancelable: true }));
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 3, ctrlKey: true, cancelable: true }));
       await new Promise(requestAnimationFrame);
     }
     return (window as unknown as { previews: number }).previews;
@@ -4515,6 +4579,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await page.mouse.click(middles[0]!.x, middles[0]!.y);
     await page.keyboard.press("Delete");
     await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    await expect(page.locator("#photo-note")).toBeHidden(); // It lies over the locked one.
     // The locked one is still fifth.
     await expectPhotoColors(page, [seen[4]!, seen[2]!, seen[3]!, seen[5]!, seen[1]!, seen[6]!], choices);
     await page.keyboard.press("Control+z");

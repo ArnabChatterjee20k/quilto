@@ -6,6 +6,7 @@ import { inPhotoSize } from "./photo-size.ts";
 import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { moveView } from "./moving-view.ts";
 import { openAllFonts } from "./fonts.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
@@ -885,10 +886,8 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
   await page.keyboard.insertText("ЛЕТО");
   await expect.poll(() => asked).toBe(1);
   await page.keyboard.press("Escape");
-  const { x, y } = await ring(page);
-  await page.mouse.move(x, y);
   for (let i = 0; i < 20; i++) {
-    await page.mouse.wheel(0, i % 2 ? 40 : -40);
+    await moveView(page, 0, i % 2 ? -40 : 40);
     await nextFrame(page);
   }
   await page.keyboard.press("ArrowRight"); // A change to the texts.
@@ -2268,6 +2267,50 @@ test("Export names a text that is as dark as the photos behind it, and the choic
   await page.getByRole("radio", { name: "White", exact: true }).click();
   await inExport();
   await expect(note).toBeHidden();
+});
+
+test("a text that is dragged onto photos where it can't be read gets a box, in the same step, and loses it beside them", async ({ page }) => {
+  test.slow();
+  await removeAllPhotos(page);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#202830", "#28201c", "#1c2420", "#241c28"].map((color, i) => ({ name: `dark-${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  const [undo, collage] = [page.locator("#undo"), await edge(page)];
+  await startTitle(page);
+  await page.keyboard.type("Our summer");
+  for (const words of ["With love", "See you soon"]) {
+    await addText(page, words);
+    await page.locator("#collage").focus();
+    let text = await ring(page);
+    if (!(await behind("Nothing").isChecked())) { // It found no room beside the photos.
+      await page.keyboard.press("Escape");
+      continue;
+    }
+    const start = text;
+    await drag(page, text, { x: text.x, y: collage.y + collage.height * 0.45 });
+    await expect(behind("Box"), words).toBeChecked();
+    await page.screenshot({ path: test.info().outputPath(`${words}.png`) });
+    await expect(undo).toHaveAttribute("title", "Undo: Move text");
+    await undo.click();
+    await expect(behind("Nothing")).toBeChecked();
+    expect((await ring(page)).y).toBeCloseTo(start.y, 0);
+    await page.locator("#redo").click();
+    await expect(behind("Box")).toBeChecked();
+    text = await ring(page);
+    await drag(page, text, start);
+    await expect(behind("Nothing")).toBeChecked();
+    // By hand it stays without, also when it is moved with the keys.
+    text = await ring(page);
+    await drag(page, text, { x: text.x, y: collage.y + collage.height * 0.45 });
+    await expect(behind("Box")).toBeChecked();
+    await behind("Nothing").click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(600);
+    await expect(behind("Nothing")).toBeChecked();
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {

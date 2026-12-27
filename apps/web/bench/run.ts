@@ -49,9 +49,11 @@ const MOVING_STEP_TARGET_MS = 8;
 /**
  * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Twelve runs on six machines at GitHub, with five
  * kinds of processors, gave 0.50 to 0.59 for a frame and 3.8 to 4.7 for the layouts. With the shapes in every photo's shader (#1464), a frame
- * took 0.59 to 0.77. Raise one only for something that is worth it, and say so.
+ * took 0.59 to 0.77. Until December 2026, zooming followed panning by the wheel, which left the collage aside, so half of the frames were
+ * mostly empty. Now all of them show the collage: two runs gave 1.39 and 1.43, and the version before takes as long when it is measured
+ * like this. Raise one only for something that is worth it, and say so.
  */
-const MOST_FRAME_COST = 0.68;
+const MOST_FRAME_COST = 1.65;
 const MOST_LAYOUT_COST = 5.3;
 /** In times of the middle one of all layouts, because one that got slower hardly shows in their sum. In 8 runs on two kinds of machines, the slowest took 1.23 times as long. */
 const MOST_FOR_ONE_LAYOUT = 1.5;
@@ -62,7 +64,7 @@ const LOCKED_PHOTOS = 100;
 const PHOTOS_ON_PAGES = 60;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
-  <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
+  <script>for (const type of ["wheel", "keydown"]) document.querySelector("canvas").addEventListener(type, () => requestAnimationFrame(() => {}))</script>`;
 
 interface FrameRecord {
   /** The browser's time for the frame, the same for everything that runs in it. */
@@ -365,8 +367,8 @@ async function openPage(url: string): Promise<Page> {
   const pixelRatio = options["pixel-ratio"];
   const page = await browser.newPage(
     options.visible && !pixelRatio
-      ? { viewport: null } // The window's own size and pixel ratio.
-      : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(pixelRatio ?? 1) },
+      ? { viewport: null, serviceWorkers: "block" } // The window's own size and pixel ratio.
+      : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(pixelRatio ?? 1), serviceWorkers: "block" }, // Keeping files would be measured, too.
   );
   await page.addInitScript(() => {
     window.drawnFrames = [];
@@ -618,11 +620,11 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     await nextFrame();
     window.drawnFrames = [];
     for (let i = 0; i < steps; i++) {
-      const turn = (i / steps) * 2 * Math.PI;
-      const step = movement === "panning"
-        ? { deltaX: 20 * Math.cos(turn), deltaY: 20 * Math.sin(turn) } // Around in a circle.
-        : { deltaY: i < steps / 2 ? -5 : 5, ctrlKey: true }; // About 20 times closer, and back.
-      canvas.dispatchEvent(new WheelEvent("wheel", { ...step, ...middle, bubbles: true, cancelable: true }));
+      canvas.dispatchEvent(movement === "panning"
+        // Around in a square, by keys: the wheel leaves a collage that fits where it is.
+        ? new KeyboardEvent("keydown", { key: ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"][i % 4]!, bubbles: true, cancelable: true })
+        // About 20 times closer, and back.
+        : new WheelEvent("wheel", { deltaY: i < steps / 2 ? -5 : 5, ctrlKey: true, ...middle, bubbles: true, cancelable: true }));
       await nextFrame();
     }
     await nextFrame();

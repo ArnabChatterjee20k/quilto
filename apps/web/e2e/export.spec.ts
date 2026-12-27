@@ -21,6 +21,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { moveView } from "./moving-view.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
@@ -425,6 +426,73 @@ test("a surface is saved as it is on screen", async ({ page }) => {
   await expect(page.locator("#background-summary")).toHaveText("Dark walnut");
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
   await expectSavedAsShown(page, undefined, 60_000);
+});
+
+test("prints are saved as they were put down, in each way, also after a reload", async ({ page }) => {
+  test.setTimeout(400_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  const isReady = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  // The narrow gaps between boards aren't as dark on screen as in a picture that is made smaller.
+  for (const name of ["Journal page", "Beach sand", "Wooden desk"]) {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await isReady();
+    await expectSavedAsShown(page, 0.004, 60_000);
+  }
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#preset-strip").getByRole("radio", { name: "Wooden desk", exact: true })).toBeChecked({ timeout: 60_000 });
+  await isReady();
+  await expectSavedAsShown(page, 0.004, 60_000);
+});
+
+test("photos that are stuck in a notebook go with its paper, on screen, in the saved picture and after a reload", async ({ page }) => {
+  test.setTimeout(400_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  const isReady = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Journal page", exact: true }).click();
+  await isReady();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  /** Where the first photo begins, which is red. */
+  const redFrom = async () => {
+    await drawn(page);
+    return page.evaluate(async (picture) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let left = bitmap.width;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! > 190 && data[i + 1]! < 50 && data[i + 2]! < 50) left = Math.min(left, (i / 4) % bitmap.width);
+      return left;
+    }, (await page.locator("#collage").screenshot()).toString("base64"));
+  };
+  const before = await redFrom();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 25; i++) await page.keyboard.press("ArrowLeft"); // Smaller paper begins further in the middle.
+  await isReady();
+  const after = await redFrom();
+  expect(after).toBeGreaterThan(before + 20);
+  await expectSavedAsShown(page, 0.004, 60_000);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
+  await isReady();
+  await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
+
+  // In Freeform they lie still, also when nobody has moved one yet.
+  if (!(await page.locator("#layout").isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).first().click();
+  await page.locator("#layout").getByRole("radio", { name: "Freeform", exact: true }).click();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 50; i++) await page.keyboard.press("ArrowRight");
+  await isReady();
+  expect(await redFrom()).toBe(after);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
+  await isReady();
+  await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
 });
 
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
@@ -1033,8 +1101,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const canvas = page.locator("#collage");
-  await canvas.hover();
-  await page.mouse.wheel(0, 6);
+  await moveView(page, 0, -6);
   await startExport(page, "PNG", "Quick share");
   await expect(page.locator("#saving")).toBeVisible();
 
@@ -1114,29 +1181,33 @@ test.describe("on a touch screen", () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
 
   test("the collage keeps its size until the last finger is up", async ({ page }) => {
-    await withClock(page);
     await choose(page, await generatePhotos(page, photos));
     // A tall collage, because a wide one has room to spare above and below it.
     await page.locator("#panel-choice [value=settings]").click();
     await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
-    await saveInStillClock(page, "Full quality");
-    await expect(page.locator("#saving-result")).toBeVisible();
-    await page.clock.runFor(100); // The collage gets smaller.
-    const smaller = await zoom.textContent();
+    // Of several lines, because a short one leaves the collage its size.
+    const note = (text: string) => page.locator("#kept-note").evaluate((message: HTMLElement, text) => {
+      message.querySelector(":scope > span")!.textContent = text;
+      message.hidden = text === "";
+    }, text);
+    await page.waitForTimeout(300);
+    const usual = (await zoom.textContent())!;
+    await note("Some of these photos lie on their side, and nobody can say which of them were meant to be like that and which were not. ".repeat(2));
+    await expect(zoom).not.toHaveText(usual);
+    await page.waitForTimeout(200);
+    const smaller = (await zoom.textContent())!;
     const session = await page.context().newCDPSession(page);
     const { x, y } = (await page.locator("#stage").boundingBox())!;
     const fingers = [{ x: x + 40, y: y + 40, id: 0 }, { x: x + 120, y: y + 40, id: 1 }];
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: fingers.slice(0, 1) });
-    await page.clock.runFor(6000);
-    await expect(page.locator("#saving-result")).toBeHidden();
-    await page.clock.resume();
-    await page.waitForTimeout(200);
-    await expect(zoom).toHaveText(smaller!);
+    await note("");
+    await page.waitForTimeout(300);
+    await expect(zoom).toHaveText(smaller);
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(zoom).not.toHaveText(smaller!);
+    await expect(zoom).toHaveText(usual);
   });
 
   test("once Redo has brought the collage back, a failed save has its usual message", async ({ page }) => {
@@ -1593,22 +1664,26 @@ async function copyDetails(page: Page): Promise<string> {
 
 test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
   test.slow();
+  // Only its script can say that it runs. WebKit doesn't tell what a worker of a worker writes to the console, and can use a script again that it has from before.
+  await page.addInitScript(() => {
+    const counted = Object.assign(window, { encoding: 0 });
+    new BroadcastChannel("encoding").onmessage = () => counted.encoding++;
+  });
+  const running = () => page.evaluate(() => (window as unknown as { encoding: number }).encoding);
+  await page.route(/encoding-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `new BroadcastChannel("encoding").postMessage("runs");${await response.text()}` });
+  });
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 }); // Or only small copies are there after the reload.
   const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
-  let running = 0;
-  page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
-  await page.route(/encoding-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `console.log("encoding beside");${await response.text()}` });
-  });
   await page.reload();
   const beside = await files();
-  expect(running).toBe(2);
+  expect(await running()).toBe(2);
   await page.route(/encoding-worker/, (route) => route.abort());
   await page.reload();
   const inBetween = await files();
-  expect(running).toBe(2);
+  expect(await running()).toBe(0);
   for (const [i, file] of beside.entries()) expect(file.equals(inBetween[i]!)).toBe(true);
 });
 
@@ -2842,9 +2917,9 @@ async function expectSavedAsShown(page: Page, edges = 0.001, wait = mostWait): P
     return different / (width * height);
   }, { screen, saved, place });
   let share = await compare(screen);
-  // Without a graphics card, the blurred photo behind the collage can come to the screen later than the picture is saved.
+  // Without a graphics card, the blurred photo behind the collage, or a surface in its full sharpness, can come to the screen later than the picture is saved.
   const isFirefox = page.context().browser()!.browserType().name() === "firefox";
-  for (const end = Date.now() + mostWait; isFirefox && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
+  for (const end = Date.now() + wait; (isFirefox || wait > mostWait) && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
   expect(share).toBeLessThan(edges);
 }
 

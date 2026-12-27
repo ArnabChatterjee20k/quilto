@@ -1,5 +1,6 @@
 import { breakLines, textLimits, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageText, TextLine, View } from "@quilto/engine";
+import { INK, WHITE } from "./background-choices.ts";
 import { isCutOff } from "./text-dragging.ts";
 import { cssFont, fontShapes, loadedFileCount } from "./text-fonts.ts";
 
@@ -26,6 +27,8 @@ const OUTLINE_WIDTH = 0.12 * EM;
 export const SHADOW_OPACITY = 0.8;
 /** Two shadows: one close to the letters that keeps their edges clear, and a wide one that calms the photo. */
 const SHADOW_BLURS = [0.4 * EM, 0.14 * EM];
+/** The edge of bare letters. One on another, so that it is strong but doesn't reach far. */
+const EDGE_BLURS = [0.12 * EM, 0.12 * EM, 0.12 * EM];
 const SHADOW_DOWN = 0.02 * EM;
 /** A hard shadow: how far it falls to the right and down, and the line around the letters and it. */
 const HARD_SHADOW_FALL = 0.065 * EM;
@@ -191,7 +194,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
       draw(line.words, leftOf(line), baselineOf(i));
     });
 
-  const { backing } = text;
+  const { backing } = text, hasEdge = backing.kind === "none" && text.clearOfPattern && text.followsBackground;
   if (backing.kind === "box") {
     context.fillStyle = cssColor(backing.color);
     context.beginPath();
@@ -215,16 +218,17 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
     context.strokeStyle = cssColor([backing.color[0], backing.color[1], backing.color[2], 1]);
     context.lineWidth = HARD_SHADOW_LINE + bolder * EM;
     for (let part = 0; part <= 4; part++) eachLine(context, (words, x, y) => context.strokeText(words, x + (HARD_SHADOW_FALL * part) / 4, y + (HARD_SHADOW_FALL * part) / 4));
-  } else if (backing.kind === "shadow") {
+  } else if (backing.kind === "shadow" || hasEdge) {
+    const color = backing.kind === "shadow" ? backing.color : text.color[0] > 0.5 ? INK : WHITE;
     const area = {
       left: Math.min(...lines.map(leftOf)) - SHADOW_REACH, right: Math.max(...lines.map((line) => leftOf(line) + line.width)) + SHADOW_REACH,
       top: -height / 2 - SHADOW_REACH, bottom: height / 2 + SHADOW_REACH,
     };
-    const shadow = kept(keptShadows, `${shapeOf(text)} ${text.align} ${backing.color}`, () => shadowOf(text, cssColor(backing.color), area, eachLine));
+    const shadow = kept(keptShadows, `${shapeOf(text)} ${text.align} ${color} ${hasEdge}`, () => shadowOf(text, cssColor(color), hasEdge ? EDGE_BLURS : SHADOW_BLURS, area, eachLine));
     context.save();
     context.imageSmoothingQuality = "high";
     context.rotate((-text.angle * Math.PI) / 180); // It falls straight down, however the text is turned.
-    context.translate(0, SHADOW_DOWN);
+    if (!hasEdge) context.translate(0, SHADOW_DOWN);
     context.rotate((text.angle * Math.PI) / 180);
     context.drawImage(shadow, area.left, area.top, area.right - area.left, area.bottom - area.top);
     context.restore();
@@ -240,7 +244,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
  * browsers can't blur widely enough for a large picture. It also saves blurring again in every frame.
  */
 function shadowOf(
-  text: CollageText, color: string, { left, right, top, bottom }: { left: number; right: number; top: number; bottom: number },
+  text: CollageText, color: string, blurs: readonly number[], { left, right, top, bottom }: { left: number; right: number; top: number; bottom: number },
   eachLine: (context: Context, draw: (words: string, x: number, y: number) => void) => void,
 ): OffscreenCanvas {
   const scale = Math.min(1, Math.sqrt(MOST_SHADOW_PIXELS / ((right - left) * (bottom - top))), 8000 / (right - left), 8000 / (bottom - top));
@@ -252,7 +256,7 @@ function shadowOf(
   // The letters themselves are drawn beside the canvas. Shadows don't follow the context's scale.
   const aside = right - left;
   context.shadowOffsetX = canvas.width;
-  for (const blur of SHADOW_BLURS) {
+  for (const blur of blurs) {
     context.shadowBlur = blur * scale;
     eachLine(context, (words, x, y) => context.fillText(words, x - left - aside, y - top));
   }

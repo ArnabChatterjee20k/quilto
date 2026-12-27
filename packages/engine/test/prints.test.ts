@@ -1,19 +1,21 @@
 import { expect, test } from "vitest";
+import { onItsPhoto, photoHeldBy, placeThings } from "../src/lying.ts";
 import { layPrints, MOST_BY_HAND } from "../src/prints.ts";
-import { collagePresets, photoArea, placeLayout, placeThings, stickerDrawings } from "../src/index.ts";
-import type { Collage, CollageSticker, Photo, PhotoFrame } from "../src/index.ts";
+import { collagePresets, photoArea, placeLayout, presetsIn, stickerDrawings } from "../src/index.ts";
+import type { Collage, CollageSticker, Photo, PhotoFrame, PrintsPutDown } from "../src/index.ts";
 
 const shapes = [[900, 600], [600, 900], [800, 800], [900, 1600], [1600, 900], [1000, 750], [750, 1000]] as const;
 const photos = (count: number): Photo[] => Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: shapes[i % shapes.length]![0], height: shapes[i % shapes.length]![1] }));
 const canvases = [[1080, 1920], [1080, 1080], [1920, 1080], [3000, 1000]] as const;
 const frame: PhotoFrame = { kind: "print", width: 14 };
 
-function collage(width: number, height: number): Collage {
-  return { canvas: { width, height }, layout: { kind: "scatter", prints: true }, margin: width * 0.034, gap: width * 0.014, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { frame } };
+const ways: readonly (PrintsPutDown | true)[] = [true, "stuck in", "heap", "strewn"];
+function collage(width: number, height: number, prints: PrintsPutDown | true = true): Collage {
+  return { canvas: { width, height }, layout: { kind: "scatter", prints }, margin: width * 0.034, gap: width * 0.014, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { frame } };
 }
 type Print = Record<"x" | "y" | "width" | "height" | "angle", number>;
-function printsOf(all: readonly Photo[], width: number, height: number): Print[] {
-  const { placements, angles } = placeLayout(all, collage(width, height));
+function printsOf(all: readonly Photo[], width: number, height: number, way?: PrintsPutDown | true): Print[] {
+  const { placements, angles } = placeLayout(all, collage(width, height, way));
   return all.map((_, i) => ({ x: placements[i * 4]!, y: placements[i * 4 + 1]!, width: placements[i * 4 + 2]!, height: placements[i * 4 + 3]!, angle: angles![i]! }));
 }
 /** Its corners, turned. */
@@ -56,6 +58,56 @@ test("a few prints reach over each other a little, and hide hardly anything", ()
   }
 });
 
+test("each way of putting prints down keeps them whole and on the canvas, and has its own character", () => {
+  for (const way of ways) for (const [width, height] of [...canvases, [1080, 1350]] as const) for (const count of [1, 2, 3, 4, 5, 6, 12, 43]) for (const first of count > 6 ? [0] : [0, 1, 4]) {
+    const all = photos(count + first).slice(first), prints = printsOf(all, width, height, way), name = `${way}, ${count} from ${first} on ${width} x ${height}`;
+    prints.forEach((print, i) => {
+      const inside = photoArea(print.width, print.height, 0, frame, "rectangle");
+      expect(Math.abs(Math.log(inside.width / inside.height / (all[i]!.width / all[i]!.height))), name).toBeLessThan(0.01);
+      for (const [x, y] of cornersOf(print)) expect(x! > -1 && x! < width + 1 && y! > -1 && y! < height + 1, name).toBe(true);
+      const under = covered(prints, i), turned = Math.abs(print.angle);
+      if (way === "stuck in" || way === "strewn") expect(under, name).toBe(0);
+      else expect(under, name).toBeLessThan(0.12);
+      if (way === "strewn" || way === "heap") expect(turned > 2.9 && turned < 9.1, name).toBe(true);
+    });
+    if (way !== "stuck in") continue;
+    const askew = prints.filter(({ angle }) => angle !== 0).length;
+    expect(askew, name).toBe(count === 1 ? 0 : Math.max(1, Math.floor(count / 9)));
+  }
+});
+
+test("in a heap, a print covers no more than the outer tenth of another one", () => {
+  for (const [width, height] of [...canvases.slice(0, 3), [1500, 1000]] as const) for (const count of [2, 3, 4, 5, 6, 12]) for (let first = 0; first < shapes.length; first++) {
+    const prints = printsOf(photos(count + first).slice(first), width, height, "heap");
+    prints.forEach((print, i) => {
+      const tenth = print.width / 10, inner = { ...print, x: print.x + tenth, y: print.y + tenth, width: print.width - tenth * 2, height: print.height - tenth * 2 };
+      expect(covered([inner, ...prints.slice(i + 1)], 0), `${i} of ${count} from ${first} on ${width} x ${height}`).toBe(0);
+    });
+  }
+});
+
+test("in a notebook, what is stuck in lies on the paper and not on the rings, however many there are", () => {
+  for (const [width, height] of [...canvases, [1500, 1000]] as const) for (const count of [1, 2, 3, 5, 6, 12, 40]) for (const angle of [0, 2, 352, -8]) {
+    const centimeter = width / 20, all = photos(count), turned = Math.abs(angle > 180 ? angle - 360 : angle) * Math.PI / 180;
+    /** Where the rings reach furthest to the right, at the top or at the bottom. */
+    const ringsEnd = width / 2 - (5.75 * centimeter) / Math.cos(turned) + (height / 2) * Math.tan(turned);
+    const inNotebook = { ...collage(width, height, "stuck in"), background: { kind: "surface", surface: "notebook", centimeter, angle, color: [1, 1, 1, 1], grain: 0 } } as const;
+    const { placements } = placeLayout(all, inNotebook), name = `${count} on ${width} x ${height}`;
+    for (let i = 0; i < count; i++) {
+      expect(placements[i * 4]!, name).toBeGreaterThan(ringsEnd);
+      expect(placements[i * 4]! + placements[i * 4 + 2]!, name).toBeLessThan(width);
+      expect(placements[i * 4 + 1]!, name).toBeGreaterThan(0);
+      expect(placements[i * 4 + 1]! + placements[i * 4 + 3]!, name).toBeLessThan(height);
+    }
+  }
+});
+
+test("neighbors among the presets on a surface put their prints down in another way", () => {
+  const all = presetsIn("On a surface").map(({ layout }) => (layout.kind === "scatter" ? layout.prints : undefined));
+  expect(new Set(all)).toEqual(new Set(ways));
+  all.forEach((way, i) => i > 0 && expect(way, `${i}`).not.toBe(all[i - 1]));
+});
+
 test("one print is large, and leaves room for what it lies on", () => {
   const [print] = printsOf([{ id: "a", width: 900, height: 1600 }], 1080, 1920);
   expect(print!.width / 1080).toBeGreaterThan(0.62);
@@ -65,7 +117,7 @@ test("one print is large, and leaves room for what it lies on", () => {
 
 test("sizes that can't be used give no broken numbers", () => {
   for (const [width, height] of [[0, 100], [-5, 5], [NaN, 100], [1, 1]] as const) {
-    const { placements, angles } = layPrints([{ id: "a", width: 0, height: NaN }, { id: "b", width: 5, height: 5 }], 0, 0, width, height, frame, () => new Float32Array(8));
+    const { placements, angles } = layPrints([{ id: "a", width: 0, height: NaN }, { id: "b", width: 5, height: 5 }], 0, 0, width, height, frame, true, () => new Float32Array(8));
     expect([...placements, ...angles].every(Number.isFinite), `${width} x ${height}`).toBe(true);
   }
 });
@@ -123,6 +175,27 @@ test("a thing beside the photos stays, and one that holds a photo goes along wit
   const [tape, pencil] = placeThings(things, { ...around, placements: placements.map((value, i) => (i === 1 ? value - 60 : value)) });
   expect((things[0]!.y - tape!.y) * 1920).toBeCloseTo(60, 0);
   expect(pencil).toEqual(things[1]);
+});
+
+test("tape and clips go with the photo that they hold: they move, turn and grow with it", () => {
+  const canvas = { width: 1080, height: 1920 };
+  for (const drawing of ["paper-tape", "paper-clip"] as const) for (const way of [true, "heap", "stuck in", "strewn"] as const) for (const count of [1, 5, 12]) {
+    const base = collage(1080, 1920);
+    const { placements, angles } = placeLayout(photos(count), { ...base, layout: { ...base.layout, prints: way } as typeof base.layout });
+    const [first] = placeThings([thing("a", drawing)], { canvas, placements, angles, taken: [] });
+    if (!first) continue;
+    const name = `${drawing}, ${count}, ${way}`, held = photoHeldBy(first, { canvas, placements, angles })!;
+    expect(onItsPhoto(first, held, { canvas, placements, angles }), name).toBe(first);
+    // That photo goes elsewhere, is half as large, and turned by 30 degrees more.
+    const [there, turned] = [placements.slice(), (angles ?? new Float32Array(count)).slice()];
+    there.set([300, 700, placements[held.photo * 4 + 2]! / 2, placements[held.photo * 4 + 3]! / 2], held.photo * 4);
+    turned[held.photo]! += 30;
+    const moved = onItsPhoto(first, held, { canvas, placements: there, angles: turned });
+    expect(moved.size, name).toBeCloseTo(first.size / 2, 5);
+    expect((moved.angle - first.angle + 360) % 360, name).toBeCloseTo(30, 3);
+    const again = photoHeldBy(moved, { canvas, placements: there, angles: turned })!;
+    expect([again.photo, again.along, again.inside].map((value) => Math.round(value * 1000) + 0), name).toEqual([held.photo, held.along, held.inside].map((value) => Math.round(value * 1000) + 0));
+  }
 });
 
 test("places are found quickly, also among 1,000 photos, since they are looked for while photos arrive and after each change", () => {

@@ -163,6 +163,11 @@ export function createTextPanel(
 
   /** What was typed becomes one undo step. A text that has lost all its words is gone. */
   function stopTyping(): void {
+    const kept = words.value.replace(/\s*\n\s*$/, ""); // Enter at the end, by someone who was done.
+    if (start && start.made === texts.picked && isTyping(start.label) && kept !== words.value && kept.trim() !== "") {
+      words.value = kept;
+      fitWords(start.label);
+    }
     const typed = start;
     start = undefined;
     const { gesture } = editing.history;

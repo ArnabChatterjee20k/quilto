@@ -6,6 +6,7 @@ import type { DrawDesign } from "./design-picture.ts";
 import { canvasOf, photoIdsOfAllPages } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import { askForLying, lying, needsLying } from "./lying-code.ts";
 import { setText } from "./set-text.ts";
 import { fitOnScreen } from "./text-fitting.ts";
 
@@ -40,7 +41,9 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     return { ...choices, ...changes };
   };
 
-  function use(design: Design): void {
+  /** Photos on a surface can only be placed with their code, which the picture of the design has asked for already. */
+  async function use(design: Design): Promise<void> {
+    if (!lying() && needsLying(withDesign(design)(editing.choices))) await askForLying();
     editing.change("Design from a link", placedWell(withDesign(design)(editing.choices)));
   }
 
@@ -126,8 +129,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
   element("use-design").addEventListener("click", () => {
     dialog.open = false;
     if (!offered) return;
-    use(offered);
-    announce("Your collage has the design now. Undo brings back how it was.");
+    void use(offered).then(() => announce("Your collage has the design now. Undo brings back how it was."));
   });
   element<HTMLButtonElement>("start-without-design").disabled = false;
   element("start-without-design").addEventListener("click", () => {
@@ -145,7 +147,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
       if (!design) return;
       wait(undefined);
       forgetAddress();
-      use(design);
+      void use(design);
     },
   };
 }

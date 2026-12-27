@@ -1,6 +1,6 @@
-import type { Background, CanvasSize, CollageText, TitleRoom, TitleStrip } from "@quilto/engine";
+import type { Background, CanvasSize, CollageText, PatternBackground, PatternShape, TitleRoom, TitleStrip } from "@quilto/engine";
 import { isSame, textLimits } from "@quilto/engine";
-import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
+import { clearestOn, clearestOnColors, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
@@ -252,7 +252,7 @@ export function coloredText(text: CollageText, background: Background): CollageT
   const look = text.followsBackground ? undefined : changingLookOf(text);
   if (!text.followsBackground && !look) return text;
   if (look && !text.titleAt && (text.followsBackground === false || isLookForPhotos(text, look))) return text;
-  const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : isBare ? withShadowFor(clearLook(background).color, text.backing) : { color: clearestOn(background), backing: text.backing };
+  const { color, backing } = look ? lookOn(look, background) : text.withShadow ? (text.clearOfPattern && background.kind === "pattern" ? labelOn(background) : clearLook(background)) : isBare ? withShadowFor(clearLook(background).color, text.backing) : { color: clearestOn(background), backing: text.backing };
   const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
   const changed = { ...text, color, backing };
@@ -267,10 +267,35 @@ export function withTitlesFollowing<Choices extends { readonly texts: readonly C
   const { texts, background } = choices;
   if (isSame(background, before.background)) return choices;
   if (!following.has(texts)) following.set(texts, texts.some(hasOwnLook) ? texts.map((text) => (hasOwnLook(text) ? { ...text, followsBackground: true, withShadow: true } : text)) : texts);
-  const next = following.get(texts)!.map((text) => inUsualColor(text, background));
+  const next = following.get(texts)!.map((text) => withHelpOnPattern(inUsualColor(text, background), background));
   return next.every((text, i) => text === texts[i]) ? choices : { ...choices, texts: next };
 }
 
+/** The text with what keeps it readable on a pattern that both white and black letters get lost in, and without it elsewhere. A kept collage gets it with its next background. */
+export function withHelpOnPattern(text: CollageText, background: Background | undefined): CollageText {
+  const isUntouched = text.withShadow === true && !text.hasUsualColor;
+  const canHave = text.followsBackground === true && (isUntouched || (isOnBackground(text) && text.backing.kind === "none"));
+  const needsHelp = canHave && background !== undefined && clearestInLargeShapes(background) < (isUntouched ? LOST_CONTRAST : EDGE_CONTRAST);
+  if (needsHelp === Boolean(text.clearOfPattern)) return text;
+  const { clearOfPattern: _, ...rest } = text;
+  return needsHelp ? { ...rest, clearOfPattern: true } : rest;
+}
+
+/** The contrast that the better one of white and black has everywhere on a pattern of large shapes. */
+function clearestInLargeShapes(background: Background): number {
+  if (background.kind !== "pattern" || FINE_PATTERNS.includes(background.shape) || coveredPart(background) < LITTLE_COVERED) return Infinity;
+  return Math.max(...[WHITE, INK].map((color) => Math.min(...colorsOf(background).map((behind) => contrast(color, behind)))));
+}
+
+/** A label in the color of the pattern's shapes. */
+function labelOn({ shapeColor }: PatternBackground): Pick<CollageText, "color" | "backing"> {
+  return { color: clearestOnColors([shapeColor]), backing: { kind: "box", color: shapeColor } };
+}
+
+/** Their shape's color is only in small or faint parts, however much of a tile it covers. */
+const FINE_PATTERNS: readonly PatternShape[] = ["paper", "linen", "lights", "blossoms", "postmarks"];
+/** Below this, bare letters are hard to read on a pattern's large shapes, though they can be told from them. */
+const EDGE_CONTRAST = 3.5;
 /** Letters can hardly be told from shapes with less. */
 const LOST_CONTRAST = 1.5;
 

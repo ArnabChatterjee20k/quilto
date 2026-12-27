@@ -86,6 +86,8 @@ export interface CollageText {
   readonly withShadow?: true;
   /** Somebody chose what is behind it, or that nothing is, so that stays wherever it goes. Its color was not chosen: with nothing or a shadow behind it, `followsBackground` says that another one is shown where nobody could read its own. Unset, false there stands for a chosen color. */
   readonly hasUsualColor?: true;
+  /** No color can be read on all of the background that it follows, a pattern. With nothing behind it by choice, its letters have a thin soft edge in the opposite color. When nobody touched its look and the pattern is as strong as black and white squares, it has a label. An older Quilto shows neither. */
+  readonly clearOfPattern?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
   readonly madeSmaller?: MadeSmaller;

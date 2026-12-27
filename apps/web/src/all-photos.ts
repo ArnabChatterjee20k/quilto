@@ -53,6 +53,7 @@ export interface AllPhotos {
   /** Only these, in their groups. In a group of alike ones all but the best are ticked, except where there is a doubt. */
   openGroups(groups: readonly SortGroup[]): void;
   close(): void;
+  tickAll(): void;
   /** Leaves the large photo, shows all, ticks none, or closes: the first of these that there is to do. */
   stepBack(): void;
   /** Call it once photos are compared, because the list can be open by then. */
@@ -1103,6 +1104,7 @@ export function createAllPhotos(
     open: (photoId) => open(photoId),
     openGroups: (all) => open(undefined, all),
     close,
+    tickAll,
     stepBack() {
       if (look.isOpen) stopLooking();
       else if (sorting?.isFromList) {

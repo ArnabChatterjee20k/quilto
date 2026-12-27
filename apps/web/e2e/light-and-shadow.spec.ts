@@ -253,7 +253,7 @@ test("while the view moves it has fewer pixels and looks the same, and it is sha
   const pixelsAcross = () => page.evaluate(() => ["#light-and-shadow", "#collage"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.width));
   const move = () => page.locator("#collage").evaluate(async (canvas) => {
     for (let i = 0; i < 8; i++) {
-      canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: i % 2 ? 3 : -4, deltaY: i % 2 ? 2 : -3, bubbles: true, cancelable: true }));
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: i % 2 ? 2 : -3, ctrlKey: true, bubbles: true, cancelable: true }));
       await new Promise(requestAnimationFrame);
     }
     await new Promise(requestAnimationFrame);

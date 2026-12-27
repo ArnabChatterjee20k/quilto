@@ -122,21 +122,21 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) test(`at ${widt
   await expect(page.locator("#without-room")).toBeVisible();
   await save(page);
   await expect(page.locator("#saving-result")).toBeVisible();
-  await expectApart(page, 2);
+  await expect(page.locator("#without-room")).toBeHidden(); // It waits.
+  await expectAlone(page);
   await page.screenshot({ path: test.info().outputPath("failed.png") });
   await publishAnother(page);
   await save(page);
   await expect(page.locator("#new-version span")).toHaveText(failed);
   await expect(page.locator("#new-version").getByRole("button", { name: "Load again" })).toBeVisible();
-  await expectApart(page, 1);
+  await expectAlone(page);
   await page.screenshot({ path: test.info().outputPath("new-version.png") });
 });
 
-async function expectApart(page: Page, count: number): Promise<void> {
-  const boxes = await page.locator("#stage > .message").evaluateAll((messages) => messages.map((message) => message.getBoundingClientRect()).filter(({ height }) => height > 0).map(({ top, bottom }) => ({ top, bottom })).sort((a, b) => a.top - b.top));
-  expect(boxes).toHaveLength(count);
-  expect(boxes[0]!.top).toBeGreaterThan(0);
-  if (count > 1) expect(boxes[0]!.bottom).toBeLessThanOrEqual(boxes[1]!.top);
+async function expectAlone(page: Page): Promise<void> {
+  const tops = await page.locator("#stage > .message").evaluateAll((messages) => messages.filter((message) => message.checkVisibility({ visibilityProperty: true })).map((message) => message.getBoundingClientRect().top));
+  expect(tops).toHaveLength(1);
+  expect(tops[0]).toBeGreaterThan(0);
 }
 
 test("once the start page is there, photos can be added without a connection", async ({ page }) => {
@@ -259,8 +259,9 @@ test("on a small phone with large text, the message about the photomosaic waits 
   // As with a smallest text size of 20 px in the browser.
   await page.addStyleTag({ content: "#stage > :is(.message, #mosaic-failed) * { font-size: 20px !important; line-height: 28px !important; }" });
   await expect(mosaicFailed).toBeHidden();
-  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#skipped")).toBeHidden(); // It waits, too.
   await page.locator("#saving-result").getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator("#skipped")).toBeVisible();
   await expect(mosaicFailed.getByRole("button", { name: "Try again" })).toBeVisible();
   const [above, below] = [(await mosaicFailed.boundingBox())!, (await page.locator("#skipped").boundingBox())!];
   expect(above.y + above.height).toBeLessThanOrEqual(below.y);

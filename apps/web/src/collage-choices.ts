@@ -54,6 +54,8 @@ export interface CollageChoices {
   readonly lockedPhotoIds: readonly string[];
   /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
   readonly crops: Readonly<Record<string, PhotoCrop>>;
+  /** The person was told that photos don't show everybody, and that is fine. Until they choose another layout or other photos. */
+  readonly isMissingFine: boolean;
   /** Photos show some room below faces. Not in collages from before there was this, so that none of their photos moves. */
   readonly hasRoomBelowFaces: boolean;
   /**
@@ -290,7 +292,7 @@ export function sizeName(size: ChosenSize): string {
 
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
-  "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
+  "photoIds", "isMissingFine", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
   "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "goesOver", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
@@ -311,6 +313,7 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   crops: {},
+  isMissingFine: false,
   hasRoomBelowFaces: true,
   placesTaken: {},
   replacedShapes: {},
@@ -509,6 +512,10 @@ export function cornersChoice(drawn: number, photoCount: number): number {
   return drawn / shrinkFor(photoCount);
 }
 
+/** The size and the turn of the notebook that prints are stuck in, if they are. They lie beside its rings, so both change where they are. */
+export const paperUnder = ({ layout, background }: Pick<CollageChoices, "layout" | "background">): readonly [centimeter: number, angle: number] | undefined =>
+  layout?.kind === "scatter" && layout.prints === "stuck in" && background?.kind === "surface" && background.surface === "notebook" ? [background.centimeter, background.angle] : undefined;
+
 /**
  * The layout with the number of photos that the person made large, if it's more than the one that always is. Freeform has each photo once, so from
  * a photomosaic it starts with rows.
@@ -620,7 +627,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     layout = { ...layout, order: withoutGaps(before, goneIds, locked).map((id) => withSpaces.photoIds.indexOf(id)) };
   }
   return {
-    ...withSpaces, layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds, layout.kind === "shape"),
+    ...withSpaces, isMissingFine: choices.isMissingFine && (why === "lost" || left.length === photoIds.length), layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds, layout.kind === "shape"),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
@@ -668,6 +675,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
   const { arrangement, background, layout } = choices;
   return {
     ...choices,
+    isMissingFine: false,
     photoIds: choices.photoIds.map(after),
     lockedPhotoIds: choices.lockedPhotoIds.map(after),
     crops: entriesWithout(choices.crops, new Set([goneId])),
@@ -811,6 +819,9 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
 }
 
+/** Who was cut before the first of several removals in a row, by the photos that are left after one with more cut. So the next ones still try to do as well. */
+const cutEarlier = new WeakMap<readonly string[], { readonly ids: ReadonlySet<string>; readonly size: ChosenSize; readonly layout: ShapeLayout }>();
+
 /**
  * Once others have closed the gap of removed photos: locked ones stay as near as possible to where they were, and whoever was whole before and is cut now trades
  * places with one or two photos near them. If more are cut than before even then, all are arranged as after any other change, except for those the person placed.
@@ -838,19 +849,23 @@ function* withPeopleStillWhole(after: CollageChoices, before: CollageChoices, ph
   const there = yield* placed(after, now);
   yield;
   const was = yield* placed(before, former);
-  const closed = reordered(after, there, placesNearBefore(was, there, after.lockedPhotoIds));
+  const closed = reordered(after, there, yield* placesNearBefore(was, there, after.lockedPhotoIds));
   if (!hasPeople) return closed;
   const inPlaces = nowWith(closed);
   const staying = new Set([...after.lockedPhotoIds, ...Object.keys(after.crops), ...Object.keys(before.placesTaken)]); // One that was swapped with a removed photo has no other place any more.
   const cutIn = (placed: PhotosInPlaces) => photosCuttingFaces(placed).filter((i) => !staying.has(placed.ids[i]!)).length;
-  const { photoAt, wereCut, areCut } = yield* placesShowingAgain(was, inPlaces, staying);
-  if (isByDate(closed)) return cutIn(inPlaces) <= wereCut ? closed : { ...closed, layout: { ...(closed.layout as ShapeLayout), byDate: "due" } }; // Sorting looks for whole places nearby.
+  const earlier = cutEarlier.get(before.photoIds);
+  const isStillInRow = earlier && isSame(earlier.size, before.size) && isSameShapeIn(before.layout as ShapeLayout, earlier.layout);
+  const { photoAt, wereCut, areCut } = yield* placesShowingAgain(was, inPlaces, staying, isStillInRow ? earlier.ids : undefined);
+  if (isByDate(closed)) return cutIn(inPlaces) <= wereCut.size ? closed : { ...closed, layout: { ...(closed.layout as ShapeLayout), byDate: "due" } }; // Sorting looks for whole places nearby.
   const next = reordered(closed, inPlaces, photoAt);
-  if (areCut <= wereCut) return next;
+  if (areCut <= wereCut.size) return next;
   yield;
   const { rowsFor: _, ...shape } = closed.layout as ShapeLayout;
   const anew = { ...(yield* withPeopleWhole({ ...closed, layout: shape, lockedPhotoIds: [...staying] }, photosOf)), lockedPhotoIds: after.lockedPhotoIds };
-  return cutIn(nowWith(anew)) < areCut ? anew : next;
+  const areCutAnew = cutIn(nowWith(anew)), best = areCutAnew < areCut ? anew : next;
+  if (Math.min(areCut, areCutAnew) > wereCut.size) cutEarlier.set(best.photoIds, { ids: wereCut, size: best.size, layout: best.layout as ShapeLayout });
+  return best;
 }
 
 /** As in `collageFrom`, but without the gap, which takes long to find for letters. */

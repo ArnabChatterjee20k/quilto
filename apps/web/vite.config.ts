@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import type { HtmlTagDescriptor, Plugin } from "vite";
 
@@ -82,4 +83,48 @@ function startFile(id: string, modules: { getModuleInfo(id: string): { readonly 
   return ofStart.has(id) ? "start" : null;
 }
 
-export default defineConfig({ build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: startFile, debugName: "start" }] } } } }, plugins: [website(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });
+/** Large, and only few people need each, so one is only kept for a visit without a connection once somebody has used it. For each, the page says when it's missing. */
+const RARELY_NEEDED = /\.woff2$|^video-worker-/;
+
+/**
+ * Whether the website keeps its files on the device, so that it opens without a connection. It stays in people's browsers, so taking the code
+ * away wouldn't end it. To turn it off for everybody, set this to false and publish: then `site/offline-worker-off.js` takes its place under
+ * the same name, and removes what was kept at each person's next visit. Leave that published for some months.
+ */
+const KEEPS_FILES = true;
+
+/** Tells `src/offline-worker.ts` the names of this version's files. The browser takes it for a new one when they change. */
+function namesForOfflineWorker(): Plugin {
+  let folder = "";
+  return {
+    name: "names-for-offline-worker",
+    apply: "build",
+    configResolved({ root, build }) {
+      folder = resolve(root, build.outDir);
+    },
+    closeBundle() {
+      const names = readdirSync(`${folder}/assets`), path = `${folder}/${OFFLINE_WORKER}`;
+      if (!KEEPS_FILES) return copyFileSync(`${import.meta.dirname}/site/offline-worker-off.js`, path);
+      const text = readFileSync(path, "utf8");
+      for (const word of ["__FILES__", "__NEEDED__"]) if (!text.includes(word)) throw new Error(`${OFFLINE_WORKER} has no place for ${word}`);
+      writeFileSync(path, text.replace("__FILES__", names.join()).replace("__NEEDED__", names.filter((name) => !RARELY_NEEDED.test(name)).join()));
+    },
+  };
+}
+
+const OFFLINE_WORKER = "offline-worker.js";
+
+export default defineConfig({
+  plugins: [website(), shorterShaders(), namesForOfflineWorker()],
+  build: {
+    rolldownOptions: {
+      input: { index: `${import.meta.dirname}/index.html`, "offline-worker": `${import.meta.dirname}/src/offline-worker.ts` },
+      // It is in charge of the folder it lies in, and the browser looks for a new one under the same name.
+      output: {
+        entryFileNames: ({ name }) => (name === "offline-worker" ? OFFLINE_WORKER : "assets/[name]-[hash].js"),
+        codeSplitting: { groups: [{ name: startFile, debugName: "start" }] },
+      },
+    },
+  },
+  worker: { plugins: () => [shorterShaders()] },
+});

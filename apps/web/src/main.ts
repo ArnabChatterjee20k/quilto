@@ -5,8 +5,8 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeThings, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { FaceBox, Background, CanvasSize, CaptionStrips, Collage, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TilePlacements, TitleRoom, View } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import type { FaceBox, Background, CanvasSize, CaptionStrips, Collage, CollageSticker, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TilePlacements, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
@@ -22,7 +22,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, placesPhotosAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, sizeForPhoto, withoutThings, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, inLookOf, insideOf, isByDate, isOrderDue, paperUnder, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, placesPhotosAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, sizeForPhoto, withoutThings, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -31,14 +31,14 @@ import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageFileChoosing, isCollageFile } from "./collage-file-choosing.ts";
 import type { CollageOpening } from "./collage-opening.ts";
-import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
+import type { CollageChoices, Page } from "./collage-choices.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SHOW_EVERYBODY } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import type { CoveringNote } from "./covering-note.ts";
 import type { TurnNote } from "./turn-note.ts";
 import type { EdgeNote } from "./edge-note.ts";
 import type { EverybodyNote } from "./everybody-note.ts";
-import { arePlacedAlike, createShowEverybody, SHOW_EVERYBODY } from "./everybody.ts";
+import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import type { PictureScale } from "./exporting.ts";
 import { isFirstCollage, wasForYouOpen } from "./first-collage.ts";
 import { createFramePace } from "./frame-pace.ts";
@@ -58,6 +58,7 @@ import { createLaterCode } from "./later-code.ts";
 import { areToolsReady, askForTools, laterTool, tools, toolsReady, tryToolsNow } from "./later-tools.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
 import type { LaterState } from "./later-file.ts";
+import { keepForLater, makeRoomForPhotos } from "./without-connection.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
@@ -70,7 +71,7 @@ import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm, showsFaceWh
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import type { PageSpreading } from "./page-spreading.ts";
 import type { PageStrip } from "./page-strip.ts";
-import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage } from "./pages.ts";
+import { choicesOfPage, openPageIndex, pageCount, pagesOf, pageWithPhoto, placesOfPage } from "./pages.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import { createMatchedPhotos } from "./photo-matching.ts";
@@ -100,7 +101,7 @@ import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { listenForPatterns, loadPattern } from "./later-patterns.ts";
-import { listenForStickers } from "./later-stickers.ts";
+import { listenForStickers, loadStickers } from "./later-stickers.ts";
 import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
@@ -126,6 +127,8 @@ import { onOpenOrClose } from "./section-opening.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
+import { askForLying, canBelongToPhoto, listenForLying, lying, needsLying, tryLyingNow } from "./lying-code.ts";
+import type { ThingsOnPhotos } from "./things-on-photos.ts";
 import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
 import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
@@ -137,9 +140,11 @@ import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
 import { noteUnkeptBackground, takeLostBackground } from "./unkept-background.ts";
 import { partBesidePhotos } from "./unreadable-texts.ts";
-import { listenForViewInput } from "./view-input.ts";
+import { isMac, listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
+/** Pixels below the collage on a phone, enough for a message of one line or the buttons of a photo. */
+const PHONE_MESSAGES_ROOM = 72;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
 const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
 const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
@@ -153,6 +158,8 @@ const SAY_CLOSING_AFTER_MS = 1000;
 const PREPARE_AFTER_MS = 100;
 /** After photos have arrived. */
 const LOAD_PARTS_AFTER_MS = 1000;
+/** The first visit must not be slower for it, so its photos come before. */
+const KEEP_FILES_AFTER_MS = 5000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -434,7 +441,7 @@ const editing = createEditing(startingChoices, (before) => {
   arrowDates.sort();
   if (isWaitingForFaces(editing.choices)) facesAreDue = true; // Also after Undo.
 }, (after, before) => {
-  const written = withOwnLetters(fitting.fittedToSpace(after, before));
+  const written = freeform.withPlacesOnPaper(withOwnLetters(fitting.fittedToSpace(after, before)), before);
   // Whoever was laid without their faces is still placed once those are found, whatever else changes meanwhile.
   const isStillWaiting = isWaitingForFaces(before) && shapeIn(written) !== undefined && isWaitingForFaces({ ...written, layout: before.layout });
   const isPlaced = isStillWaiting && areFacesKnown(written.photoIds);
@@ -753,7 +760,7 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-}, askBeforeLosing)), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
+}, askBeforeLosing, () => textPicking.letStickersFollow())), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
   get isImporting() {
     return library.isImporting || library.isBringingBack;
   },
@@ -781,7 +788,7 @@ const matchedPhotos = createMatchedPhotos(library, () => {
   exporting.noteChange();
   requestFrame();
 });
-const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const { showEverybody, betterPlaces, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, matchedPhotos.matchOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, {
     startPhotomosaic() {
       settings.startPhotomosaic();
@@ -906,6 +913,19 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
+let thingsOnPhotos: ThingsOnPhotos | undefined;
+/** Without its code, which a collage with a preset's things has from the start, they stay where they are. */
+const followPhotos: ThingsOnPhotos["follow"] = (stickers, photoIds, photos) => {
+  if (!thingsOnPhotos && lying()) thingsOnPhotos = lying()!.createThingsOnPhotos();
+  if (!thingsOnPhotos && stickers.some(canBelongToPhoto)) void askForLying().then(requestFrame);
+  return thingsOnPhotos?.follow(stickers, photoIds, photos) ?? stickers;
+};
+const withThingsOnPhotos = (stickers: readonly CollageSticker[]) =>
+  followPhotos(stickers, photosNow().map(({ id }) => id), { ids: drawn.ids, placements: drawn.placements, angles: drawn.angles, canvas: collageNow().canvas });
+
+/** The lists of stickers that were made here. Others were changed by somebody since the last step. */
+const followedOnPages = new WeakSet<readonly CollageSticker[]>();
+
 const textPicking = createTextPicking(canvas, editing, picking, {
   get canvas() {
     return collageNow().canvas;
@@ -935,8 +955,11 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get tiles() {
     return drawn;
   },
+  withPhotos: withThingsOnPhotos,
+  isOnPhoto: (sticker) => thingsOnPhotos?.isOnPhoto(sticker) === true,
   sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
+  drawBehindTexts: drawAsItIs,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {
     const id = collageFrameLayer.wordsAt(at);
@@ -981,8 +1004,10 @@ listenForPatterns(() => {
 listenForStickers(() => {
   if (editing.choices.stickers.length > 0) exporting.noteChange();
   stickerPanel.showLaterDrawings();
+  areStickersMissing = false;
+  showPartMissing();
   requestFrame();
-}, () => laterStickers.load());
+}, findStickers);
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -1059,7 +1084,7 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
   if (pickedId) canvas.focus({ preventScroll: true });
   else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
   requestFrame();
-}, announce, requestFrame), { isOpen: false, isLooking: false, open() {}, openGroups() {}, noteCompared() {}, noteFaces() {}, close() {}, stepBack() {}, noteReplaced() {}, place() {}, prepare: () => false, drawNames() {} });
+}, announce, requestFrame), { isOpen: false, isLooking: false, open() {}, openGroups() {}, noteCompared() {}, noteFaces() {}, close() {}, stepBack() {}, noteReplaced() {}, place() {}, tickAll() {}, prepare: () => false, drawNames() {} });
 void sectionsReady.then(() => (element<HTMLButtonElement>("show-all-photos").disabled = false));
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
@@ -1255,33 +1280,35 @@ const everybodyNote = later<EverybodyNote>(({ createEverybodyNote }) => createEv
     // A hidden face is worse than one that is cut off, and photos that go change all places.
     return coveringNote.isShown || edgeNote.isShown || sortingNote.goesFirst;
   },
-  showEverybody() {
+  async findBetter() {
     const { choices } = editing;
-    const next = showEverybody(choices);
-    if (next === choices) return;
-    editing.change(SHOW_EVERYBODY, next);
-    textPicking.letStickersFollow();
-    placeAll();
-    finishStep(); // Already now, so that the note knows the choices as they stay.
-    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
-    requestFrame();
-  },
-  async betterLayout() {
-    const { choices } = editing;
-    const layout = await layoutForEverybody(choices, () => arePlacedAlike(choices, editing.choices));
-    const name = layout && layoutNames[layout.layout.kind];
-    return layout && { name: name!, use() {
-      editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
+    const better = await betterPlaces(choices, () => arePlacedAlike(choices, editing.choices));
+    if (!better) return undefined;
+    const { changed, leftCount } = better, { layout } = changed;
+    if (layout) {
+      const name = layoutNames[layout.kind]!;
+      return { layoutName: name, leftCount, use() {
+        editing.change(`${name} layout`, { ...changed, isFreeform: false, arrangement: freeform.kept });
+        textPicking.letStickersFollow();
+      } };
+    }
+    return { layoutName: undefined, leftCount, use() {
+      editing.change(SHOW_EVERYBODY, changed);
       textPicking.letStickersFollow();
+      placeAll();
+      finishStep(); // Already now, so that the note knows the choices as they stay.
+      sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+      requestFrame();
     } };
   },
+  dismiss: () => editing.correctTexts((text) => text, (_, choices) => (choices.pageId === editing.choices.pageId ? { ...choices, isMissingFine: true } : choices)), // In every step, so that Undo doesn't ask again.
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
   lookAtThem: () => photoRounds.showCut(),
 }, () => {
   photoRounds.follow();
   presetStrip.notePeopleFound();
   edgeNote.look();
-}, keepFocus, announce), { photoIds: [], isAsGoodAsItGets: false, isWanted: false, follow() {}, letOtherGoFirst() {}, noteNewLook() {}, look() {}, showEverybody() {} }, ["noteNewLook", "follow", "look"]);
+}, keepFocus, announce), { photoIds: [], better: undefined, isWanted: false, noteNewLook() {}, follow() {}, letOtherGoFirst() {}, look() {}, useBetter() {} }, ["noteNewLook", "follow"]);
 const coveringNote = laterTool<CoveringNote>(({ createCoveringNote }) => createCoveringNote({
   find: () => textPicking.stickersOnFaces(),
   get choices() {
@@ -1330,7 +1357,7 @@ const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingN
   get isSaying() {
     return performance.now() - saidAt < TIME_TO_READ_MS || isMosaicDue || library.isImporting || [...document.querySelectorAll("#stage .message:not(#sorting-note)")].some(isShown);
   },
-}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["add", "ask"]);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["ask"], ["add"]);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const photoRounds = laterTool<{ showCut(): void; showSmall(): void; follow(): void }>(({ createPhotoRounds }) => {
@@ -1343,13 +1370,15 @@ const photoRounds = laterTool<{ showCut(): void; showSmall(): void; follow(): vo
     next: "Next photo",
     find: () => everybodyNote.photoIds, // Looking at faces would take too long in each step of a drag.
     solve: {
-      text: "Show everybody",
+      get text() {
+        return everybodyNote.better ?? "";
+      },
       get isPossible() {
-        return !everybodyNote.isAsGoodAsItGets;
+        return everybodyNote.better !== undefined;
       },
       run() {
         picking.unpick(); // So that all can be seen, and what the note says.
-        everybodyNote.showEverybody();
+        everybodyNote.useBetter();
       },
     },
   });
@@ -1446,6 +1475,7 @@ const noteOpened = listenForBack([
   dialogClosedBy("leave-dialog", "#stay"),
   dialogClosedBy("share-dialog", "ui-dialog-close button"),
   dialogClosedBy("design-dialog", "#leave-design"),
+  dialogClosedBy("keys-dialog", "ui-dialog-close button"),
 ], [document.body, element("photo-look"), element("more-for-photo"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 const isTyped = (part: Element | null) => part?.matches("textarea, input:not([type=range], [type=checkbox], [type=color])") ?? false;
 /** The panel that has this in a narrow window. */
@@ -1476,7 +1506,9 @@ phone.addEventListener("change", () => {
   noteOpened();
 });
 for (const type of ["pointerdown", "keydown"]) canvas.addEventListener(type, showNewPlaces, { capture: true });
-listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
+listenForViewInput(canvas, { pan, scroll, zoom, fit }, textPicking);
+// After all else, because the toolbars offer the same. Without the menu, the browser's own comes.
+void sectionsReady.then(() => import("./keys-and-menu.ts")).then(({ listenForMore }) => listenForMore(canvas, isMac, allPhotos, textPicking), () => {});
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
@@ -1519,9 +1551,7 @@ element("load-again").addEventListener("click", () => void leave(() => {
   location.reload();
 }));
 const partMissing = element("part-missing");
-const [partMissingText, partMissingButton] = [partMissing.querySelector("span")!, partMissing.querySelector("button")!];
-/** Only loading the page again helps. */
-let needsLoading = false;
+const partMissingText = partMissing.querySelector("span")!;
 type Missing = "slow" | "missing" | "failed" | "updated";
 let whyMissing: Missing = "slow";
 /** What comes after the start and isn't there yet, although it was asked for. */
@@ -1530,6 +1560,10 @@ const missingParts = new Map<string, readonly string[]>();
 let isCollageWaiting = false;
 /** The storage has answered, but what it has waits for a part. Also when the page went on without it. */
 let isHeldBack = false;
+let areStickersMissing = false;
+/** Only loading the page again helps. */
+let needsLoading = false;
+let dismissedProblem = "";
 const inWords = new Intl.ListFormat("en");
 const PARTS_MISSING: Readonly<Record<Missing, string>> = {
   slow: "are still loading.", missing: "couldn’t be loaded. Check your connection.", failed: "couldn’t be started.", updated: "are missing until the page is loaded again.",
@@ -1540,25 +1574,44 @@ const COLLAGE_WAITS: Readonly<Record<Missing, string>> = {
   failed: "Quilto couldn’t be started completely. Your collage is still on this device. Load the page again to open it.",
   updated: "There is a new version of Quilto. Your collage is still on this device and opens once the page is loaded again.",
 };
+function partsProblem(): string {
+  if (missingParts.size === 0) return "";
+  if (isCollageWaiting) return COLLAGE_WAITS[whyMissing];
+  const names = inWords.format([...missingParts.values()].flat());
+  return `${names[0]!.toUpperCase()}${names.slice(1)} ${PARTS_MISSING[whyMissing]}`;
+}
+/** Says what of the collage or of Quilto isn't loaded. The start page has nothing of it yet, unless a collage waits. */
+function showPartMissing(): void {
+  const isStickerMissing = areStickersMissing && editing.choices.stickers.length > 0;
+  const parts = partsProblem();
+  const problem = [
+    isStickerMissing && (needsLoading ? "Your stickers are missing until the page is loaded again." : "Your stickers can’t be shown yet. They come once there is a connection."),
+    parts,
+  ].filter(Boolean).join(" ");
+  const isWaiting = isCollageWaiting && parts !== "";
+  element("opening").toggleAttribute("data-told", isWaiting);
+  const isHidden = problem === "" || problem === dismissedProblem || (!isWaiting && document.body.hasAttribute("data-empty"));
+  if (isHidden) return partMissing.hidden ? undefined : keepFocus(() => (partMissing.hidden = true));
+  const isNews = partMissing.hidden || (isWaiting && partMissingText.textContent !== problem);
+  setText(partMissingText, problem);
+  setText(element("load-part"), needsLoading ? "Load again" : "Try again");
+  element("dismiss-part-missing").hidden = isWaiting; // Without it, nothing would say why no collage is there.
+  partMissing.hidden = false;
+  if (isNews) announce(problem);
+}
 function sayPartMissing(why: Missing): void {
   whyMissing = why;
-  const names = inWords.format([...missingParts.values()].flat());
-  const text = isCollageWaiting ? COLLAGE_WAITS[why] : `${names[0]!.toUpperCase()}${names.slice(1)} ${PARTS_MISSING[why]}`;
-  partMissingButton.textContent = needsLoading ? "Load again" : "Try again";
-  element("opening").toggleAttribute("data-told", isCollageWaiting);
-  if (partMissing.hidden || (isCollageWaiting && partMissingText.textContent !== text)) announce(text);
-  partMissingText.textContent = text;
-  partMissing.hidden = false;
+  showPartMissing();
 }
 function notePart(part: string, names: readonly string[], state: LaterState): void {
   if (state === "ready") {
     missingParts.delete(part);
-    if (partMissing.hidden) return;
-    return missingParts.size > 0 ? sayPartMissing(whyMissing) : keepFocus(() => (partMissing.hidden = true));
+    return showPartMissing();
   }
+  const isFirst = missingParts.size === 0;
   missingParts.set(part, names);
   if (needsLoading) return;
-  if (state === "slow") return void (partMissing.hidden && sayPartMissing("slow"));
+  if (state === "slow") return sayPartMissing(isFirst ? "slow" : whyMissing);
   needsLoading = state === "failed" || window.takeCollageFile !== undefined; // The desktop app has them on this device.
   if (needsLoading) return sayPartMissing("failed");
   sayPartMissing("missing");
@@ -1574,7 +1627,32 @@ function noteSections(state: LaterState): void {
 function noteTools(state: LaterState): void {
   notePart("pages", ["some other tools"], state);
 }
-partMissingButton.addEventListener("click", () => (needsLoading ? element("load-again").click() : (trySectionsNow(), tryToolsNow())));
+/** Without a word, somebody would think that they are lost. */
+async function findStickers(): Promise<string> {
+  try {
+    return await laterStickers.load();
+  } catch (error) {
+    areStickersMissing = true;
+    showPartMissing();
+    void hasNewVersion().then((isNew) => {
+      needsLoading ||= isNew;
+      showPartMissing();
+    });
+    throw error;
+  }
+}
+element("load-part").addEventListener("click", () => {
+  if (needsLoading) return element("load-again").click();
+  trySectionsNow();
+  tryToolsNow();
+  tryLyingNow();
+  if (areStickersMissing) void loadStickers(editing.choices.stickers).catch(() => {});
+});
+element("dismiss-part-missing").addEventListener("click", () => {
+  dismissedProblem = partMissingText.textContent!;
+  showPartMissing();
+});
+listenForLying((state) => notePart("lying", ["presets on a surface"], state));
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
@@ -1618,17 +1696,33 @@ const savingMessages = [element("saving"), element("saving-result")];
 /** Without the one about adding photos, which comes and goes: the collage would jump right after its first frame. */
 const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar], #import-progress)")].filter((message) => !savingMessages.includes(message));
 const isWithSaving = (message: HTMLElement) => message === newVersion && newVersion.hasAttribute("data-is-new");
+/** What the person just did. On a phone the last of these is alone, and the others keep their room and wait. */
+const answers = [...savingMessages, newVersion, element("removed"), element("own-look-message"), skipped];
+let answersByTime: HTMLElement[] = [];
+const letOthersWait = () => {
+  const isAsked = (message: HTMLElement) => !message.hidden && (![newVersion, skipped].includes(message) || message.hasAttribute("data-is-new"));
+  const before = answersByTime.filter(isAsked);
+  answersByTime = [...before, ...answers.filter((message) => isAsked(message) && !before.includes(message))];
+  const last = isNarrow() ? answersByTime.findLast(isShown) : undefined;
+  keepFocus(() => {
+    for (const message of [...savingMessages, ...otherMessages, element("import-progress")]) message.toggleAttribute("data-waits", last !== undefined && message !== last);
+  });
+};
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
-  const height = Math.max(...[...savingMessages, ...otherMessages.filter(isWithSaving)].map((message) => message.offsetHeight)); // 0 while hidden.
-  const roundHeight = element("photo-round").offsetHeight;
+  letOthersWait();
+  const isAlone = isNarrow() && !whatIsPicked();
+  stage.toggleAttribute("data-one-message", isAlone);
+  let height = isAlone ? 0 : Math.max(...[...savingMessages, ...otherMessages.filter(isWithSaving)].map((message) => message.offsetHeight)); // 0 while hidden.
+  let roundHeight = isAlone ? 0 : element("photo-round").offsetHeight;
+  if (isNarrow()) [height, roundHeight] = [Math.max(height, roundHeight), 0]; // One of them waits.
   savingRoomChanged ||= height !== savingRowHeight || roundHeight !== roundNoteHeight;
   savingRowHeight = height;
   roundNoteHeight = roundHeight;
   // However many lines they have. The way through photos has room of its own. Above the buttons of what is picked there is no more room to make.
-  const others = whatIsPicked() ? [] : otherMessages.filter((message) => !isWithSaving(message) && message.id !== "photo-round" && isShown(message));
+  const others = isAlone ? [...savingMessages, ...otherMessages].filter(isShown) : whatIsPicked() ? [] : otherMessages.filter((message) => !isWithSaving(message) && message.id !== "photo-round" && isShown(message));
   otherMessagesTop = Math.max(0, ...others.map((message) => stage.clientHeight - message.offsetTop));
-  stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
+  stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 && !isNarrow() ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
 /** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
@@ -1636,7 +1730,7 @@ const mosaicFailed = element("mosaic-failed");
 const letMosaicMessageWait = () => {
   if (mosaicFailed.hidden || !isShown(mosaicFailed)) return; // `hidden` first: the other works out the style of the whole page, in every step of a drag.
   const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
-  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
+  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && !message.hasAttribute("data-waits") && message.offsetTop < bottom));
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
@@ -1646,15 +1740,14 @@ listenForPress((nowPressed) => {
   makeRoomForMessages();
   if (viewBeforeTyping) requestFrame();
 });
-for (const message of [...savingMessages, ...otherMessages]) messageSizes.observe(message);
+for (const message of [...savingMessages, ...otherMessages, ...stage.querySelectorAll(":scope > [role=toolbar]")]) messageSizes.observe(message);
 for (const id of ["text-words", "sticker-words"]) for (const type of ["focus", "blur"]) element(id).addEventListener(type, requestFrame);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
-// With photos from before it is there, on a slow connection, it knows only the last ones that came together.
-const photosAddedTwice = later<PhotosAddedTwice>(({ createPhotosAddedTwice }) => createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce), { noteAdding() {}, noteImported() {}, noteChange() {} }, ["noteAdding", "noteImported"]);
+const photosAddedTwice = later<PhotosAddedTwice>(({ createPhotosAddedTwice }) => createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce), { noteAdding() {}, noteImported() {}, noteChange() {} }, ["noteImported"], ["noteAdding"]);
 const keepingNotes = createKeepingNotes(keepFocus);
 const { leave, noteChange: noteWhatIsLost } = createLeaving({
   async whenKept() {
@@ -1679,6 +1772,8 @@ const collageList = createCollageList({
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state, keeping.inFile);
+  // Writing fails without room, too. A storage that doesn't answer is something else.
+  if (state.kind === "not kept" ? !state.waiting && !state.neverOpened : state.kind === "kept" && state.hasNoRoom) makeRoomForPhotos();
   if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
     saysWhenKept = false;
     announce(keepingNotes.showKept());
@@ -1693,6 +1788,7 @@ loadSections(comeBack, noteSections);
 void sectionsReady.then(() => askForTools(noteTools));
 void toolsReady.then(noteFacesToSort); // Groups that are open wait for people to be compared.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
+void Promise.allSettled([comeBack, sectionsReady]).then(() => setTimeout(keepForLater, KEEP_FILES_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const collageOpening = laterTool<CollageOpening>(({ createCollageOpening }) => createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
@@ -1707,13 +1803,13 @@ const openCollageFile = createCollageFileChoosing(() => askForTools(noteTools).t
 });
 
 /** All parts that come later and that a kept collage is never shown without. They are loaded side by side. */
-function untilShowable({ pages }: CollageChoices): Promise<unknown> | undefined {
-  const parts = [...(pages && !areToolsReady ? [askForTools(noteTools)] : [])];
+function untilShowable(choices: CollageChoices): Promise<unknown> | undefined {
+  const parts = [...(choices.pages && !areToolsReady ? [askForTools(noteTools)] : []), ...(!lying() && needsLying(choices) ? [askForLying()] : [])];
   if (parts.length === 0) return undefined;
   isHeldBack = true;
   const noteWaiting = (isWaiting: boolean) => {
     isCollageWaiting = isWaiting;
-    if (!partMissing.hidden) sayPartMissing(whyMissing); // It can have been about the part alone.
+    showPartMissing(); // It can have been about the part alone.
   };
   if (document.body.hasAttribute("data-opening")) noteWaiting(true); // Else the page began without it.
   return Promise.all(parts).then(() => {
@@ -1722,7 +1818,7 @@ function untilShowable({ pages }: CollageChoices): Promise<unknown> | undefined 
   });
 }
 const designOpening = createLaterDesign(({ createDesignOpening, createDesignPictures }) =>
-  createDesignOpening(editing, comeBack, presetStrip.placedWell, createDesignPictures({ choices: () => editing.choices, library, renderer, placeThings, photosWithFaces, draw: pictureWith }), announce, drawingOf));
+  createDesignOpening(editing, comeBack, presetStrip.placedWell, createDesignPictures({ choices: () => editing.choices, library, renderer, photosWithFaces, draw: pictureWith }), announce, drawingOf));
 const importSharing = createLaterCode(() => import("./sharing.ts"));
 let sharing: Promise<void> | undefined;
 /** Like the parts for saving, it comes once there are photos: without any, there is no Share. After a failure, the next call tries again. */
@@ -1978,7 +2074,7 @@ function addPhotos(files: readonly File[]): void {
   const isFirst = editing.choices.photoIds.length === 0;
   isBeginning ||= allPhotoIds().length === 0 && editing.history.undoSteps.length === 0;
   choosesSize = isBeginning && isFirst && newIds.length === 1 ? newIds[0] : undefined;
-  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept, isMissingFine: false });
   if (isFirst) {
     presetStrip.useWaitingLook();
     designOpening.useWaiting();
@@ -2096,9 +2192,8 @@ function keepPictureOfCollage(): Promise<void> {
   });
 }
 
-/** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
-async function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
-  await loadTextFonts([...page.texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page)))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
+/** Where the photos of any page are. */
+function placedPage(page: CollageChoices) {
   const photos = photosInPlaces(library.photosOf(photoIdsOnPage(page)), page);
   const places = createLayoutPlaces();
   const { before = [], after = [] } = editing.choices.pages ?? {};
@@ -2106,7 +2201,14 @@ async function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
   const isOpen = page.photoIds === editing.choices.photoIds;
   const arrangement = !page.isFreeform ? undefined : isOpen ? freeform.arrangement : page.arrangement;
   const collage = collageFrom(page, photos.length);
-  const { photoIds: ids, placements, angles, tints } = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photos, page);
+  const placed = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photos, page);
+  return { arrangement, collage, placed };
+}
+
+/** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
+async function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
+  await loadTextFonts([...page.texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page)))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
+  const { arrangement, collage, placed: { photoIds: ids, placements, angles, tints } } = placedPage(page);
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
   return pictureWith(page, { ...collage, outline }, { photoIds: ids, placements, angles, tints });
 }
@@ -2192,6 +2294,15 @@ function pan(dx: number, dy: number): void {
   requestFrame();
 }
 
+/** A collage that is larger than its place moves no farther than to its ends, and one that a drag took farther only comes back. */
+function scroll(dx: number, dy: number): void {
+  if (viewIsFitted) return;
+  const { scale, offsetX, offsetY } = ofWhole(view), { width, height } = wholeCanvas(collageNow()), free = freeArea(roomForMessages());
+  const within = (offset: number, by: number, size: number, start: number, room: number) =>
+    size <= room * 1.001 ? 0 : Math.min(Math.max(start, offset), Math.max(Math.min(start + room - size, offset), offset + by)) - offset;
+  pan(within(offsetX, dx, width * scale, free.x, free.width), within(offsetY, dy, height * scale, free.y, free.height));
+}
+
 function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }): void {
   if (canvas.hidden || allPhotos.isOpen) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
@@ -2224,9 +2335,21 @@ function showNewLook(): void {
  * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
  */
 function fittedView(rowsHeight = heightOfRows()): View {
-  const free = freeArea(roomForMessages(), rowsHeight);
-  const { scale, offsetX, offsetY } = fitView(wholeCanvas(collageNow()), free, 0);
-  return fromWhole({ scale, offsetX: offsetX + free.x, offsetY: offsetY + free.y });
+  const whole = wholeCanvas(collageNow()), room = roomForMessages();
+  const fitted = (messagesHeight: number, rowsHeight: number) => {
+    const free = freeArea(messagesHeight, rowsHeight);
+    const { scale, offsetX, offsetY } = fitView(whole, free, 0);
+    return { scale, offsetX: offsetX + free.x, offsetY: offsetY + free.y };
+  };
+  if (isNarrow() && room + rowsHeight > PHONE_MESSAGES_ROOM) { // Messages that don't reach the collage leave it where it is.
+    const usual = fitted(PHONE_MESSAGES_ROOM, 0);
+    if (usual.offsetY + whole.height * usual.scale <= stageSize().height - room - rowsHeight) return fromWhole(usual);
+  }
+  return fromWhole(fitted(room, rowsHeight));
+}
+
+function isNarrow(): boolean {
+  return stageSize().width < 600;
 }
 
 /** The view is of what a frame has inside. This is of the frame and all around it. */
@@ -2263,9 +2386,8 @@ function heightOfRows(): number {
 /** For the photo toolbar and all other messages. */
 function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
-  const { width, height } = stageSize();
   // On a phone some messages take several lines.
-  return width < 600 ? Math.max(72, Math.min(otherMessagesTop + 8, height / 2)) : 88;
+  return isNarrow() ? Math.max(PHONE_MESSAGES_ROOM, Math.min(otherMessagesTop + 8, stageSize().height / 2)) : 88;
 }
 
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */
@@ -2780,11 +2902,39 @@ function drawCollageFrame(): void {
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }
 
+/** All pages share the size and the notebook under the photos, so photos move on those that aren't open, too. */
+function pagesWithThingsOnPhotos(): CollageChoices["pages"] {
+  const { choices, history: { gesture, undoSteps } } = editing;
+  const before = (gesture ?? undoSteps.at(-1))?.state;
+  if (!choices.pages || !before || ![...choices.pages.before, ...choices.pages.after].some(({ stickers }) => stickers.some(canBelongToPhoto))) return choices.pages;
+  if (isSame([paperUnder(before), before.size], [paperUnder(choices), choices.size])) return choices.pages;
+  const pagesBefore = pagesOf(before);
+  const follow = (page: Page): Page => {
+    const then = pagesBefore.find(({ photoIds }) => photoIds === page.photoIds);
+    if (!then || page.isFreeform || !page.stickers.some(canBelongToPhoto) || (page.stickers !== then.stickers && !followedOnPages.has(page.stickers))) return page;
+    const placedIn = (all: CollageChoices, one: Page) => {
+      const { placed: { photoIds: ids, placements, angles }, collage: { canvas } } = placedPage(inLookOf(all, one));
+      return { ids, placements, angles, canvas };
+    };
+    const now = placedIn(choices, page), photoIds = library.photosOf(photoIdsOnPage(inLookOf(choices, page))).map(({ id }) => id);
+    const following = followPhotos(followPhotos(then.stickers, photoIds, placedIn(before, then)), photoIds, now);
+    if (isSame(following, page.stickers)) return page;
+    followedOnPages.add(following);
+    return { ...page, stickers: following };
+  };
+  const pages = { before: choices.pages.before.map(follow), after: choices.pages.after.map(follow) };
+  return [...pages.before, ...pages.after].every((page, i) => page === [...choices.pages!.before, ...choices.pages!.after][i]) ? choices.pages : pages;
+}
+
 /** What goes by the new places of the photos belongs to the step that moved them. */
 function finishStep(): void {
   if (textPicking.isStepUnfinished && !isMosaicDue && !library.isImporting) {
     captionLayer.show(shownCaptions(), view, draggedPhoto()); // They are taken into account as well.
     if (textPicking.finishStep() === "stickers") coveringNote.ask();
+  }
+  if (!isMosaicDue && !library.isImporting && !isBringingBack) {
+    const stickers = withThingsOnPhotos(editing.choices.stickers), pages = pagesWithThingsOnPhotos();
+    if (stickers !== editing.choices.stickers || pages !== editing.choices.pages) editing.finishStep({ stickers, pages });
   }
   coveringNote.follow();
   turnNote.follow();
@@ -3073,6 +3223,7 @@ function showScreen(): void {
   keepingNotes.follow(!isEmpty);
   exporting.follow(allPhotoIds(), (count > 0 || isPageWithout) && !library.isImporting && !isMosaicDue, isPageWithout ? (isPageEmpty({ photoIds: allPhotoIds() }) ? whyNoPicture() : "") : isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
+  showPartMissing();
   if (isOrderDue(editing.choices)) setTimeout(() => arrowDates.sort()); // Photos have come.
   const { undoSteps, redoSteps, gesture } = editing.history;
   if (textPanel.awaited) showStep(undoButton, "Undo", true, textPanel.awaited);

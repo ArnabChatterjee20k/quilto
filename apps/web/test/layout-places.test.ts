@@ -3,7 +3,7 @@ import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/eng
 import type { CollageText, Layout, Photo, TilePlacements, ShapeLayout } from "@quilto/engine";
 import { collageFrom, gapFor, insideOf, largeInFront, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos, withShapeOrder } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { createEditing } from "../src/editing.ts";
+import { createEditing, differsOnlyInBackground } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
@@ -65,6 +65,23 @@ describe("layout places", () => {
       places = opened.toKeep(inPlaces(choices), choices);
       expect(places).toEqual(olderPlaces);
     }
+  });
+
+  it("moves prints that are stuck in a notebook with its paper, also in a collage with older places, and not for another color", async () => {
+    const page = (centimeter: number, red = 1) => ({ kind: "surface", surface: "notebook", centimeter, angle: 0, color: [red, 1, 1, 1], grain: 0 }) as const;
+    const stuckIn: CollageChoices = { ...choices, layout: { kind: "scatter", prints: "stuck in" }, background: page(50) };
+    const places = createLayoutPlaces().toKeep(inPlaces(stuckIn), stuckIn)!, moved = { ...places, placements: places.placements.map((each, i) => (i % 4 === 1 ? each + 9 : each)) };
+    const { placed } = await openAgain(stuckIn, moved);
+    expect(placed().placements).toEqual(Float32Array.from(moved.placements));
+    expect(placed({ ...stuckIn, background: page(50, 0.5) }).placements).toEqual(Float32Array.from(moved.placements));
+    const larger = { ...stuckIn, background: page(25) }, leftmost = ({ placements }: TilePlacements) => Math.min(...placements.filter((_, i) => i % 4 === 0));
+    expect(leftmost(placed(larger))).toBeGreaterThan(leftmost(placed()) + 100);
+    // The background is that of all pages, so it can also have changed while another page was open.
+    const { placed: later } = await openAgain(larger, moved);
+    expect(later()).toEqual(createLayoutPlaces().place(inPlaces(larger), larger));
+    // On the screen as in the saved picture.
+    expect([differsOnlyInBackground(larger, stuckIn), differsOnlyInBackground({ ...stuckIn, background: page(50, 0.5) }, stuckIn)]).toEqual([false, true]);
+    expect(differsOnlyInBackground({ ...larger, isFreeform: true }, { ...stuckIn, isFreeform: true })).toBe(true);
   });
 
   it("keeps the old places through changes that move no photo, and after undoing one that does", async () => {

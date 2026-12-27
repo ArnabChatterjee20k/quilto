@@ -6,6 +6,7 @@ import { captionInk as ink } from "./caption-ink.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { moveView } from "./moving-view.ts";
 import { openAllFonts } from "./fonts.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
@@ -90,8 +91,7 @@ test("it moves with the collage, and is sharp again when that stands still", asy
   await openWithCaption(page, 2, "Grandma");
   await expectOnPhoto(page, colors[2]!);
   const before = (await ink(page))!;
-  await page.locator("#collage").hover();
-  await page.mouse.wheel(60, 40);
+  await moveView(page, -60, -40);
   await expect.poll(async () => (await ink(page))?.x).toBeCloseTo(before.x - 60, 0);
   await expectOnPhoto(page, colors[2]!);
   await expect(page.locator("#captions")).not.toHaveAttribute("style", /matrix/);

@@ -3,14 +3,13 @@ import type { Collage, Layout, Photo, Placements, ShapeLayout, TilePlacements, T
 import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
+import { lyingCode } from "./lying-code.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
 import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
 import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
-import { visiblePhotoStyle } from "./photo-style.ts";
-import { layPrints } from "./prints.ts";
 import { scatterPhotos } from "./scatter.ts";
 import { placeStrips, placeStripsInRows } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
@@ -121,10 +120,11 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       const strips = stripsOf(titleRoom);
       const edgeOf = (strip: TitleStrip | undefined, edge: number) => (strip?.keepsCornersOut && strip.height > 0 ? edge : undefined);
       return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => {
-        if (!layout.prints) return scatterPhotos(photos, shape, margin, top + above, width, height - above - below);
-        const [y, tall] = [top + above, height - above - below];
-        const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, shape)), count, margin, y, width, tall, 0);
-        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, inRows);
+        const lying = layout.prints && lyingCode(), space = { x: margin, y: top + above, width, height: height - above - below };
+        if (!layout.prints || !lying) return scatterPhotos(photos, shape, space.x, space.y, space.width, space.height);
+        const inRows = ({ x, y, width: wide, height: tall }: Area) =>
+          placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, (shape * (wide / tall)) / (space.width / space.height))), count, x, y, wide, tall, 0);
+        return lying.placePrints(photos, space, collage, layout.prints, { top: !!strips.top?.height, bottom: !!strips.bottom?.height }, inRows);
       });
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)

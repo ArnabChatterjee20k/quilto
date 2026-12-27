@@ -162,6 +162,39 @@
           <div class="dialog-buttons"><button type="button" id="stop-opening-file" class="primary"></button></div>
         </ui-dialog-content>
       </ui-dialog>
+      <ui-dialog id="keys-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content initial-focus="content" hidden>
+          <ui-dialog-title>Keys</ui-dialog-title>
+          <h3>Collage</h3>
+          <dl>
+            <div><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in or out</dd></div>
+            <div><dt><kbd>0</kbd></dt><dd>Show all of it</dd></div>
+            <div><dt><kbd>Ctrl</kbd> and the wheel</dt><dd>Zoom at the pointer</dd></div>
+            <div><dt><kbd>Space</kbd> and drag</dt><dd>Move what you see</dd></div>
+            <div><dt><kbd>Enter</kbd></dt><dd>Pick a photo</dd></div>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Next photo, or move what you see</dd></div>
+            <div><dt><kbd>Delete</kbd></dt><dd>Remove what is picked</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>One step back</dd></div>
+          </dl>
+          <h3>All photos</h3>
+          <dl>
+            <div><dt><kbd>Space</kbd></dt><dd>Tick a photo</dd></div>
+            <div><dt><kbd>Shift</kbd> and click</dt><dd>Tick all up to there</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Tick all</dd></div>
+          </dl>
+          <h3>Everywhere</h3>
+          <dl>
+            <div><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>Redo</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>Export</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Open a collage file</dd></div>
+            <div><dt><kbd>Page up</kbd> <kbd>Page down</kbd></dt><dd>Go to another page</dd></div>
+            <div><dt><kbd>?</kbd></dt><dd>Show these keys</dd></div>
+          </dl>
+          <div class="dialog-buttons"><ui-dialog-close><button type="button" class="primary">Done</button></ui-dialog-close></div>
+        </ui-dialog-content>
+      </ui-dialog>
     </header>
 
     <main id="stage" aria-label="Canvas">
@@ -456,7 +489,8 @@
 
       <div id="part-missing" class="message" hidden>
         <span></span>
-        <button type="button" class="quiet accent">Try again</button>
+        <button type="button" id="load-part" class="quiet accent">Try again</button>
+        <button type="button" id="dismiss-part-missing" class="quiet">Dismiss</button>
       </div>
 
       <div id="new-version" class="message" hidden>
@@ -615,10 +649,11 @@
           <span>All photos</span>
         </button>
         <button type="button" class="quiet shows-pages">One page</button>
-        <button type="button" class="quiet" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" class="quiet" data-zoom="out" aria-label="Zoom out" title="Zoom out (−)">&minus;</button>
         <span id="zoom-level"></span>
-        <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in">+</button>
-        <button type="button" class="quiet" data-zoom="fit">Fit</button>
+        <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+        <button type="button" class="quiet" data-zoom="fit" title="Show all of the collage (0)">Fit</button>
+        <button type="button" id="show-keys" hidden class="quiet" title="Show all keys (?)">Keys</button>
       </div>
     </main>
 

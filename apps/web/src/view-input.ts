@@ -1,7 +1,11 @@
 import type { Point } from "@quilto/engine";
 
+export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
 export interface ViewCommands {
   pan(dx: number, dy: number): void;
+  /** By the wheel. What is in sight as a whole stays where it is. */
+  scroll(dx: number, dy: number): void;
   /** Without a point, zooms around the middle of the canvas element. */
   zoom(factor: number, at?: Point): void;
   fit(): void;
@@ -70,7 +74,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
         // A trackpad pinch arrives as small ctrl+wheel steps. A mouse notch is about 100, so cap it.
         const distance = Math.max(-25, Math.min(25, event.deltaY * unit));
         view.zoom(Math.exp(-distance * 0.01), pointAt(event));
-      } else view.pan(-event.deltaX * unit, -event.deltaY * unit);
+      } else view.scroll(-event.deltaX * unit, -event.deltaY * unit);
     },
     { passive: false },
   );
@@ -124,7 +128,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   };
 
   element.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse" && event.button > 1) return;
+    if (event.pointerType === "mouse" && (event.button > 1 || (event.ctrlKey && isMac))) return; // With Ctrl it is a right click there.
     element.setPointerCapture(event.pointerId);
     const at = pointAt(event);
     pointers.set(event.pointerId, at);

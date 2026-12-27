@@ -57,3 +57,15 @@ test("one that can’t be made says so and doesn’t take the others with it", a
   expect(error).toHaveBeenCalledOnce();
   expect([broken.isOpen, other.isOpen]).toEqual([false, true]);
 });
+
+test("of a call that says something new each time, none is forgotten", async () => {
+  const { later, loadSections, sectionsReady } = await import("../src/later-sections.ts");
+  const section = later(() => example("it"), meanwhile, ["open"], ["follow"]);
+  for (const count of [1, 2]) {
+    section.open();
+    section.follow(count);
+  }
+  loadSections(Promise.resolve(), () => {});
+  await sectionsReady;
+  expect(made).toEqual(["it follows 1", "it opens", "it follows 2"]);
+});

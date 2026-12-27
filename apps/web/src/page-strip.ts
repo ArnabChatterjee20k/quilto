@@ -164,6 +164,9 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     timer = setTimeout(() => void drawNext(), delay);
   }
 
+  /** By their photos, as in `drawn`. Something of them can't be loaded now. They wait behind the others. */
+  const failed = new WeakSet<readonly string[]>();
+
   /** One at a time. First those without a picture, then the open one, because that is the one that changes. */
   async function drawNext(): Promise<void> {
     if (isDrawing || strip.hidden) return;
@@ -174,7 +177,9 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       return !before || !isSamePage(before.page, page) || pictures.looksOf(page).some((look, i) => look !== before.looks[i]);
     };
     const open = pages[openPageIndex(editing.choices)]!;
-    const due = [open, ...pages].filter((each) => isDue(each) && pictures.isReady(each));
+    const allDue = [open, ...pages].filter((each) => isDue(each) && pictures.isReady(each));
+    const others = allDue.filter(({ photoIds }) => !failed.has(photoIds));
+    const due = others.length > 0 ? others : allDue;
     const page = due.find(({ photoIds }) => !drawn.has(photoIds)) ?? due[0];
     if (!page) return;
     if (pictures.isInUse || editing.history.gesture) return drawSoon();
@@ -182,7 +187,11 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const looks = pictures.looksOf(page);
     const picture = await pictures.draw(page).catch(() => undefined);
     isDrawing = false;
-    if (!picture) return drawSoon(PAUSE_MS * 5);
+    if (!picture) {
+      failed.add(page.photoIds);
+      return drawSoon(others.length > 1 ? PAUSE_MS : PAUSE_MS * 5);
+    }
+    failed.delete(page.photoIds);
     const url = URL.createObjectURL(picture);
     const before = drawn.get(page.photoIds);
     drawn.delete(page.photoIds);

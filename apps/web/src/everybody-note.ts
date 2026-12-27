@@ -1,6 +1,5 @@
 import { maxUndoSteps } from "@quilto/engine";
-import { SWAP_PHOTOS } from "./editing.ts";
-import { SHOW_EVERYBODY } from "./everybody.ts";
+import { SHOW_EVERYBODY, SWAP_PHOTOS } from "./editing.ts";
 import { writeOnButton } from "./button-words.ts";
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
@@ -15,7 +14,7 @@ export interface CutPhotos {
   /** In the collage's order. */
   find(): readonly string[];
   /** Another object after each change of the collage. */
-  readonly choices: { readonly photoIds: readonly string[] };
+  readonly choices: { readonly photoIds: readonly string[]; readonly isMissingFine: boolean; readonly isFreeform: boolean };
   /** Whether the photos are where they were with these choices, so what was found then still holds. */
   arePlacedAsWith(choices: object): boolean;
   /** What can be undone, oldest first. */
@@ -24,34 +23,37 @@ export interface CutPhotos {
   readonly isChanging: boolean;
   /** While another note counts more. This one comes back after it. */
   readonly isWaiting: boolean;
-  /** Swaps photos as one step called `SHOW_EVERYBODY`, if that helps. */
-  showEverybody(): void;
-  /** Another layout that shows everybody, if there is one. It is one step too. Looks for it only as long as the photos stay where they are. */
-  betterLayout(): Promise<BetterLayout | undefined>;
+  /** What shows more people, if anything does. Looks for it only as long as the photos stay where they are. */
+  findBetter(): Promise<Better | undefined>;
+  /** Notes in the choices that they are fine as they are. */
+  dismiss(): void;
   isLocked(photoId: string): boolean;
   /** Leads through them. */
   lookAtThem(): void;
 }
 
-interface BetterLayout {
-  readonly name: string;
+export interface Better {
+  /** Undefined when photos swap their places in the layout that there is. */
+  readonly layoutName: string | undefined;
+  /** So many photos still don't show everybody then. */
+  readonly leftCount: number;
+  /** One undo step, called `SHOW_EVERYBODY` without another layout. */
   use(): void;
 }
 
-/** What swapping photos left as it is. */
-interface Left {
+/** What was found for the photos where they are now. */
+interface Found {
+  readonly better: Better | undefined;
   readonly lockedCount: number;
-  readonly layoutName: string | undefined;
-  /** For another layout. It takes a moment. */
-  readonly isLooking: boolean;
+  readonly isFreeform: boolean;
 }
 
 /** Says when somebody is missing from photos. */
 export interface EverybodyNote {
   /** The photos that were cut the last time something changed. */
   readonly photoIds: readonly string[];
-  /** Swapping photos was just tried for them. */
-  readonly isAsGoodAsItGets: boolean;
+  /** What a button for `useBetter` says. Undefined when nothing shows more people, or that isn't known yet. */
+  readonly better: string | undefined;
   /** Call it when photos have another place, size or part to show. */
   follow(): void;
   /** Call it when `isWaiting` has changed. */
@@ -60,44 +62,50 @@ export interface EverybodyNote {
   readonly isWanted: boolean;
   /** Call it after a preset or Shuffle. When everybody is wanted, those did what they could, so nothing is said about what is left. */
   noteNewLook(): void;
-  /** Looks at the photos now, and not only once nothing moves. */
+  /** Looks at the photos now, and not only once nothing moves, and for something better also after Dismiss. */
   look(): void;
-  /** Swaps photos, and says what is left. */
-  showEverybody(): void;
+  useBetter(): void;
 }
 
 /** What is said about so many photos. Nothing about none. */
-export function missingText(count: number, left?: Left): string {
+export function missingText(count: number, found?: Found): string {
   if (count === 0) return "";
-  const text = count === 1 ? "1 photo doesn’t show everybody" : `${numbers.format(count)} photos don’t show everybody`;
-  if (!left) return `${text}.`;
-  const { lockedCount, layoutName, isLooking } = left;
+  const text = count === 1 ? "1 photo doesn’t show everybody." : `${numbers.format(count)} photos don’t show everybody.`;
+  if (!found) return text;
+  const { better, lockedCount, isFreeform } = found;
+  if (better && better.leftCount > 0) return `${text} In ${better.layoutName ?? "other places"} it is only ${numbers.format(better.leftCount)}.`;
+  if (better && !better.layoutName) return text;
   const locked = lockedCount === 0 ? "" : count === 1 ? " It is locked." : lockedCount === count ? " They are locked." : ` ${numbers.format(lockedCount)} of them ${lockedCount === 1 ? "is" : "are"} locked.`;
-  if (isLooking) return `${text}.${locked} Looking at other layouts…`;
-  return `${text}.${locked} ${layoutName ? `The ${layoutName} layout shows everybody.` : "Another layout or size can have a better place."}`;
+  if (better) return `${text}${locked} ${count === 1 ? "It is" : count === 2 ? "Both are" : `All ${numbers.format(count)} are`} whole in ${better.layoutName}.`;
+  return `${text}${locked} ${isFreeform ? "Another layout or size" : "Another size"} can have a better place.`;
 }
 
-/** `onFound` runs after each look at the photos. */
+const nameOf = ({ layoutName }: Better) => (layoutName ? `Use ${layoutName}` : SHOW_EVERYBODY);
+
+/** Offers only what helps. That is found out first, and until then nothing is said. `onFound` runs after each look at the photos, and when it is known what helps. */
 export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keepFocus: (change: () => void) => void, announce: (text: string) => void): EverybodyNote {
   const note = element("everybody-note");
   const text = element("everybody-note-text");
   const lookButton = element("look-at-cut");
-  const showButton = element("show-everybody");
+  const betterButton = element("show-everybody");
   const presets = element("presets");
   let photoIds: readonly string[] = [];
-  /** They are fine as they are. One is asked about again after it has shown everybody. */
+  /** Nothing is said about them, because a preset has done what it could. One is asked about again after it has shown everybody. */
   let dismissedIds: ReadonlySet<string> = new Set();
-  /** Says nothing until photos are added. */
-  let isQuiet = false;
   /** The last answer that is no undo step, and how many steps there were. It counts unless a later step says something else. */
   let answer = { isWanted: false, stepCount: 0 };
   let hasNewLook = false;
   /** The photos that the answers are about. */
   let knownIds: ReadonlySet<string> = new Set();
-  /** What was left after swapping, and the choices then. */
-  let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string>; readonly layout: BetterLayout | undefined; readonly isLooking: boolean } | undefined;
-  const isAsGoodAsItGets = () => tried !== undefined && photos.arePlacedAsWith(tried.choices) && photoIds.every((id) => tried!.leftIds.has(id));
+  /** What helps these photos with these choices. */
+  let search: { readonly choices: object; readonly cutIds: string; readonly isDone: boolean; readonly better?: Better | undefined } | undefined;
+  /** The button was pressed while it wasn't known yet whether that still helps. */
+  let isPressed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const searchNow = () => (search && photos.arePlacedAsWith(search.choices) && search.cutIds === photoIds.join() ? search : undefined);
+  const betterNow = () => searchNow()?.better;
+  const hasToSay = () => !photos.choices.isMissingFine && !photos.isWaiting && photoIds.some((id) => !dismissedIds.has(id));
 
   /** From the undo steps, so undoing a swap brings the answer from before it back. */
   function isWanted(): boolean {
@@ -110,38 +118,60 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
 
   const noteAnswer = (isWanted: boolean) => (answer = { isWanted, stepCount: photos.steps.length });
 
-  /** Forgets the answers that count no more. */
+  /** Forgets the answer when this is another collage. */
   function followPhotos(): void {
-    const { choices } = photos;
-    if (choices.photoIds.every((id) => knownIds.has(id)) && choices.photoIds.length > 0) return;
-    isQuiet = false;
-    if (!choices.photoIds.some((id) => knownIds.has(id))) noteAnswer(false); // Another collage.
-    knownIds = new Set([...knownIds, ...choices.photoIds]);
+    const { photoIds } = photos.choices;
+    if (photoIds.every((id) => knownIds.has(id)) && photoIds.length > 0) return;
+    if (!photoIds.some((id) => knownIds.has(id))) noteAnswer(false);
+    knownIds = new Set([...knownIds, ...photoIds]);
   }
 
-  function look(): void {
+  function look(isAsked: boolean): void {
     clearTimeout(timer);
     timer = undefined;
     followPhotos();
     photoIds = photos.find();
     dismissedIds = new Set(hasNewLook && isWanted() ? photoIds : photoIds.filter((id) => dismissedIds.has(id)));
     hasNewLook = false;
+    if (photoIds.length === 0) isPressed = false;
+    else if ((isAsked || hasToSay()) && !searchNow()) findBetter();
     show();
     onFound();
   }
 
+  function findBetter(): void {
+    const { choices } = photos;
+    const own = search = { choices, cutIds: photoIds.join(), isDone: false };
+    void photos.findBetter().then((better) => {
+      if (search !== own) return;
+      if (!searchNow()) {
+        // Undo can bring these choices back, and nobody has looked to the end for them.
+        search = undefined;
+        return lookLater(); // Not now: it would be about the photos from before the change.
+      }
+      search = { ...own, isDone: true, better };
+      const isStillMeant = isPressed && better && nameOf(better) === betterButton.textContent;
+      isPressed = false;
+      if (isStillMeant) return useBetter();
+      show();
+      onFound();
+    });
+  }
+
   function show(): void {
-    const left = isAsGoodAsItGets() ? tried : undefined;
-    const layout = left?.layout;
-    const isLooking = left?.isLooking ?? false;
-    const says = missingText(photoIds.length, left && { lockedCount: photoIds.filter(photos.isLocked).length, layoutName: layout?.name, isLooking });
-    const isShown = !isQuiet && !photos.isWaiting && photoIds.some((id) => !dismissedIds.has(id));
-    if (isShown && !isLooking && (note.hidden || text.textContent !== says)) announce(says);
+    const found = searchNow();
+    const isKnown = found?.isDone === true;
+    const isShown = hasToSay() && (isKnown || !note.hidden); // It doesn't go for a moment after each change.
+    const { isFreeform } = photos.choices;
+    const says = isPressed ? `${missingText(photoIds.length)} Looking at other places…` : missingText(photoIds.length, isKnown ? { better: found.better, lockedCount: photoIds.filter(photos.isLocked).length, isFreeform } : undefined);
+    if (isShown && (isKnown || isPressed) && (note.hidden || text.textContent !== says)) announce(says);
     text.textContent = says;
     writeOnButton(lookButton, photoIds.length === 1 ? "Look at it" : "Look at them");
     keepFocus(() => {
-      showButton.hidden = left !== undefined && !layout && !isLooking; // It keeps the focus while it is looking.
-      writeOnButton(showButton, layout ? `Use ${layout.name}` : SHOW_EVERYBODY);
+      if (isKnown) {
+        betterButton.hidden = !found.better;
+        if (found.better) writeOnButton(betterButton, nameOf(found.better));
+      }
       note.hidden = !isShown;
       // On low windows it takes the place of the presets, but not from somebody who goes through them with the arrow keys.
       note.toggleAttribute("data-beside-presets", presets.querySelector(":focus-visible") !== null);
@@ -150,43 +180,32 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
 
   function lookLater(): void {
     clearTimeout(timer);
-    timer = setTimeout(() => (photos.isChanging ? lookLater() : look()), PAUSE_MS);
+    timer = setTimeout(() => (photos.isChanging ? lookLater() : look(false)), PAUSE_MS);
   }
 
-  function showEverybody(): void {
+  function useBetter(): void {
+    const better = betterNow();
+    if (!better) return;
     followPhotos();
-    const before = photos.choices;
-    photos.showEverybody();
-    if (before === photos.choices) noteAnswer(true);
-    isQuiet = false;
-    const leftIds = new Set(photos.find());
-    const { choices } = photos;
-    const looking = tried = { choices, leftIds, layout: undefined, isLooking: leftIds.size > 0 };
+    if (better.layoutName) noteAnswer(true); // The other step says it itself.
     dismissedIds = new Set();
-    if (looking.isLooking) void photos.betterLayout().then((layout) => {
-      if (tried !== looking) return;
-      if (!photos.arePlacedAsWith(choices)) {
-        // Undo can bring these choices back, and nobody has looked to the end for them.
-        tried = undefined;
-        return lookLater(); // Not now: it would be about the photos from before the change.
-      }
-      tried = { ...looking, layout, isLooking: false };
-      show();
-    });
-    look();
+    better.use();
+    if (better.layoutName) return lookLater(); // The photos aren't there yet.
+    look(true);
     if (photoIds.length === 0) announce("Everybody is shown now");
   }
 
   lookButton.addEventListener("click", () => photos.lookAtThem());
-  showButton.addEventListener("click", () => {
-    if (isAsGoodAsItGets() && tried?.isLooking) return;
-    if (!isAsGoodAsItGets() || !tried?.layout) return showEverybody();
-    tried.layout.use();
-    lookLater();
+  betterButton.addEventListener("click", () => {
+    if (searchNow()?.isDone) return useBetter();
+    isPressed = true;
+    if (searchNow()) show();
+    else look(true); // Something has changed since.
   });
   element("dismiss-everybody-note").addEventListener("click", () => {
-    isQuiet = true;
+    isPressed = false;
     noteAnswer(false);
+    photos.dismiss();
     show();
   });
 
@@ -194,8 +213,9 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     get photoIds() {
       return photoIds;
     },
-    get isAsGoodAsItGets() {
-      return isAsGoodAsItGets();
+    get better() {
+      const better = betterNow();
+      return better && nameOf(better);
     },
     get isWanted() {
       followPhotos();
@@ -206,7 +226,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     },
     follow: lookLater,
     letOtherGoFirst: () => (photos.isWaiting ? show() : lookLater()),
-    look,
-    showEverybody,
+    look: () => look(true),
+    useBetter,
   };
 }

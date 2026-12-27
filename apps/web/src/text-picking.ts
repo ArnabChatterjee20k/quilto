@@ -1,4 +1,4 @@
-import { addSticker, addText, changeSticker, changeText, isSame, placeThings, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { AroundThings, Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -7,14 +7,17 @@ import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
+import { lying } from "./lying-code.ts";
 import { hasNewVersion } from "./new-version.ts";
 import { clipToCollage } from "./collage-frame.ts";
 import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
 import { isUnderText } from "./covered-sticker.ts";
-import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
+import { drawTexts, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
+import type { PictureSize } from "./picture.ts";
+import type { BehindTexts } from "./unreadable-texts.ts";
 import { textsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
@@ -23,12 +26,12 @@ import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { changingLookOf, hasChosenColor, isBareByChoice, isOnBackground, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
-import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withoutStrip } from "./title-strip.ts";
+import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withHelpOnPattern, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { textsApart } from "./texts-apart.ts";
 import { asUnmovedAs, noteUnmoved, unmovedText, withLookByApp } from "./unmoved-texts.ts";
-import { lookWhereItLands, readableOnPhotos } from "./unreadable-texts.ts";
+import { isLostWhereItIs, lookWhereItLands, readableOnPhotos, sizeBehindTexts } from "./unreadable-texts.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import type { PhotoCommands } from "./view-input.ts";
 
@@ -45,6 +48,8 @@ const SMALLEST_REACH = 16;
 /** Part of the canvas, or of the window when zoomed in, that an arrow key moves a text by. */
 const KEY_STEP = 0.01;
 const KEY_SCALE = 1.05;
+/** With more of a word lost where somebody puts it, a text gets something behind it. That is less than Export needs to name it: nobody has to do anything about it. */
+const MOST_LOST = 0.25;
 /** Shown where a new text goes until something is typed. It is never in the picture. */
 const PLACEHOLDER = "Your text";
 // The same ones, so that nothing is drawn again for them.
@@ -92,11 +97,16 @@ export interface ShownCollage {
   readonly arrangement: Arrangement;
   /** What a new text or sticker should stay off. */
   readonly takenAreas: Omit<TakenAreas, "texts">;
+  /** The stickers, with those that belong to a photo where it is now. */
+  withPhotos(stickers: readonly CollageSticker[]): readonly CollageSticker[];
+  isOnPhoto(sticker: CollageSticker): boolean;
   readonly tiles: Pick<AroundThings, "placements" | "angles">;
   /** See `OtherCanvas`. */
   /** Some texts cover others, because the new size has no room for all. */
   sayNoRoom(): void;
   readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "areTextsBack" | "firstOf" | "noteFound">;
+  /** The collage as it is, but without what lies over its photos. */
+  drawBehindTexts(size: PictureSize): Promise<BehindTexts | undefined>;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
   /** For the words on the collage's frame that are here: opens their field. */
@@ -152,6 +162,8 @@ export interface TextPicking extends PhotoCommands {
   stickersOnFaces(): StickersOnFaces;
   /** Puts the picked text in the strip at the top or bottom, or on the photos. */
   moveTitle(to: TitleRoom["side"] | undefined): void;
+  /** Picks what is there for its menu, or takes what is picked. Gives where the menu opens. */
+  pickForMenu(at: Point | undefined): Point | undefined;
   /** A text or a sticker. */
   pick(id: string | undefined): void;
   /** Changes the picked text, or the one with this id. One undo step with this label, or part of the open drag with the same one. */
@@ -190,6 +202,8 @@ export function createTextPicking(
   let unfinished: { readonly step: string; readonly stickers: readonly CollageSticker[]; readonly textId?: string; readonly besideIds?: ReadonlySet<string>; readonly isAdded?: true; readonly forTexts?: "photos moved" | "photos stay" } | undefined;
   /** By their id, how texts looked before photos came under them, and what they got then. Back beside the photos they look as before, unless somebody has changed that. */
   const gotUnderneath = new Map<string, { readonly was: OwnLook; readonly given: OwnLook }>();
+  /** Texts that came with a color from the last one and nothing behind them. Nobody has chosen that for them. */
+  const landedBare = new Set<string>();
   /** The last step that `letStickersFollow` was about, or that added a sticker. */
   let followedIn: string | undefined;
   /** Stickers as they were before "Move it". Undo brings back the same objects, and then they are wanted there. */
@@ -295,14 +309,19 @@ export function createTextPicking(
   }
 
   function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
-    const { texts } = editing.choices;
+    const { texts, background } = editing.choices;
+    /** Not by being moved or typed in: a kept text looks as it did until its look or the background changes. */
+    const withHelp = (texts: readonly CollageText[]) => texts.map((text) => {
+      const before = storedText(textId);
+      return text.id === textId && ("backing" in changes || (text.withShadow && !before?.withShadow)) ? withHelpOnPattern(text, background) : text;
+    });
     if (!draft || textId !== draft.id) {
-      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...withLook(textOf(textId), changes) }));
+      if (textId !== undefined) changeTexts(label, withHelp(changeText(texts, textId, { ...drawnShape(textId), ...withLook(textOf(textId), changes) })));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
       changeTexts(label, addText(texts, text));
-    } else draft = changeText([draft], draft.id, withLook(seen(draft), changes))[0];
+    } else draft = withHelp(changeText([draft], draft.id, withLook(seen(draft), changes)))[0];
     requestFrame();
   }
 
@@ -341,8 +360,10 @@ export function createTextPicking(
   }
 
   function changePickedSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void {
-    const { stickers } = editing.choices;
-    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, { ...changes, fromPreset: undefined }) });
+    const { stickers } = editing.choices, before = stickers.find(({ id }) => id === pickedId);
+    // Tape on a photo is the person's own once it lies in another way. In another color it still goes with its photo.
+    const isPut = before !== undefined && shown.isOnPhoto(before) && (["x", "y", "size", "angle"] as const).some((name) => name in changes);
+    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, { ...changes, fromPreset: undefined, ...(isPut && { findsPlace: undefined }) }) });
     requestFrame();
   }
 
@@ -522,7 +543,42 @@ export function createTextPicking(
     drag = undefined;
     guides = [];
     editing.endDrag();
-    if (!isSticker(thing)) letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? thing : one)));
+    if (!isSticker(thing)) {
+      letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? thing : one)));
+      const now = storedText(thing.id);
+      // Out of its strip it got a box, which it loses again beside the photos.
+      if (now && thing.titleAt && !now.titleAt && thing.backing.kind === "none" && now.backing.kind !== "none") gotUnderneath.set(thing.id, { was: ownLook(thing), given: ownLook(now) });
+      void letBeRead(thing.id);
+    }
+    requestFrame();
+  }
+
+  /** After somebody has put a text elsewhere, in the same step: something behind it if a word is lost on the photos there, and no longer once it is beside them. What somebody chose for it stays. */
+  async function letBeRead(textId: string): Promise<void> {
+    const text = storedText(textId);
+    if (!text || text.titleAt) return;
+    const got = gotUnderneath.get(textId);
+    if (got && isSame(got.given, ownLook(text))) {
+      if (!isBeside({ ...text, ...got.was } as CollageText)) return;
+      gotUnderneath.delete(textId);
+      return replaceInStep(text, got.was);
+    }
+    if (text.backing.kind !== "none" || text.hasUsualColor || text.followsBackground === false || !(text.followsBackground || landedBare.has(textId)) || isBeside(text)) return;
+    const step = lastStep();
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))); // The photos can get the room of a title back.
+    const behind = await shown.drawBehindTexts(sizeBehindTexts(shown.collage));
+    if (!behind || step !== lastStep() || storedText(textId) !== text || editing.history.gesture) return;
+    const { background, stickers } = editing.choices, drawn = seen(draft === text ? text : textOf(textId)!);
+    if (!isLostWhereItIs(drawn, wordFrames(drawn, shown.canvas), { collage: shown.collage, stickers }, behind, MOST_LOST)) return;
+    const given: OwnLook = lookWhereItLands(drawn, false, background);
+    gotUnderneath.set(textId, { was: ownLook(text), given });
+    replaceInStep(text, given);
+  }
+
+  function replaceInStep(text: CollageText, look: OwnLook): void {
+    const next = withLookByApp(text, look);
+    if (draft === text) draft = next;
+    else editing.finishStep({ texts: editing.choices.texts.map((one) => (one === text ? next : one)) });
     requestFrame();
   }
 
@@ -579,7 +635,7 @@ export function createTextPicking(
     photos.unpick();
     const id = crypto.randomUUID();
     const details = kind === "text" ? detailsUnderPhotos(id) : undefined;
-    if (kind === "title") draft = { ...startingTitle, id, font: offered?.font ?? texts.at(-1)?.font ?? startingTitle.font };
+    if (kind === "title") draft = withHelpOnPattern({ ...startingTitle, id, font: offered?.font ?? texts.at(-1)?.font ?? startingTitle.font }, editing.choices.background);
     else if (details) draft = details;
     else {
       const last = textsOf(editing.choices).at(-1);
@@ -588,6 +644,7 @@ export function createTextPicking(
       draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
       if (last) draft = changeText([draft], id, lookAt(seen(draft), last))[0]!;
       if (kind === "text") noteUnmoved(draft, last);
+      if (draft.backing.kind === "none") landedBare.add(id);
     }
     pickedId = id;
     if (offered) change("Add title", { words: offered.words });
@@ -604,11 +661,11 @@ export function createTextPicking(
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
-    const { font, color, backing, followsBackground, withShadow, hasUsualColor } = title;
+    const { font, color, backing, followsBackground, withShadow, hasUsualColor, clearOfPattern } = title;
     const { followsBackground: _, withShadow: __, ...start } = startingTitle;
     const details: CollageText = {
       ...start, id, titleAt: "bottom", size: DETAILS_SIZE, font, color,
-      ...(followsBackground !== undefined && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), ...(withShadow ? { withShadow } : { backing }),
+      ...(followsBackground !== undefined && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), ...(clearOfPattern && { clearOfPattern }), ...(withShadow ? { withShadow } : { backing }),
     };
     // As high as in the usual font, so a title in a taller one, as presets offer them, leads to the same place.
     const leftWith = (details: CollageText) => leftForPhotos([title, withPlaceholder(details)].map((text) => ({ ...text, font: startingTitle.font })), shown.canvas, shown.margin);
@@ -754,7 +811,7 @@ export function createTextPicking(
       for (const { thing } of together) {
         moved.add(thing.id);
         const to = { x: thing.x + (place.x - middle.x) / canvas.width, y: thing.y + (place.y - middle.y) / canvas.height };
-        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true }); // Off faces in the next looks, too.
+        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true, fromPreset: undefined }); // Off faces in the next looks, too.
         else texts = changeText(texts, thing.id, to);
       }
     }
@@ -778,7 +835,7 @@ export function createTextPicking(
         const { x, y } = placeForSticker(right - left, bottom - top, wholeCanvas(), taken, EDGE_MARGIN * canvas.width, near);
         const placed = { size: smaller.size, x: x / canvas.width, y: y / canvas.height };
         if (coversFace(areaIn(frameOf({ ...smaller, ...placed })), takenAreas.faces)) continue;
-        stickers = changeSticker(stickers, id, placed);
+        stickers = changeSticker(stickers, id, { ...placed, fromPreset: undefined });
         break;
       }
     }
@@ -803,17 +860,19 @@ export function createTextPicking(
     const { canvas, takenAreas } = shown;
     const texts = textsOf(editing.choices).map(frameOf).map(areaIn);
     const put = stickersPutByPerson();
-    let stickers = before;
-    const ofPreset = before.filter(({ fromPreset }) => fromPreset);
+    let stickers = shown.withPhotos(before);
+    const isKeptByPhotos = (sticker: CollageSticker) => sticker.fromPreset === true || shown.isOnPhoto(sticker);
+    const ofPreset = stickers.filter(isKeptByPhotos);
     if (ofPreset.length > 0) {
-      const others = before.filter(({ fromPreset }) => !fromPreset);
+      const others = stickers.filter((sticker) => !isKeptByPhotos(sticker));
       const taken = [...texts, ...takenAreas.faces, ...takenAreas.captions, ...others.map(frameOf).map(areaIn)];
-      const placed = placeThings(ofPreset, { canvas, ...shown.tiles, taken });
-      if (!isSame(placed, ofPreset)) stickers = before.flatMap((sticker) => (sticker.fromPreset ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
+      const placed = lying()?.placeThings(ofPreset, { canvas, ...shown.tiles, taken }) ?? ofPreset;
+      if (!isSame(placed, ofPreset)) stickers = stickers.flatMap((sticker) => (isKeptByPhotos(sticker) ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
     }
+    const kept = new Set(ofPreset.map(({ id }) => id));
     const areas = new Map(stickers.map((sticker) => [sticker.id, areaIn(frameOf(sticker))]));
     for (const sticker of stickers) {
-      if (sticker.fromPreset || put.has(sticker.id) || shown.inOtherSizes.isBack(sticker, editing.choices)) continue;
+      if (kept.has(sticker.id) || put.has(sticker.id) || shown.inOtherSizes.isBack(sticker, editing.choices)) continue;
       const own = areas.get(sticker.id)!;
       areas.delete(sticker.id);
       const taken = { ...takenAreas, texts: [...texts, ...areas.values()] };
@@ -895,7 +954,10 @@ export function createTextPicking(
     editing.endDrag();
     const thing = picked();
     if (!thing || thing === heldFrom) return;
-    if (!isSticker(thing)) letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? (heldFrom as CollageText) : one)));
+    if (!isSticker(thing)) {
+      letStickersGiveWay(editing.choices.texts.map((one) => (one.id === thing.id ? (heldFrom as CollageText) : one)));
+      void letBeRead(thing.id);
+    }
     const { x, y, width, height } = frameOf(thing);
     const isAsLarge = thing.size === heldFrom!.size && (isSticker(thing) || thing.width === (heldFrom as CollageText).width);
     const share = (length: number, side: "width" | "height") => `${Math.round((length / shown.canvas[side]) * 100)}%`;
@@ -1126,6 +1188,17 @@ export function createTextPicking(
         if (typeOnFrame) photos.unpick();
         else photos.press(at);
       }
+    },
+    pickForMenu(at) {
+      if (photos.needsPress || drag) return undefined;
+      const id = at ? idAt(at) : pickedId;
+      if (id === undefined) {
+        const there = photos.pickForMenu(at);
+        if (there) pick(undefined);
+        return there;
+      }
+      pick(id);
+      return at ?? middleOf(boxOf(picked()!));
     },
     pickUp(at, source) {
       const [idBefore, draftBefore, pickPhotoAgain] = [pickedId, draft, photos.rememberPick()];

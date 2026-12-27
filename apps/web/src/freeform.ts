@@ -1,9 +1,10 @@
 import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, CanvasSize, Collage, Photo, Point, SnapGuide, Tile, TileDrag, View } from "@quilto/engine";
-import { collageFrom, insideOf, marginFor, titlesIn } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import { collageFrom, inLookOf, insideOf, marginFor, paperUnder, titlesIn } from "./collage-choices.ts";
+import type { CollageChoices, Page } from "./collage-choices.ts";
 import { MOST_FIRSTS, withFirsts } from "./first-arrangements.ts";
 import type { Editing } from "./editing.ts";
+import { createLayoutPlaces } from "./layout-places.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import { directionFrom } from "./tile-frame.ts";
@@ -52,6 +53,8 @@ export interface Freeform {
   readonly arrangement: Arrangement;
   /** `after` is `before` with a title whose font has arrived. If that needs other room, photos that nobody moved stay where they were, written down. */
   withPlacesFrom(before: CollageChoices, after: CollageChoices): CollageChoices;
+  /** `after` with the photos where they were on the notebook of `before`, written down, on each page in Freeform where nobody has moved one. The layout would go by the new background. */
+  withPlacesOnPaper(after: CollageChoices, before: CollageChoices): CollageChoices;
   /**
    * What was placed by hand, for a collage that gets another size. If that would leave wide empty bands, it is arranged anew, with what
    * was done by hand done again. Until something else is changed, every size goes by the first one, so coming back gives exactly what was there,
@@ -105,11 +108,11 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     return laidOut.arrangement;
   }
 
-  function layOut(choices: CollageChoices, photos: readonly Photo[]): Arrangement {
+  function layOut(choices: CollageChoices, photos: readonly Photo[], placesOfPage = places): Arrangement {
     return withEarlyRooms(() => {
       const inFreeform = { ...choices, isFreeform: true }; // It can be asked for before.
       const collage = collageFrom(inFreeform, photos.length); // `now.collage` can still be for the number drawn before.
-      const { placements, angles } = places.place(photos, inFreeform);
+      const { placements, angles } = placesOfPage.place(photos, inFreeform);
       const { layout, gap, margin, photoIds } = choices;
       return { ...arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage)), startedIn: { layout, gap, margin, photoIds } };
     });
@@ -195,6 +198,23 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     withPlacesFrom(before, after) {
       if (!before.isFreeform || before.arrangement || isSame(withEarlyRooms(() => titlesIn(before))?.room, titlesIn(after)?.room)) return after;
       return { ...after, arrangement: layOut(before, now.photosOf(before)) };
+    },
+    withPlacesOnPaper(after, before) {
+      if (after.background === before.background) return after;
+      const isDue = (one: CollageChoices, then: CollageChoices) => one.isFreeform && then.isFreeform && !one.arrangement && !then.arrangement && !isSame(paperUnder(one), paperUnder(then));
+      const written = (page: Page): Page => {
+        const then = inLookOf(before, page);
+        if (!isDue(inLookOf(after, page), then)) return page;
+        const placesOfPage = createLayoutPlaces(), photos = now.photosOf(then);
+        placesOfPage.open(then, page.places);
+        return photos.length === 0 ? page : { ...page, arrangement: layOut(then, photos, placesOfPage) };
+      };
+      const photos = isDue(after, before) ? now.photosOf(before) : [];
+      return {
+        ...after,
+        ...(after.pages && { pages: { before: after.pages.before.map(written), after: after.pages.after.map(written) } }),
+        ...(photos.length > 0 && { arrangement: layOut(before, photos) }),
+      };
     },
     arrangementIn(before, after) {
       const first = firstOf(before.arrangement);
