@@ -5,7 +5,7 @@ import { mapOf, scriptOf, splitLetters } from "./word-drawing.ts";
 import type { DistanceMap } from "./word-drawing.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "drawn" | "example" | "isTall" | "isNeat">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "drawn" | "example" | "isTall" | "isNeat" | "rowsFor">;
 
 const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */

@@ -81,7 +81,7 @@ function withoutPersonalParts(from: CollageChoices["layout"]): CollageChoices["l
     return { ...rest, photoId: FIRST_PHOTO, lockedAt: {} };
   }
   if (layout.kind !== "shape") return layout;
-  const { words: __, drawn: ___, order: ____, ...rest } = layout;
+  const { words: __, drawn: ___, order: ____, rowsFor: _____, ...rest } = layout;
   return rest;
 }
 
@@ -162,7 +162,7 @@ export function changesFrom({ choices: look }: SavedLook, current: CollageChoice
   const followed = spacesOfLook && spacesOf(spacesOfLook, photoCount);
   return {
     ...withoutFormerLook(current),
-    fromLook: partsFromLook.filter((part) => look[part] !== undefined && !isSame(look[part], startingChoices[part])),
+    fromLook: partsFromLook.filter((part) => (part === "collageFrame" && current.keepBackground ? current.fromLook.includes(part) : look[part] !== undefined && !isSame(look[part], startingChoices[part]))),
     ...(look.corners !== undefined && { corners: cornersOfLook ? spacesOf(cornersOfLook, photoCount).corners : look.corners, cornersFrom: cornersFrom ?? null }),
     ...(look.photoStyle && { photoStyle: look.photoStyle }), ...(look.adjustments && { adjustments: look.adjustments }), ...(look.matching && { matching: look.matching }), ...(look.captionLook && { captionLook: look.captionLook }),
     ...(look.lightAndShadow !== undefined && { lightAndShadow: look.lightAndShadow }),

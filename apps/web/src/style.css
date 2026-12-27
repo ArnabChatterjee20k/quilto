@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #choose-paper, #blur-background, #jpeg-credit, #collage-file),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -557,6 +557,7 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
 }
 
 #show-soft-photo,
+#choose-paper,
 #blur-background,
 #show-cut-faces,
 #show-text {
@@ -2706,6 +2707,57 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   padding: 0 16px;
 }
 
+/* A phone shows them once somebody asks for them. */
+#keep {
+  display: none;
+}
+
+#keep-choices {
+  display: contents;
+}
+
+@media (width < 680px), (height <= 520px) {
+  #keep {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+
+    & svg {
+      width: 12px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &[aria-expanded="true"] svg {
+      rotate: 180deg;
+    }
+
+    &[data-keeps] span {
+      color: var(--accent);
+    }
+
+    &[aria-expanded="false"] + #keep-choices {
+      visibility: hidden;
+      pointer-events: none;
+    }
+  }
+
+  #keep-choices {
+    position: fixed;
+    z-index: 3;
+    display: grid;
+    padding: 6px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  }
+}
+
 #presets-title {
   margin: 0;
   font-size: 0.9375rem;
@@ -2889,7 +2941,75 @@ ui-checkbox svg {
   }
 }
 
-#preset-strip[data-looking]::before {
+/* What else can be made of the photos, and More ideas */
+#preset-strip .idea {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--preview-height, 84px) 5.75rem;
+  gap: 10px;
+  align-items: center;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  text-align: start;
+  white-space: normal;
+}
+
+#preset-strip .idea[hidden] {
+  display: none;
+}
+
+#preset-strip[data-for-you] .idea > span {
+  grid-area: auto;
+}
+
+.idea-picture {
+  display: grid;
+  place-items: center;
+  height: var(--preview-height, 84px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 1.375rem;
+  font-weight: 600;
+
+  [data-kind="photomosaic"] > & {
+    background: conic-gradient(#e2725b 25%, #4f8a8b 0 50%, #f2c14e 0 75%, #3b4a6b 0) 0 0 / 28px 28px;
+  }
+
+  [data-kind="pages"] > &::before {
+    width: 26px;
+    height: 34px;
+    margin: 0 10px 8px 0;
+    border-radius: 3px;
+    background: #e2725b;
+    box-shadow: 5px 4px 0 -1px var(--panel), 6px 5px #f2c14e, 11px 9px 0 -1px var(--panel), 12px 10px #4f8a8b;
+    content: "";
+  }
+
+  [data-kind="video"] > &::before {
+    border: solid transparent;
+    border-width: 11px 0 11px 18px;
+    border-left-color: currentcolor;
+    content: "";
+  }
+}
+
+#more-ideas .idea-picture {
+  border: 1.5px dashed #8d8b88;
+  background: none;
+  color: var(--soft);
+  font-weight: 400;
+}
+
+#preset-strip[data-looking]::after {
   content: "Looking at your photos…";
   align-self: center;
   color: var(--quiet);
@@ -3516,8 +3636,19 @@ ui-checkbox svg {
   display: none;
 }
 
+/* As wide as the tile beside it. */
+#size .tiles > #turn-size {
+  padding: 8px 4px;
+  font-size: min(0.8125rem, 16px);
+  white-space: normal;
+}
+
+#size-sides[data-only-turn]:not(:has(> #turn-size)) {
+  display: none;
+}
+
 /* Below the fields, so that large numbers fit in them. */
-#turn-size {
+#size-sides > #turn-size {
   grid-column: 1 / -1;
   justify-self: start;
 }
