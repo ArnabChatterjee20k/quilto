@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { openRow } from "./export-rows.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
@@ -157,6 +158,7 @@ test("on a phone all pages are shared together, in their order", async ({ browse
   await spread(page, 3);
   await exportButton(page).tap();
   await expect(page.locator("#share-picture")).toHaveClass(/primary/);
+  await openRow(page, "export-file");
   await page.locator("#export-scale").getByRole("radio", { name: "Quick share" }).tap();
   await page.locator("#share-picture").tap();
   await expect(page.locator("#saving-text")).toContainText(/Preparing your collage, page \d of 3/);

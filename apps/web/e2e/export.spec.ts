@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { fitView, photoInTile, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
@@ -11,6 +11,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
+import { openRow } from "./export-rows.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
@@ -733,6 +734,8 @@ test("Export says which photo is too small for its place in print, and shows it"
     await goBack();
     await expect(dialog.getByRole("button", { name: "Save as a file…" })).toBeFocused();
     await goBack();
+    await expect(dialog.locator("#collage-file > summary")).toBeFocused();
+    await goBack();
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -763,8 +766,10 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
   const [note, goToNote] = [dialog.locator("#print-note"), dialog.getByRole("button", { name: "Note below" })];
   for (const isFirst of [true, false]) { // It opens at its top again.
     await page.getByRole("button", { name: "Export" }).click();
-    await expect(goToNote).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByText("Export your collage")).toBeInViewport({ ratio: 1 });
+    await openRow(page, "export-file"); // Now the note is below the choices.
+    await dialog.evaluate((content) => content.scrollTo(0, 0));
+    await expect(goToNote).toBeInViewport({ ratio: 1 });
     if (!isFirst) continue;
     await dialog.evaluate((content) => content.scrollTo(0, 500));
     await page.keyboard.press("Escape");
@@ -805,6 +810,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
     await page.keyboard.press("Escape");
   }
   await page.getByRole("button", { name: "Export" }).click();
+  await openRow(page, "export-file");
 
   // Another choice can bring a problem that takes no more room.
   await dialog.evaluate((content) => {
@@ -818,7 +824,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
   await dialog.evaluate((content) => content.scrollTo(0, 0));
   await expect(goToNote).toBeVisible();
   const seen: string[] = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     await page.keyboard.press("Tab");
     const { name, isInSight } = await page.evaluate(() => {
       const focused = document.activeElement!;
@@ -1878,6 +1884,7 @@ test.describe("on a phone that can share files", () => {
   const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { name: string; type: string; base64: string }[] }).shared);
   const prepare = async (page: Page, type: "PNG" | "JPEG") => {
     await page.getByRole("button", { name: "Export" }).tap();
+    await openRow(page, "export-file");
     await page.getByRole("radio", { name: "Quick share" }).tap();
     await page.getByRole("radio", { name: type }).tap();
     for (const name of ["Cancel", "Share", "Save image"]) await expect(page.getByRole("dialog").getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
@@ -2073,6 +2080,8 @@ test.describe("on a phone that can share files", () => {
     for (const width of [320, 360, 390, 430, 479, 480]) {
       await resizeWindow(page, { width, height: width < 480 ? 420 : 320 });
       await page.getByRole("button", { name: "Export" }).tap();
+      await openRow(page, "export-file"); // Now the note is below the choices.
+      await dialog.evaluate((content) => content.scrollTo(0, 0));
       for (const name of ["Note below", "Cancel", "Share", "Save image"]) await expect(dialog.getByRole("button", { name, exact: true }), `${name}, ${width}`).toBeInViewport({ ratio: 1 });
       const place = (await goToNote.boundingBox())!;
       await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2); // A tap by its name scrolls first.
@@ -2222,6 +2231,7 @@ test.describe("on a phone that can share files", () => {
     await answerWith(page, "too large");
     const shareAtFullQuality = async () => {
       await page.getByRole("button", { name: "Export" }).tap();
+      await openRow(page, "export-file");
       await page.getByRole("radio", { name: "Full quality" }).tap();
       await page.getByRole("dialog").getByRole("button", { name: "Share", exact: true }).tap();
       await page.locator("#share-saved").tap();
@@ -2470,15 +2480,76 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await expect(checked).toHaveText("For a larger print, 84 × 59.4 cm");
 });
 
+for (const [width, height, pages] of [[390, 664, 1], [390, 664, 2], [320, 568, 1], [568, 320, 1]] as const) {
+  test(`at ${width} × ${height}, Export with ${pages === 1 ? "one page" : "two pages"} has what most don't change in two rows, and Save in sight`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height });
+    await choose(page, await generatePhotos(page, photos));
+    if (pages > 1) {
+      await page.locator("#show-size").click();
+      await page.locator("#spread-photos").click();
+      await expect(page.locator("#page-strip")).toBeVisible();
+    }
+    const dialog = page.locator("#export-dialog ui-dialog-content"), save = page.locator("#save-picture");
+    const [file, collageFile] = ["#export-file", "#collage-file"].map((id) => dialog.locator(id)) as [Locator, Locator];
+    await page.locator("#export").click();
+    await expect(file.locator("> summary")).toContainText(/^File: PNG, full quality.*\d+ × \d+, about \d+ MB/);
+    await expect(collageFile.locator("> summary")).toContainText("To go on later or on another device");
+    for (const inside of ["#export-format", "#export-scale", "#save-collage-file"]) await expect(dialog.locator(inside)).toBeHidden();
+    await expect(save).toBeInViewport({ ratio: 1 });
+    if (height === 664) expect(await dialog.evaluate(({ scrollHeight, clientHeight }) => scrollHeight - clientHeight)).toBe(0);
+    await page.screenshot({ path: test.info().outputPath("folded.png") });
+
+    // The row says what was chosen, and stays open while the dialog is.
+    await file.locator("> summary").click();
+    await dialog.getByRole("radio", { name: "JPEG" }).click();
+    await dialog.getByRole("radio", { name: "Quick share" }).click();
+    await expect(file.locator("> summary")).toContainText("JPEG, quick share");
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath("open.png") });
+    const kind = page.locator("#export-kind");
+    await kind.getByRole("radio", { name: "Video" }).click();
+    await expect(file).toBeHidden();
+    await kind.getByRole("radio", { name: "Picture" }).click();
+    await expect(dialog.locator("#export-scale")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator("#export").click();
+    await expect(dialog.locator("#export-scale")).toBeHidden();
+    await expect(file.locator("> summary")).toContainText("JPEG, quick share"); // Remembered, so nobody has to open it again.
+
+    // With more room, all of it is there.
+    await page.setViewportSize({ width: 1200, height: 800 });
+    for (const inside of ["#export-format", "#export-scale", "#save-collage-file"]) await expect(dialog.locator(inside)).toBeVisible();
+    for (const row of [file, collageFile]) await expect(row.locator("> summary")).toBeHidden();
+  });
+}
+
+test("a row in Export opens by itself when something in it needs attention", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#export").click();
+  await openRow(page, "export-file");
+  await page.locator("#export-format").getByRole("radio", { name: "JPEG" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "Settings" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Background/ }).click();
+  await page.locator("#background-tab").getByRole("radio", { name: "None" }).click();
+  await page.locator("#export").click();
+  await expect(page.getByText("A JPEG can’t be see-through, so the background turns white.")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#export-format")).toBeVisible();
+  await expect(page.locator("#save-collage-file")).toBeHidden(); // Nothing is wrong with that.
+});
+
 for (const width of [390, 1280]) {
   test(`at ${width} px, Export names the largest paper that the picture is good for, and leads to the sizes for printing`, async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width, height: 844 });
     await choose(page, await generatePhotos(page, photos.map((photo) => ({ ...photo, width: photo.width * 4, height: photo.height * 4 }))));
     await page.locator("#export").click();
+    await openRow(page, "export-file");
     const [note, scales] = [page.locator("#print-note"), page.locator("#export-scale")];
     await scales.getByRole("radio", { name: /^Large print/ }).click();
-    await expect(note).toHaveText("Good for prints up to A4.");
+    await expect(note).toHaveText("Prints well up to A4.");
     await scales.getByRole("radio", { name: /^Quick share/ }).click();
     await expect(page.locator("#choose-paper")).toBeHidden();
     await scales.getByRole("radio", { name: /^Full quality/ }).click();
@@ -2505,6 +2576,7 @@ test("on a phone everything fits", async ({ page }) => {
     expect(box.x >= 0 && box.x + box.width <= 360, `${name} is at ${box.x}, ${box.width} wide`).toBe(true);
   }
   await page.getByRole("button", { name: "Export" }).click();
+  await openRow(page, "export-file");
   for (const text of ["PNG", "JPEG", "Large print"]) await expect(page.getByRole("dialog").getByText(text, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
 });
@@ -2634,6 +2706,7 @@ async function typeSide(page: Page, name: "Width" | "Height", text: string): Pro
 
 async function choosePicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
   await page.getByRole("button", { name: "Export" }).click();
+  await openRow(page, "export-file");
   await page.getByRole("radio", { name: scale }).click(); // It can choose another type.
   await page.getByRole("radio", { name: type }).click();
 }
