@@ -2443,16 +2443,17 @@ test("another size leaves no text on another, also one that was put somewhere, a
   }
 });
 
-test("long texts without room for all share it, and are apart again in a size with room, also after a reload", async ({ page }) => {
+test("texts without room for all get smaller together, and where they could hardly be read, the smaller ones are in front and a line says so", async ({ page }) => {
   test.slow();
-  const all = ["We wish you a day full of sun, cake and good friends around you", "With all our love from everybody at the lake, also from the dog", "Come to the garden at three, and bring a chair and warm clothes"];
+  const all = ["We wish you a day full of sun, cake and good friends around you", "12 June", "Come to the garden at three, and bring a chair and warm clothes"];
   const resize = async (name: string) => {
     if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
     await page.locator("#size").getByRole("radio", { name }).click();
     await nextFrame(page);
   };
+  const openTexts = () => page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
   const rings = async () => {
-    await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await openTexts();
     const found: Ring[] = [];
     for (const words of all) {
       await page.locator("#text-list button", { hasText: words }).click();
@@ -2460,30 +2461,48 @@ test("long texts without room for all share it, and are apart again in a size wi
       await page.keyboard.press("Escape");
       await expect(page.locator("#text-list")).toBeVisible();
     }
-    return found.toSorted((one, other) => one.y - other.y);
+    return found;
   };
-  /** What shows of each below the one above it, or above the one below it, as a share of its height. */
-  const steps = (found: readonly Ring[]) => found.slice(1).map((one, i) => (one.y - found[i]!.y) / one.height);
-  await resize("Post 4:5");
-  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const expectApart = (found: readonly Ring[]) => {
+    const inOrder = found.toSorted((one, other) => one.y - other.y);
+    for (const [i, one] of inOrder.slice(1).entries()) expect(one.y - inOrder[i]!.y).toBeGreaterThan((one.height + inOrder[i]!.height) / 2 - 1);
+  };
+  const line = page.locator("#nothing-new-note", { hasText: "Not enough room for all texts in this size" });
+  await resize("Story 9:16");
+  await openTexts();
   for (const words of all) {
     await addText(page, words);
-    await page.locator("#text-size").getByRole("slider").focus();
-    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    if (words !== "12 June") {
+      await page.locator("#text-size").getByRole("slider").focus();
+      for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    }
     await page.keyboard.press("Escape");
   }
-  await resize("Story 9:16");
-  for (const step of steps(await rings())) expect(step).toBeGreaterThan(0.99);
+  const first = await rings();
+  expectApart(first);
   await resize("Banner 2:1");
-  const low = steps(await rings());
-  expect(Math.min(...low)).toBeLessThan(0.99); // There is no room for all, or this shows nothing.
-  expect(Math.min(...low)).toBeGreaterThan(0.2);
+  await expect(line).toBeHidden();
+  const low = await rings();
+  expectApart(low);
+  const parts = low.map(({ width }, i) => width / first[i]!.width / (low[0]!.width / first[0]!.width));
+  for (const part of parts) expect(part).toBeCloseTo(1, 1); // Together.
   await expect(page.locator("#keeping")).toContainText("Kept");
-  await page.reload();
-  await expect(page.locator("#photo-count")).toContainText("photo");
-  await expect(page.locator("#export")).toBeEnabled();
   await resize("Story 9:16");
-  for (const step of steps(await rings())) expect(step).toBeGreaterThan(0.99);
+  expect(await rings()).toEqual(first); // Their sizes too.
+
+  // More than fit even in the smallest letters.
+  for (let i = 0; i < 9; i++) {
+    await openTexts();
+    await addText(page, `${i}: ${all[0]!.repeat(6)}`);
+    await page.keyboard.press("Escape");
+  }
+  await resize("Banner 2:1");
+  await expect(line).toBeVisible();
+  await openTexts();
+  if (await page.locator("#text-list").isHidden()) await page.locator("[data-text=done]").click(); // The last one is still picked.
+  await expect(page.locator("#text-list button")).toHaveCount(12);
+  await expect(page.locator("#text-list button").last()).toHaveText("12 June"); // The smallest is in front.
+  await expect(line).toBeHidden({ timeout: 15_000 }); // It goes by itself.
 });
 
 test("a title makes the only photo lower and narrower, so the head stays whole, in one step", async ({ page }) => {
