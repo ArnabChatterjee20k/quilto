@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
 import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
-import { collageFrom, gapFor, insideOf, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { collageFrom, gapFor, insideOf, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos, withShapeOrder } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -411,21 +411,28 @@ it("prepares the places in a shape a little at a time, and they are the same one
   expect(places.prepare(inPlaces(choices), choices)).toBe(true);
 });
 
-it("follows a slider in a shape without a search, with as many photos in the same order, and says nothing where the exact places are known", () => {
-  const photos = Array.from({ length: 300 }, (_, i) => ({ id: `${i}`, width: i % 3 ? 4 : 3, height: i % 3 ? 3 : 4 }));
-  const choices: CollageChoices = { ...startingChoices, photoIds: photos.map(({ id }) => id), layout: { kind: "shape", form: "letters", words: "50", isTall: true, isNeat: true }, margin: 20 };
-  const places = createLayoutPlaces();
-  expect(places.placeRoughly(photos.slice(0, 40), choices)).toBeUndefined();
-  const before = places.place(photos, choices);
-  expect(places.placeRoughly(photos, choices)).toBeUndefined();
-  const wider = { ...choices, margin: 26 };
-  const rough = places.placeRoughly(photos, wider)!;
-  expect(rough.photoIds).toEqual(before.photoIds);
-  const { width, height } = insideOf(wider);
-  const farthest = rough.placements.reduce((most, _, at) => (at % 4 ? most : Math.max(most, ...[0, 1, 2, 3].map((side) => Math.abs(rough.placements[at + side]! - before.placements[at + side]!)))), 0);
-  expect(farthest).toBeGreaterThan(0);
-  expect(farthest).toBeLessThan(Math.max(width, height) * 0.02);
-  // What comes after it is as exact as without it.
-  expect(places.place(photos, wider)).toEqual(createLayoutPlaces().place(photos, wider));
-  expect(places.placeRoughly(photos, { ...wider, layout: { ...choices.layout, words: "51" } as typeof choices.layout })).toBeUndefined();
+it("leaves every photo of a shape in its row while the edge around it gets wider and narrower again", () => {
+  for (const [count, words] of [[300, "2027"], [300, "MAMA"], [1000, "2027"], [60, "A&B"]] as const) {
+    const photos = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: i % 3 ? 4 : 3, height: i % 3 ? 3 : 4 }));
+    const places = createLayoutPlaces(), start: CollageChoices = { ...startingChoices, size: "Post 4:5", photoIds: photos.map(({ id }) => id), layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true }, margin: 35 };
+    /** Where the middles are, as a part of all that the photos take. */
+    const seenFrom = (choices: CollageChoices) => {
+      const { placements } = places.place(photos, choices), at = (side: number) => photos.map((_, i) => placements[i * 4 + side]!);
+      const [x, y, width, height] = [at(0), at(1), at(2), at(3)];
+      const [left, top] = [Math.min(...x), Math.min(...y)], [right, bottom] = [Math.max(...x.map((from, i) => from + width[i]!)), Math.max(...y.map((from, i) => from + height[i]!))];
+      return photos.map((_, i) => ({ x: (x[i]! + width[i]! / 2 - left) / (right - left), y: (y[i]! + height[i]! / 2 - top) / (bottom - top), width: width[i]! / (right - left) }));
+    };
+    const before = seenFrom(start);
+    let now = start;
+    for (const margin of [36, 50, 70, 120, 70]) {
+      now = withShapeOrder({ ...now, margin }, now, () => photos);
+      seenFrom(now).forEach(({ x, y }, i) => expect(Math.hypot(x - before[i]!.x, y - before[i]!.y), `${words}, ${margin}, photo ${i}`).toBeLessThan(before[i]!.width / 2));
+      // The same after it was kept, or with Undo.
+      expect(createLayoutPlaces().place(photos, JSON.parse(JSON.stringify(now)) as CollageChoices)).toEqual(places.place(photos, now));
+    }
+    expect(withShapeOrder({ ...now, margin: 35 }, now, () => photos)).toEqual(start); // Nothing of it is left.
+    const other = withShapeOrder({ ...now, layout: { ...now.layout, words: "51" } as CollageChoices["layout"] }, now, () => photos);
+    expect(other.layout).not.toHaveProperty("rowsFor");
+    expect(withShapeOrder({ ...now, size: "Square" }, now, () => photos).layout).not.toHaveProperty("rowsFor");
+  }
 });

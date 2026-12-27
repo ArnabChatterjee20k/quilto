@@ -69,6 +69,44 @@ test("a collage saved as a file opens again with everything, and once more witho
   await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2);
 });
 
+test("letters from an older Quilto stay as they are, until a tap on their marked preset brings what it shows, with one Undo back", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 6);
+  const preset = page.locator("#preset-strip").getByRole("radio", { name: "Paper number", exact: true });
+  await preset.click();
+  await kept(page);
+  const bytes = await readFile(await saveFile(page));
+  const textEnd = 12 + bytes.readUInt32LE(8);
+  const content = JSON.parse(bytes.subarray(12, textEnd).toString()) as { collage: { choices: CollageChoices } };
+  const choices = { ...content.collage.choices, size: "Story 9:16", layout: { kind: "shape", form: "letters", words: "MAMA" } };
+  const [text, length] = [Buffer.from(JSON.stringify({ ...content, collage: { ...content.collage, places: undefined, choices } })), Buffer.alloc(4)];
+  length.writeUInt32LE(text.length);
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles({ name: "older.quilto", mimeType: "", buffer: Buffer.concat([bytes.subarray(0, 8), length, text, bytes.subarray(textEnd)]) });
+  await expect(page.locator("#photo-count")).toHaveText("6 photos", { timeout: 20_000 });
+  await expect(preset).toBeChecked();
+  const layout = () => page.evaluate(async () => {
+    const opening = indexedDB.open("quilto");
+    await new Promise((resolve) => (opening.onsuccess = resolve));
+    const asked = opening.result.transaction("collages").objectStore("collages").getAll();
+    await new Promise((resolve) => (asked.onsuccess = resolve));
+    opening.result.close();
+    return (JSON.parse(await new Response((asked.result as { data: Blob }[]).at(-1)!.data).text()) as { choices: { layout: Record<string, unknown> } }).choices.layout;
+  });
+  const field = page.getByLabel("Your number or letters");
+  await preset.click();
+  await expect(field).not.toBeFocused();
+  await expect.poll(layout, { timeout: 20_000 }).toMatchObject({ words: "MAMA", isTall: true, isNeat: true });
+  await expect(preset).toBeChecked();
+  await page.waitForTimeout(1100); // The next tap is one of its own.
+  await preset.click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => Object.keys(await layout()), { timeout: 20_000 }).not.toContain("isTall");
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+});
+
 test("no photo of the pages that aren't open is lost: from a file, after a change and a reload, and when the open page loses its own", async ({ page }) => {
   test.slow();
   await addPhotos(page, 6);
