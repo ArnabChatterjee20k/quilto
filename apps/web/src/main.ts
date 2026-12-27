@@ -369,6 +369,7 @@ const preparation = createGraphicsPreparation([
     void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
     return renderer.prepareStyles();
   },
+  () => renderer.prepareShadows(),
   () => renderer.prepareShapes(),
   () => renderer.prepareBackgrounds(),
   () => renderer.prepareGlow(),

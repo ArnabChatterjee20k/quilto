@@ -128,6 +128,8 @@ export interface Renderer {
   prepareEffects(): Promise<void>;
   /** The same for shadows and frames. */
   prepareStyles(): Promise<void>;
+  /** Builds the faster one for shadows alone. Until then that for styles draws them. */
+  prepareShadows(): Promise<void>;
   /** The same for photos in a shape, also with the colors and effects that were used so far. */
   prepareShapes(): Promise<void>;
   /** Whether that has something to do since colors or effects were used. */
@@ -320,6 +322,7 @@ export function createRenderer(
   let tileInstanceCount = 0;
   let instanceCount = 0;
   let uploadedLevel: number | undefined;
+  let uploadedFor: readonly Resources[] = [];
   let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
   let pixelRatio = 1;
   let placementsChanged = false;
@@ -1033,8 +1036,11 @@ export function createRenderer(
     return true;
   }
 
-  /** Shadows have one of their own, except where a shape cuts them. */
-  const hasShadowsApart = () => photoStyle.shadow !== undefined && !figures && levelToDraw === undefined;
+  /**
+   * Shadows have one of their own, except where a shape cuts them. The page draws them with that for frames until it is built,
+   * which looks the same: the first picture would wait for both.
+   */
+  const hasShadowsApart = () => photoStyle.shadow !== undefined && !figures && levelToDraw === undefined && (!options.onShapeReady || resources.has("shadow"));
 
   /** That for the photos first, then that for their shadows if it is another one. */
   const programsNeeded = (): readonly PhotoProgram[] => (hasShadowsApart() ? [programNeeded(), "shadow"] : [programNeeded()]);
@@ -1059,8 +1065,10 @@ export function createRenderer(
     const [used, shadows = used] = programsNeeded().map(resourcesFor) as [Resources, Resources?];
     const { placementBuffer, cropBuffer, stylingBuffer, tintBuffer } = used;
     if (stylingBuffer || whole || shadows !== used) {
-      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(shadows === used ? [used] : [used, shadows], instancesToDraw(photoCount, hasStyle));
+      const users = shadows === used ? [used] : [used, shadows];
+      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel || users.some((user) => !uploadedFor.includes(user))) uploadInstances(users, instancesToDraw(photoCount, hasStyle));
       uploadedLevel = levelToDraw;
+      uploadedFor = users;
       if (instanceCount === 0) return undefined;
     } else {
       if (placementsChanged) upload(placementBuffer, placements);
@@ -1440,7 +1448,8 @@ export function createRenderer(
 
     prepareAdjustments: () => prepare(figures ? "adjusted in a shape" : "adjusted"),
     prepareEffects: () => prepare(figures ? "effects in a shape" : "effects"),
-    prepareStyles: () => prepareAll(["shadow", "styled"]),
+    prepareStyles: () => prepare("styled"),
+    prepareShadows: () => prepare("shadow"),
     prepareShapes,
     prepareTints: () => prepare("tinted"),
     prepareBlur,

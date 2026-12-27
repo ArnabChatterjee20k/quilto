@@ -632,6 +632,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     const calls = countCalls(stage.gl, ["linkProgram"]);
     await stage.renderer.prepareStyles();
     await stage.renderer.prepareStyles();
+    await stage.renderer.prepareShadows();
     expectSame(show(stage, {}, placements), plain);
     expectSame(show(stage, style, placements), styled);
     expectEqual(calls.linkProgram, 2, "programs");
@@ -643,6 +644,27 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     await lost;
     await other.renderer.prepareStyles();
     expectSame(show(other, style, placements), styled);
+  },
+
+  async "on the page, the first shadows wait for one program, and look the same once they have their own"() {
+    const placements = grid(4, 2, 30, 26, 4);
+    for (const style of [{ shadow: SHADOW, frame: PAPER }, { shadow: SHADOW }]) {
+      const stage = openStage(70, 60, 1, undefined, false, { onShapeReady() {} });
+      for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+      const calls = countCalls(stage.gl, ["linkProgram", "drawArraysInstanced"]);
+      const first = show(stage, style, placements);
+      expectEqual(calls.linkProgram, 1, "programs");
+      const draws = calls.drawArraysInstanced;
+      await stage.renderer.prepareShadows();
+      expectEqual(calls.linkProgram, 2, "programs with that for shadows");
+      calls.drawArraysInstanced = 0;
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      stage.renderer.draw();
+      expectEqual(calls.drawArraysInstanced, draws! + 1, "draws");
+      expectSame(stage.pixels(), first);
+      expectSame(show(stage, style, placements), first);
+      expectEqual(calls.linkProgram, 2, "programs in the end");
+    }
   },
 
   async "preparing sharper copies changes nothing, leaves nothing behind, and a lost context meanwhile does no harm"() {
