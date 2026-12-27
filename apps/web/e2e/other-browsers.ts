@@ -23,7 +23,7 @@ export function fitTestsTo(browserType: BrowserType): void {
         if (typeof ofTest?.storageState === "object") await context.setStorageState(ofTest.storageState); // It isn't an option of those.
         context.on("page", pressAsOnMac);
         context.on("page", withoutCanceledRequests);
-        await context.route(/\.woff2/, withoutCache);
+        await context.route(/\.woff2|\/assets\/(index|faces-on-collage)-[^/]*\.js/, withoutCache);
         await emptyPrivateFolder(context, ofTest?.baseURL);
         // Playwright adds the options of the test only while it opens the browser, and doesn't tell them anywhere else.
         if ((context as BrowserContext & { _options?: { hasTouch?: boolean } })._options?.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })); // As on an iPhone. Here it says 0.
@@ -61,7 +61,7 @@ function withoutCanceledRequests(page: Page): void {
     on(kind, kind !== "pageerror" ? listen : (error: Error) => void (error.message.endsWith("due to access control checks.") || listen(error)))) as Page["on"];
 }
 
-/** WebKit keeps fonts for the next tests too, and then doesn't ask for them again when a test holds them back. */
+/** WebKit keeps fonts and scripts, and then doesn't ask for them again when a test holds them back or changes them. */
 async function withoutCache(route: Route): Promise<void> {
   try {
     const response = await route.fetch({ maxRetries: 3 });

@@ -1811,7 +1811,8 @@ async function fingersOn(page: Page) {
 
 test.describe("on a phone without a mouse", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
-  test("the first few times, a line says that fingers can zoom, until the first touch", async ({ page }) => {
+  test("the first few times, a line says that fingers can zoom, until the first touch", async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", "it has no phone mode, so a tap here doesn't open the photo");
     const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2000, color: "#2050d0" }]);
     await page.locator("#choose-photos").setInputFiles(large!);
     await expect(status(page)).toHaveText("Added 1 photo");
@@ -1835,7 +1836,8 @@ test.describe("on a phone without a mouse", () => {
 
 test.describe("on a phone with three pixels per point", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 }, deviceScaleFactor: 3 });
-  test("a photo from a messenger zooms three times as well, and a line says when there is no more detail", async ({ page }, testInfo) => {
+  test("a photo from a messenger zooms three times as well, and a line says when there is no more detail", async ({ page, browserName }, testInfo) => {
+    test.skip(browserName === "firefox", "it has no phone mode, so a tap here doesn't open the photo");
     const photos = await generatePhotos(page, [1000, 1600].map((width) => ({ name: `${width}.jpg`, width, height: width * 0.75, color: "#2050d0" })));
     await page.locator("#choose-photos").setInputFiles(photos);
     await expect(status(page)).toHaveText("Added 2 photos");

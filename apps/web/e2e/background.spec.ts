@@ -312,7 +312,8 @@ test("the collage stays on screen while previews of surfaces are prepared and so
   }
 });
 
-test("a surface is back as soon as the graphics are, on the page and in the worker that draws it, and so is another one", async ({ page }) => {
+test("a surface is back as soon as the graphics are, on the page and in the worker that draws it, and so is another one", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", "Playwright can't ask a worker there once another one has ended");
   test.slow(); // Without a graphics card, a surface takes seconds until it is good.
   await page.route(/surface-worker/, async (route) => {
     const response = await route.fetch();
