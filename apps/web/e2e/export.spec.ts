@@ -450,6 +450,21 @@ test("photos that are stuck in a notebook go with its paper, on screen, in the s
   await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
   await isReady();
   await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
+
+  // In Freeform they lie still, also when nobody has moved one yet.
+  await page.locator("aside > details > summary", { hasText: "Layout" }).first().click();
+  await page.locator("#layout").getByRole("radio", { name: "Freeform", exact: true }).click();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 50; i++) await page.keyboard.press("ArrowRight");
+  await isReady();
+  expect(await redFrom()).toBe(after);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
+  await isReady();
+  await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
 });
 
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {

@@ -114,7 +114,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     beginTurn();
     const paper = paperUnder(editing.choices);
     editing.change(label, { background });
-    if (!isSame(paper, paperUnder(editing.choices))) onPhotosMove(); // They lie beside its rings.
+    if (!editing.choices.isFreeform && !isSame(paper, paperUnder(editing.choices))) onPhotosMove(); // They lie beside its rings.
   }
 
   function choose(background: Background, from: BackgroundTab): void {

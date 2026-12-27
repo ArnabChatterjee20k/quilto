@@ -35,6 +35,16 @@ test("what somebody moved or added stays, and nothing changes while photos are m
   expect(things.follow(stickers, ["a"], placed({ a: [0, 0, 60, 70] }))[0]!.x).toBeCloseTo(0.03);
 });
 
+test("in another color it still goes with its photo, but one that somebody added near a photo doesn't", () => {
+  const things = createThingsOnPhotos(), { fromPreset: _, ...own } = tape, blue = [{ ...own, color: [0, 0, 1, 1] } as CollageSticker], added = [{ ...own, angle: 0, y: 0.25 } as CollageSticker];
+  things.follow(blue, ["a", "b"], start);
+  things.follow(added, ["a", "b"], start);
+  expect([blue[0]!, added[0]!].map(things.isOnPhoto)).toEqual([true, false]);
+  const later = placed({ a: [100, 400, 300, 400], b: [500, 200, 300, 400] });
+  expect(things.follow(blue, ["a", "b"], later)[0]).toMatchObject({ y: expect.closeTo(0.4), color: [0, 0, 1, 1] });
+  expect(things.follow(added, ["a", "b"], later)).toBe(added);
+});
+
 test("tape that was left behind in an older collage stays until its photo moves", () => {
   const things = createThingsOnPhotos(), behind = [{ ...tape, y: 0.3 }];
   expect(things.follow(behind, ["a", "b"], start)).toBe(behind);

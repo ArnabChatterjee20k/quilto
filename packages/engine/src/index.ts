@@ -64,7 +64,7 @@ export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
 export { breakLines, widthsNeeded } from "./text-lines.ts";
 export type { TextLine } from "./text-lines.ts";
-export { holdsPhoto, onItsPhoto, photoHeldBy, placeThings, placeThingsInSteps } from "./lying-things.ts";
+export { holdsPhoto, holdsWell, onItsPhoto, photoHeldBy, placeThings, placeThingsInSteps } from "./lying-things.ts";
 export type { AroundThings, OnPhoto } from "./lying-things.ts";
 export { moveInPile } from "./pile.ts";
 export { addSticker, changeSticker, isStickerDrawing, stickerLimits, stickerSides, stickerTones } from "./sticker.ts";

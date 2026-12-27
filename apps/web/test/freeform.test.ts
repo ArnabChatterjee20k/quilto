@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Photo, View } from "@quilto/engine";
 import { collageFrom, insideOf, photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
-import type { CollageChoices } from "../src/collage-choices.ts";
+import type { CollageChoices, Page } from "../src/collage-choices.ts";
 import { startingFrame } from "../src/collage-frame.ts";
 import { createEditing } from "../src/editing.ts";
 import { withPhoto } from "../src/first-arrangements.ts";
@@ -62,6 +62,25 @@ describe("freeform", () => {
     expect(editing.history.undoSteps).toHaveLength(1);
     freeform.start();
     expect(editing.history.undoSteps).toHaveLength(1);
+  });
+
+  it("leaves photos where they are on a notebook that gets another size, on every page, also when nobody has moved one", () => {
+    const { editing, now, freeform, placed } = startWith(["a", "b", "c", "d", "e"]);
+    const paper = { kind: "surface", surface: "notebook", color: [1, 1, 1, 1], centimeter: 100, angle: 0 } as unknown as CollageChoices["background"];
+    const look = { background: paper, layout: { kind: "scatter", prints: "stuck in" } } as unknown as Pick<CollageChoices, "background" | "layout">;
+    editing.change("Preset", look);
+    freeform.start();
+    const { arrangement: _, ...page } = editing.choices;
+    const before = placed().placements, choices = { ...editing.choices, pages: { before: [], after: [{ ...page, arrangement: null, photoIds: ["f", "g", "h"], usualSpaces: "" } as unknown as Page] } };
+    const larger = { ...choices, background: { ...paper, centimeter: 200 } as CollageChoices["background"] };
+    // The layout would put them elsewhere.
+    const anew = placePhotos(now.photos, collageFrom({ ...larger, isFreeform: false }, 5));
+    expect(Math.max(...anew.map((value, i) => Math.abs(value - before[i]!)))).toBeGreaterThan(20);
+    const after = freeform.withPlacesOnPaper(larger, choices);
+    placeTiles(after.arrangement!, now.collage.canvas).placements.forEach((value, i) => expect(value).toBeCloseTo(before[i]!, 1));
+    expect(after.pages!.after[0]!.arrangement!.tiles.map(({ photoId }) => photoId)).toEqual(["f", "g", "h"]);
+    // Another color moves nothing, so nothing is written down.
+    expect(freeform.withPlacesOnPaper({ ...choices, background: { ...paper, color: [0, 0, 0, 1] } as CollageChoices["background"] }, choices)).toMatchObject({ arrangement: null, pages: { after: [{ arrangement: null }] } });
   });
 
   it("has the place of a photo that isn't shown for a while, whatever is moved meanwhile", () => {
