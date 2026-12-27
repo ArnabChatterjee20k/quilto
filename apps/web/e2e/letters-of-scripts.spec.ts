@@ -5,6 +5,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
 
 const LOVE = "ভালোবাসা";
+test.slow(); // Each font is a file of its own to read, and its letters are measured before they are shown.
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -56,7 +57,6 @@ test("Bengali letters follow the font, and only the files that they need are loa
 });
 
 test("a text from before keeps its letters until its words change, also after typing something and taking it back", async ({ page }) => {
-  test.slow();
   await addText(page, LOVE);
   await kept(page);
   expect((await keptText(page)).ownLetters).toBe(true);
