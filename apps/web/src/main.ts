@@ -83,7 +83,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
 import { noteShape, withOwnLetters } from "./shape-panel.ts";
 import { isLookFile } from "./saved-looks.ts";
-import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
+import { createSettings, layoutNames, layoutWithLarge, noteLarge, showFromTop } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { phone } from "./size-settings.ts";
@@ -1287,8 +1287,9 @@ const noteOpened = listenForBack([
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", () => {
   // What somebody has open beside the collage stays in sight below it. The layouts are open from the start.
-  const open = document.querySelector("aside > details[open]")?.id ?? "", isShown = (document.body.dataset.panel ?? "presets") !== "presets";
+  const section = document.querySelector<HTMLElement>("aside > details[open]"), open = section?.id ?? "", isShown = (document.body.dataset.panel ?? "presets") !== "presets";
   if (phone.matches && (isShown || (open && open !== "layout-section") || document.activeElement?.closest("aside"))) showPanel(panelOf[open] ?? "settings");
+  if (section?.checkVisibility()) showFromTop(section);
   noteOpened();
 });
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);

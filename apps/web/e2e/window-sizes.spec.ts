@@ -108,7 +108,7 @@ for (const [width, height] of [[640, 720], [960, 1000]] as const)
       const place = (element: Element) => element.getBoundingClientRect().toJSON() as DOMRect, note = document.querySelector<HTMLElement>("#everybody-note")!;
       for (const other of document.querySelectorAll<HTMLElement>("#stage .message")) other.hidden = other !== note;
       note.querySelector("span")!.textContent = "8 photos don’t show everybody.";
-      note.querySelector("#look-at-cut")!.textContent = "Look through them";
+      note.querySelector("#look-at-cut")!.textContent = "Look at them";
       return { box: place(note), text: place(note.querySelector("span")!), buttons: [...note.querySelectorAll("button")].map(place), zoom: place(document.querySelector("#zoom")!) };
     });
     for (const button of buttons) {
