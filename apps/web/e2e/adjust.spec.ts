@@ -84,6 +84,7 @@ test("after Reset or a tap on a name, the spaces follow the number of photos aga
   await start(page, 6);
   await page.locator("#preset-strip").getByRole("radio", { name: "Exhibition" }).click();
   const [padding, gap] = [await adjusting(page, "Padding"), await adjusting(page, "Gap")];
+  await expect(padding.number).not.toHaveValue("56"); // The one of a new collage, until the preset is shown.
   const [first, change] = [await padding.number.inputValue(), async () => {
     await gap.number.fill("3");
     await gap.number.press("Enter");

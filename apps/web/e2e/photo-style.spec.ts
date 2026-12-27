@@ -178,7 +178,7 @@ test("a white border on white says what makes it show, until something does", as
   await expect(note).toBeHidden(); // It starts in a color that shows.
   await showColors(page);
   await page.locator("#frame-white button").click();
-  await expect(note).toHaveText("This frame hardly shows on this background. Another color or a shadow lifts it.");
+  await expect(note).toHaveText("This photo frame hardly shows on this background. Another color or a shadow lifts it.");
   await setShadow(page, 35);
   await expect(note).toBeHidden();
   await page.getByRole("button", { name: "Undo" }).click();
@@ -314,9 +314,9 @@ test("every new frame can be chosen, comes back in the next visit, and says what
   await circles.click();
   if (!(await tape.isVisible())) await openFrames(page, "Each photo");
   await tape.click();
-  await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without tape. Photos with straight sides have it.");
+  await expect(page.locator("#frame-note")).toHaveText("Circles have this photo frame without tape. Photos with straight sides have it.");
   await choice(page, "Film").click();
-  await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without holes. Photos with straight sides have them.");
+  await expect(page.locator("#frame-note")).toHaveText("Circles have this photo frame without holes. Photos with straight sides have them.");
 });
 
 test("magnets have several colors until one is chosen for all, and can have several again", async ({ page }) => {

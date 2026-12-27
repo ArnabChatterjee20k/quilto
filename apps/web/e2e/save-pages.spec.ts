@@ -97,7 +97,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
       const { bytes } = await saved(page);
       await page.locator("#dismiss-saving-result").click(); // They wait for that.
       expect(JSON.parse(bytes.toString()).crops.some((crop?: { faces?: unknown }) => crop?.faces)).toBe(true);
-    }).toPass({ timeout: 120_000 });
+    }).toPass({ timeout: 120_000, intervals: [3000] }); // Found faces are used once nothing was pressed for a second.
     await exportButton(page).click();
     await page.getByRole("radio", { name: "All 3 pages" }).click();
     await page.keyboard.press("Escape");
@@ -232,6 +232,10 @@ test("canceling stops all pages, and leaves nothing", async ({ page }) => {
   await spread(page, 3);
   let downloads = 0;
   page.on("download", () => downloads++);
+  // The second page is never ready, or a fast computer would be at the third one already.
+  await beforeWorker(page, "picture-worker", `addEventListener("message", (event) => {
+    if (event.data.picture?.photos.some(({ file }) => file.name === "day-1-0.jpg")) event.stopImmediatePropagation();
+  });`);
   await exportButton(page).click();
   await page.locator("#save-picture").click();
   await expect(page.locator("#saving-text")).toHaveText("Saving your collage, page 2 of 3.", { timeout: 60_000 });

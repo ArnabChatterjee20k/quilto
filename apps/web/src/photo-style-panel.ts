@@ -38,8 +38,8 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags): P
       const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape" || shown?.kind === "magnet");
       lostNote.hidden = !isLost && !isPlain;
       const help = [...(shown && "color" in shown && shown.kind !== "tape" && shown.kind !== "magnet" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
-      setText(lostNote, isPlain && !isLost ? (isCut ? `This frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
-        : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`);
+      setText(lostNote, isPlain && !isLost ? (isCut ? `This photo frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this photo frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
+        : `This photo frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`);
     },
   };
 }

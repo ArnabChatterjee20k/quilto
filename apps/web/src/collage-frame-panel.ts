@@ -83,7 +83,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   /** One field for each line of the kind that is shown. */
   let fields: { readonly id: FrameWords["id"]; readonly field: HTMLElement; readonly part: HTMLElement; show(written: string): void }[] = [];
   let fieldsFor: FrameKind["words"];
-  const TYPING = "Words on the frame";
+  const TYPING = "Words on the collage frame";
   function showFields(lines: FrameKind["words"]): void {
     if (lines === fieldsFor) return;
     fieldsFor = lines;
@@ -135,7 +135,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     const write = () => {
       const { frameWords } = editing.choices, chosen = `${year.value}-${month.value}`;
       if (!/^[1-9]\d{3}$/.test(year.value)) show(frameWords.month ?? "");
-      else if (chosen !== frameWords.month) editing.change("Month on the frame", { frameWords: { ...frameWords, month: chosen } });
+      else if (chosen !== frameWords.month) editing.change("Month on the collage frame", { frameWords: { ...frameWords, month: chosen } });
     };
     for (const field of [month, year]) field.addEventListener("change", write);
     year.addEventListener("keydown", ({ key }) => (key === "Enter" || key === "Escape") && year.blur());

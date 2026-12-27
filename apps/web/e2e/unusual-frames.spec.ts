@@ -205,8 +205,7 @@ test("the calendar page has every month with its year in a story, also beside wo
     if (beside) await page.getByLabel("Words beside the month").fill("In Lisbon");
     for (const [number, name] of [["05", "May"], ["09", "September"], ["12", "December"]] as const) {
       await month.selectOption(number);
-      const wanted = new RegExp(`^(${name}|${name.slice(0, 3)}) \\d{4}$`);
-      await expect.poll(written).toMatch(beside ? wanted : new RegExp(`^${name} \\d{4}$`));
+      await expect.poll(written).toMatch(new RegExp(`^${name} \\d{4}$`));
     }
   }
 });
@@ -288,6 +287,11 @@ for (const width of [320, 390, 1280])
     await page.getByRole("button", { name: "Width and color: Adjust, Border" }).click();
     await expect(page.getByRole("slider", { name: "Border", exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // Also in what is read out. Each place has a name of its own, and "frame" alone could be both.
+    const labels = await page.locator("#photo-style-section, #collage-frame-section").evaluateAll((sections) => sections.map((section) => [...section.querySelectorAll("[aria-label]")].map(({ ariaLabel }) => ariaLabel!).filter((name) => /frame/i.test(name))));
+    expect(labels[1]).toContain("Collage frame");
+    expect(labels[1]!.filter((name) => !/collage frame/i.test(name))).toEqual([]);
+    expect(labels[0]!.filter((name) => !/photo frame/i.test(name))).toEqual([]);
   });
 
 async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: `hsl(${i * 40 + 190} 50% 45%)` }))): Promise<void> {
