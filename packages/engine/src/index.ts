@@ -27,7 +27,7 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { glowPresets, gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
-export { collagePresets, lookOf, presetGroups, presetsIn, presetsInOrder, spacesOf } from "./collage-presets.ts";
+export { collagePresets, lookOf, presetGroups, presetsIn, presetsInAll, presetsInOrder, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
 export { suggestPresets } from "./suggested-presets.ts";
 export type { PhotoFacts, SuggestedPreset, SuggestionReason } from "./suggested-presets.ts";

@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -215,13 +215,36 @@ export function createPresetStrip(
     if ([...strip.children].filter((item) => items.has(item)).some((item, i) => item !== inFront[i])) myLooks.open.before(...inFront);
     return ids;
   }
+  const idsInAll: ReadonlySet<string> = new Set(presetsInAll.map(({ id }) => id));
+  const onlyInGroup = presetPreviews.filter(({ id }) => !idsInAll.has(id));
+  /** One of those that is in use, or was when All was opened. It stays while somebody looks at the row. */
+  let alsoInAll: string | undefined;
+  /** At the end of All. It leads to the first group with some of the others. */
+  const moreInGroups = Object.assign(document.createElement("button"), { type: "button", id: "more-in-groups" });
+  moreInGroups.addEventListener("click", () => {
+    const isLeft = ({ id }: { readonly id: string }) => !idsInAll.has(id) && id !== alsoInAll;
+    const group = presetGroups.find((name) => name !== "Occasions" && presetsIn(name).some(isLeft))!; // Occasions has only one of them.
+    const first = presetsIn(group).find(isLeft)!;
+    groups.value = groupList.value = group;
+    showGroup(group);
+    const item = presetPreviews.find(({ id }) => id === first.id)?.item;
+    item?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    item?.focus({ preventScroll: true });
+  });
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
-    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = item.disabled = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group; // Keys go past a disabled one.
+    const isInGroup = (id: string, own: string) => (group === FOR_YOU ? suggested.includes(id) : group === ALL ? own === MINE || idsInAll.has(id) || id === alsoInAll : own === group);
+    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = item.disabled = !isInGroup(id, own); // Keys go past a disabled one.
+    const left = onlyInGroup.filter(({ id }) => id !== alsoInAll);
+    moreInGroups.hidden = group !== ALL;
+    moreInGroups.textContent = `${left.length} more in the groups`;
+    moreInGroups.ariaLabel = `${left.length} more in the groups ${new Intl.ListFormat("en").format(presetGroups.filter((name) => left.some(({ group }) => group === name)))}`;
     myLooks.save.hidden = myLooks.open.hidden = group !== MINE;
     myLooks.hint.hidden = group !== MINE || ownPreviews.length > 0;
   }
+  const noteAlsoInAll = () => (alsoInAll = onlyInGroup.find(({ id }) => id === shown.presetId)?.id);
   function showGroup(group: string): void {
+    if (group === ALL) noteAlsoInAll();
     showOnlyGroup(group);
     mark();
     strip.scrollLeft = 0;
@@ -268,7 +291,7 @@ export function createPresetStrip(
   /** The collage as it is, beside the name that it gets. In Freeform, the look is that of the layout it started from. */
   const unsaved: Preview = { id: "", name: "", group: MINE, item: myLooks.picture, picture: myLooks.picture, drawnFor: "", wideFor: "", wideLayout: undefined, changes: () => ({ isFreeform: false }) };
   strip.prepend(myLooks.save, myLooks.hint);
-  strip.append(myLooks.open);
+  strip.append(myLooks.open, moreInGroups);
 
   /** Those that stay keep their picture. */
   function showOwn(): void {
@@ -543,6 +566,11 @@ export function createPresetStrip(
 
   /** The row can't mark a preset of another group, and would leave the mark where it was. */
   function mark(): void {
+    // Undo or a kept collage can bring one that isn't in the row.
+    if ((groups.value ?? ALL) === ALL && shown.presetId !== alsoInAll && onlyInGroup.some(({ id }) => id === shown.presetId)) {
+      noteAlsoInAll();
+      showOnlyGroup(ALL);
+    }
     const id = previews.find(({ id, item }) => id === shown.presetId && !item.hidden)?.id ?? null;
     if (strip.value === id) return;
     strip.value = id;
