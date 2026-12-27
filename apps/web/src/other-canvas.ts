@@ -1,13 +1,14 @@
-import { changeSticker, changeText } from "@quilto/engine";
+import { changeSticker, changeText, isSame } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Point } from "@quilto/engine";
-import { canvasOf, textsOf } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import { inLookOf, insideOf, textsOf, withoutFit } from "./collage-choices.ts";
+import type { CollageChoices, Page } from "./collage-choices.ts";
 import type { Freeform } from "./freeform.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, placeOnCanvas } from "./text-dragging.ts";
 import { textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import { areaOf } from "./text-place.ts";
+import { asUnmovedAs } from "./unmoved-texts.ts";
 import { isIn, isOnPhoto, partBesidePhotos, partWhere } from "./unreadable-texts.ts";
 
 /** Where the photos are, as `placeTiles` gives them. */
@@ -41,8 +42,17 @@ interface Origin extends Place {
 }
 
 export interface OtherCanvas {
-  /** The texts, the stickers and what was placed by hand, for a collage in another size. */
-  move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement">;
+  /** The texts, the stickers and what was placed by hand, for a collage in another size, and the pages that aren't open. */
+  move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement" | "pages">;
+  /** Whether this size gave it back the place that it once had here, among the same photos. */
+  isBack(sticker: CollageSticker, choices: CollageChoices): boolean;
+  /** It went on to another place in this size, but the other sizes still go by where it was in the first one. */
+  noteFound(before: CollageText | CollageSticker, after: CollageText | CollageSticker, canvas: CanvasSize): void;
+}
+
+interface KnownPlace extends Place {
+  /** As in `Known`, when it was there. */
+  readonly among: string;
 }
 
 interface Known {
@@ -50,40 +60,68 @@ interface Known {
   /** What it was moved among, see `surroundings`. */
   readonly among: string;
   /** The places that it had in other sizes, for the way back. */
-  readonly places: readonly Place[];
+  readonly places: readonly KnownPlace[];
 }
 
 /**
  * Moves texts and stickers when the collage gets another size. They keep their place on it as a share. What would hang out is moved in, and a
  * sticker that was beside the photos stays beside them. Until the person moves something, each size goes by where it was in the first one,
- * so coming back to a size gives exactly the places it had. When the title or the photos' places are others by then, it goes by what it is among now.
+ * so coming back to a size gives exactly the places it had. `pageMoved` finishes a page that isn't open, for which no later frame does that. When the title or the photos' places are others by then, it goes by what it is among now.
  */
-export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => PhotoPlaces, freeform?: Pick<Freeform, "arrangementIn" | "firstOf">): OtherCanvas {
+export function createOtherCanvas(
+  photoPlaces: (choices: CollageChoices) => PhotoPlaces, freeform?: Pick<Freeform, "arrangementIn" | "firstOf">,
+  pageMoved: (after: CollageChoices, before: CollageChoices) => CollageChoices = (after) => after,
+): OtherCanvas {
   /** By what has been moved, where that is now, and the canvas. */
   const knownThings = new Map<string, Known>();
   const keyOf = (thing: CollageText | CollageSticker, { width, height }: CanvasSize) =>
     JSON.stringify([thing.id, thing.x, thing.y, thing.size, "width" in thing && thing.width, thing.angle, width, height]);
+  const amongIn = (choices: CollageChoices) => surroundings(freeform ? { ...choices, arrangement: freeform.firstOf(choices.arrangement) } : choices);
+
+  const isOnCanvas = (canvas: CanvasSize) => (place: Place) => isSameCanvas(place.canvas, canvas);
+
+  function movedTexts(before: CollageChoices, size: CollageChoices["size"], among: string): readonly CollageText[] {
+    const [from, canvas] = [insideOf(before), insideOf({ ...before, size })];
+    return before.texts.map((text) => {
+      const { origin, places }: Pick<Known, "origin" | "places"> = knownThings.get(keyOf(text, from)) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from, among }] };
+      const start = { ...text, ...origin.place };
+      const moved = asUnmovedAs(text, changeText([text], text.id, places.find(isOnCanvas(canvas))?.place ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas))[0]!);
+      knownThings.set(keyOf(moved, canvas), { origin, among, places });
+      return moved;
+    });
+  }
+
+  /** Its stickers and what was placed by hand keep their shares. */
+  function movedPage(page: Page, shared: CollageChoices, size: CollageChoices["size"]): Page {
+    const before = inLookOf(shared, page);
+    const { texts, layout } = pageMoved({ ...before, size, texts: movedTexts(before, size, amongIn(before)) }, before);
+    return isSame([texts, layout], [page.texts, page.layout]) ? page : { ...page, texts, layout };
+  }
 
   return {
+    isBack(sticker, choices) {
+      const canvas = insideOf(choices);
+      const known = knownThings.get(keyOf(sticker, canvas));
+      return known !== undefined && known.places.some((one) => one.among === amongIn(choices) && isSameCanvas(one.canvas, canvas) && isSame(one.place, placeOf(sticker)));
+    },
+    noteFound(before, after, canvas) {
+      const known = knownThings.get(keyOf(before, canvas));
+      if (known) knownThings.set(keyOf(after, canvas), known);
+    },
     move(before, size) {
-      const [from, canvas] = [canvasOf(before.size), canvasOf(size)];
-      let { texts, stickers } = before;
-      const among = surroundings(freeform ? { ...before, arrangement: freeform.firstOf(before.arrangement) } : before);
-      const find = (thing: CollageText | CollageSticker) => knownThings.get(keyOf(thing, from));
-      const note = (moved: CollageText | CollageSticker, origin: Origin, places: readonly Place[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
-      const backIn = (places: readonly Place[]) => places.find((place) => isSameCanvas(place.canvas, canvas))?.place;
-      for (const text of before.texts) {
-        const { origin, places } = find(text) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from }] };
-        const start = { ...text, ...origin.place };
-        texts = changeText(texts, text.id, backIn(places) ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas));
-        note(texts.find(({ id }) => id === text.id)!, origin, places);
-      }
+      const [from, canvas] = [insideOf(before), insideOf({ ...before, size })];
+      let { stickers } = before;
+      const among = amongIn(before);
+      const texts = movedTexts(before, size, among);
+      const pages = before.pages && { before: before.pages.before.map((page) => movedPage(page, before, size)), after: before.pages.after.map((page) => movedPage(page, before, size)) };
+      const find = (thing: CollageSticker) => knownThings.get(keyOf(thing, from));
+      const note = (moved: CollageSticker, origin: Origin, places: readonly KnownPlace[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
       const arrangement = freeform ? freeform.arrangementIn(before, { ...before, size, texts }) : before.arrangement;
-      if (stickers.length === 0) return { texts, stickers, arrangement };
+      if (stickers.length === 0) return { texts, stickers, arrangement, pages };
 
       const titleOf = (choices: CollageChoices) => {
         const title = textsOf(choices).find(({ titleAt }) => titleAt);
-        return title && textFrame(title, canvasOf(choices.size));
+        return title && textFrame(title, insideOf(choices));
       };
       const after = { ...before, size, texts, arrangement };
       const [photosBefore, titleBefore, titleAfter] = [photoPlaces(before), titleOf(before), titleOf(after)];
@@ -91,12 +129,12 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
       const placed: TextFrame[] = [];
       for (const sticker of before.stickers) {
         const last = find(sticker);
-        const here = { place: placeOf(sticker), canvas: from };
+        const here = { place: placeOf(sticker), canvas: from, among };
         const isAsBefore = last?.among === among;
         const origin = isAsBefore ? last.origin : originOf(sticker, from, photosBefore, titleBefore);
         const places = [...(last?.places ?? []).filter((place) => isAsBefore || !isSameCanvas(place.canvas, from)), ...(isAsBefore ? [] : [here])];
         const start = { ...sticker, ...origin.place };
-        const back = backIn(places);
+        const back = places.find(isOnCanvas(canvas))?.place;
         let place = back ?? placeOnCanvas(stickerFrame(start, origin.canvas), origin.canvas, stickerFrame(start, canvas), canvas);
         if (origin.beside && !(back && isSameCanvas(origin.canvas, canvas))) {
           place = placeBeside(stickerFrame({ ...start, ...place }, canvas), origin, origin.beside, canvas, (isFree ??= freePoints(photoPlaces(after), canvas)), titleAfter, placed);
@@ -106,17 +144,17 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
         note(moved, origin, places);
         if (origin.beside) placed.push(stickerFrame(moved, canvas));
       }
-      return { texts, stickers, arrangement };
+      return { texts, stickers, arrangement, pages };
     },
   };
 }
 
 const isSameCanvas = (one: CanvasSize, other: CanvasSize) => one.width === other.width && one.height === other.height;
 
-/** What decides where the photos and the title are, apart from the size. */
+/** What decides where the photos and the title are, apart from the size and the room that is left for it. */
 function surroundings({ photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, arrangement, gap, margin, texts }: CollageChoices): string {
   const titles = texts.filter(({ titleAt }) => titleAt);
-  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, isFreeform && arrangement, gap, margin, titles.map((title) => ({ ...title, x: 0, y: 0 }))]);
+  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, withoutFit(layout), isFreeform, isFreeform && arrangement, gap, margin, titles.map((title) => ({ ...title, x: 0, y: 0 }))]);
 }
 
 const partOn = (frame: TextFrame, other: TextFrame) => partWhere(frame, ({ x, y }) => isIn(other, x, y));

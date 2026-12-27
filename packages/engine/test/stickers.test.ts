@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
-import { laterPartsFile, laterPartsPath, shapesFile, shapesPath } from "../drawings/build.ts";
+import { laterPartsFile, laterPartsPath, patternsFile, patternsPath, shapesFile, shapesPath } from "../drawings/build.ts";
 import { addSticker, captionLimits, changeSticker, moveInPile, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
 import type { CollageSticker, Color, StickerPart } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
@@ -8,7 +8,7 @@ import { oklabFromSrgb } from "../src/oklab.ts";
 const heart: CollageSticker = { id: "a", drawing: "heart", x: 0.3, y: 0.4, size: 0.2, angle: 10, color: [0.9, 0.2, 0.3, 1], hasEdge: true };
 
 test("the shapes in the app are the ones that were drawn", async () => {
-  for (const [path, drawn] of [[shapesPath, shapesFile()], [laterPartsPath, laterPartsFile()]] as const) expect(await readFile(path, "utf8") === drawn, "Run npm run build:stickers, and commit the files.").toBe(true);
+  for (const [path, drawn] of [[shapesPath, shapesFile()], [laterPartsPath, laterPartsFile()], [patternsPath, patternsFile()]] as const) expect(await readFile(path, "utf8") === drawn, "Run npm run build:stickers, and commit the files.").toBe(true);
 });
 
 test("every group has drawings, and each has a name of its own", () => {
@@ -37,6 +37,15 @@ test("a change keeps what isn't a number, takes away what is undefined, and give
   expect(changeSticker(stickers, "b", { size: 0, isMirrored: true, hasEdge: undefined })[1]).toEqual({
     id: "b", drawing: "heart", x: 0.3, y: 0.4, size: stickerLimits.minSize, angle: 10, color: heart.color, isMirrored: true,
   });
+});
+
+test("whether Quilto may move it stays through other changes and storing, until it is taken away", () => {
+  const found: CollageSticker = { ...heart, findsPlace: true };
+  const [turned] = changeSticker([found], "a", { angle: 45 });
+  expect(turned).toEqual({ ...found, angle: 45 });
+  expect(parseStickers(JSON.parse(JSON.stringify([turned]))).stickers).toEqual([turned]);
+  expect(changeSticker([found], "a", { findsPlace: undefined })).toEqual([heart]);
+  expect(parseStickers([heart, { ...heart, id: "b", findsPlace: "yes" }]).stickers.some((sticker) => "findsPlace" in sticker)).toBe(false);
 });
 
 test("its longer side is as long as its size", () => {

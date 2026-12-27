@@ -2,7 +2,7 @@ import type { FaceBox, Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { markOf } from "./file-mark.ts";
-import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
+import type { FaceRequest, FacesOfPhoto, MatchRequest, PhotoMatches } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import { isStandIn, isWholeSecond, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
 import type { FileTraits } from "./missing-originals.ts";
@@ -95,8 +95,15 @@ export interface PhotoLibrary {
    * screen yet, "later" when `takeFaces` has them. Undefined when it has some already: those stay.
    */
   knowFaces(photoId: string, faces: readonly FaceBox[]): "now" | "later" | undefined;
+  /** Measures light and colors of photos and tells what brings them closer together. One at a time. */
+  /** Undefined when the worker failed. */
+  matchPhotos(request: MatchRequest): Promise<PhotoMatches["matches"] | undefined>;
   /** Call it when the page is no longer in use. */
   goOnFindingFaces(): void;
+  /** Looks for faces in these photos before the others, once the page isn't in use. */
+  findFacesSooner(photoIds: readonly string[]): void;
+  /** Also those that `takeFaces` hasn't taken yet. "to come" while they are still to be looked for. */
+  foundFacesOf(photoId: string): readonly FaceBox[] | "to come" | undefined;
   /** Looks for faces in this photo next, also while the page is in use, and they count at once. Undefined when nothing is left to wait for. */
   findFacesFirst(photoId: string): Promise<void> | undefined;
   /** The largest first. Undefined until they were looked for. */
@@ -127,6 +134,7 @@ interface LibraryPhoto {
   /** Its size is known for certain. */
   isDecoded: boolean;
   sample: Thumbnail | undefined;
+  sharpness: number | undefined;
   faces: readonly FaceBox[] | undefined;
 }
 
@@ -157,8 +165,8 @@ export function createPhotoLibrary(
   /** Decoded, waiting to be copied to the GPU. */
   const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
-  /** The last answer of `photosOf`. */
-  let listed: { photoIds: readonly string[]; photos: readonly Photo[] } | undefined;
+  /** The answers of `photosOf`. */
+  let listed = new WeakMap<readonly string[], readonly Photo[]>();
   let everAdded = 0;
   /** Of photos, not only of those in the collage. */
   const silent = new Set<string>();
@@ -197,7 +205,7 @@ export function createPhotoLibrary(
       noLongerSilent(id);
       library.get(id)!.unreadable = false;
     }
-    listed = undefined;
+    listed = new WeakMap();
     onAnswered();
   }
 
@@ -250,7 +258,7 @@ export function createPhotoLibrary(
         noLongerSilent(id);
         library.get(id)!.unreadable = false;
       }
-      if (back.length > 0) listed = undefined;
+      if (back.length > 0) listed = new WeakMap();
       askForShapes();
       decode([...shown].filter((id) => loading.has(id))); // A replacement comes first.
       if (back.length > 0) onAnswered();
@@ -275,11 +283,12 @@ export function createPhotoLibrary(
   }
 
   function giveThumbnail(photoId: string, bitmap: ImageBitmap, size: { readonly width: number; readonly height: number }): void {
-    let hasRoom = renderer.setThumbnail(photoId, bitmap, size);
+    const sample = library.get(photoId)?.sample;
+    let hasRoom = renderer.setThumbnail(photoId, bitmap, size, sample);
     const unneeded = hasRoom ? [] : spares();
     if (unneeded.length > 0) {
       for (const id of unneeded) freeThumbnail(id);
-      hasRoom = renderer.setThumbnail(photoId, bitmap, size);
+      hasRoom = renderer.setThumbnail(photoId, bitmap, size, sample);
     }
     (hasRoom ? withThumbnail : withoutRoom).add(photoId);
   }
@@ -296,6 +305,7 @@ export function createPhotoLibrary(
   /** Starts with the first photo. When it can't, photos are shown as if nobody was in them. */
   let faceWorker: Worker | undefined;
   let isFindingFaces = false;
+  let searchedNow: string | undefined;
   /** The photo that somebody waits for. */
   let first: { readonly photoId: string; readonly noteSearched: () => void } | undefined;
   const failedToSearch = new Set<string>();
@@ -308,18 +318,34 @@ export function createPhotoLibrary(
     if (!next) return;
     const [photoId, picture] = next;
     unsearched.delete(photoId);
-    if (!faceWorker) {
-      faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
-      faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto>) => {
-        isFindingFaces = false;
-        noteFaces(data);
-        findFaces();
-        if (!isFindingFaces && unsearched.size === 0) onSearched();
-      };
-    }
     isFindingFaces = true;
-    faceWorker.postMessage({ photoId, picture } satisfies FaceRequest);
+    searchedNow = photoId;
+    startedFaceWorker().postMessage({ photoId, picture } satisfies FaceRequest);
   }
+
+  function startedFaceWorker(): Worker {
+    if (faceWorker) return faceWorker;
+    faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
+    let hasAnswered = false;
+    faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto | PhotoMatches>) => {
+      hasAnswered = true;
+      if ("matches" in data) return noteMatches?.(data.matches);
+      isFindingFaces = false;
+      searchedNow = undefined;
+      noteFaces(data);
+      findFaces();
+      if (!isFindingFaces && unsearched.size === 0) onSearched();
+    };
+    faceWorker.addEventListener("error", () => {
+      if (!noteMatches && hasAnswered) return; // It goes on, and still has what it measured.
+      faceWorker = undefined; // The next request gets another one. This one would never answer, also when it failed before anything was to match.
+      noteMatches?.(undefined);
+    });
+    return faceWorker;
+  }
+
+  /** While it is asked. */
+  let noteMatches: ((matches: PhotoMatches["matches"] | undefined) => void) | undefined;
 
   /** Also when `takeFaces` hasn't taken them yet. */
   function hasFaces(photoId: string): boolean {
@@ -349,7 +375,7 @@ export function createPhotoLibrary(
   let shapesTimer: ReturnType<typeof setTimeout> | undefined;
   const shapeWorker = noteFailures(new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" }));
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
-    listed = undefined;
+    listed = new WeakMap();
     for (const { photoId, width, height } of data) {
       const entry = library.get(photoId);
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
@@ -419,18 +445,18 @@ export function createPhotoLibrary(
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isAbsent: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
+        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isAbsent: false, isNamed: false, isDecoded: false, sample: undefined, sharpness: undefined, faces: undefined });
       for (const { photoId, file } of added) unanswered.set(photoId, file);
       askForShapes();
       return added.map(({ photoId }) => photoId);
     },
     countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
     restore(photos) {
-      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, faces, isUnreadable = false, isAbsent = false } of photos) {
+      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, sharpness, faces, isUnreadable = false, isAbsent = false } of photos) {
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isAbsent, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isAbsent, isNamed: isAbsent, isDecoded: isKnown, sample, sharpness, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable && !isAbsent) unanswered.set(id, file);
       }
@@ -488,7 +514,7 @@ export function createPhotoLibrary(
           entry.unreadable = entry.isAbsent = entry.isNamed = false;
           heldUp.delete(id);
           if (silent.has(id)) noLongerSilent(id);
-          listed = undefined;
+          listed = new WeakMap();
           if (!entry.faces) unsearched.set(id, file);
           completedIds.push(id);
         }
@@ -544,9 +570,8 @@ export function createPhotoLibrary(
       useFreedRoom(freed);
     },
     photosOf(photoIds) {
-      if (listed?.photoIds !== photoIds)
-        listed = { photoIds, photos: photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo) };
-      return listed.photos;
+      if (!listed.has(photoIds)) listed.set(photoIds, photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo));
+      return listed.get(photoIds)!;
     },
     has: (photoId) => library.has(photoId),
     get silentIds() {
@@ -556,7 +581,7 @@ export function createPhotoLibrary(
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);
-      return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
+      return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height, ...(entry.sharpness !== undefined && { sharpness: entry.sharpness }) };
     },
     traitsOf,
     hasThumbnail: (photoId) => withThumbnail.has(photoId) || withoutRoom.has(photoId),
@@ -596,7 +621,25 @@ export function createPhotoLibrary(
       if (!isFindingFaces && unsearched.size === 0) onSearched();
       return "later";
     },
+    matchPhotos: (request) => new Promise((resolve) => {
+      noteMatches = (matches) => {
+        noteMatches = undefined;
+        resolve(matches);
+      };
+      startedFaceWorker().postMessage(request);
+    }),
     goOnFindingFaces: findFaces,
+    findFacesSooner(photoIds) {
+      const sooner = photoIds.flatMap((id) => (unsearched.has(id) ? [[id, unsearched.get(id)!] as const] : []));
+      const others = [...unsearched].filter(([id]) => !photoIds.includes(id));
+      unsearched.clear();
+      for (const [id, picture] of [...sooner, ...others]) unsearched.set(id, picture);
+      findFaces();
+    },
+    foundFacesOf(photoId) {
+      const faces = library.get(photoId)?.faces ?? foundFaces.find((found) => found.photoId === photoId)?.faces;
+      return faces ?? (unsearched.has(photoId) || searchedNow === photoId ? "to come" : undefined);
+    },
     findFacesFirst(photoId) {
       const entry = library.get(photoId);
       if (!entry || entry.faces || entry.unreadable || isStandIn(entry.file) || failedToSearch.has(photoId)) return undefined;
@@ -633,7 +676,7 @@ export function createPhotoLibrary(
       const budget = bringingBack.size > 0 && !isInUse() ? BRINGING_BACK_BUDGET_MS : isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
       const started = performance.now();
       let taken = 0;
-      if (arrivals.length > 0) listed = undefined;
+      if (arrivals.length > 0) listed = new WeakMap();
       while (taken < arrivals.length && (taken === 0 || performance.now() - started < budget)) {
         const result = arrivals[taken++]!;
         const entry = library.get(result.photoId);
@@ -657,11 +700,12 @@ export function createPhotoLibrary(
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
         const { width, height } = result;
+        entry.sample = result.sample ?? entry.sample;
+        entry.sharpness = result.sharpness ?? entry.sharpness;
         giveThumbnail(result.photoId, result.bitmap, { width, height });
         result.bitmap.close();
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
-        entry.sample = result.sample ?? entry.sample;
       }
       arrivals.splice(0, taken);
       findFaces();

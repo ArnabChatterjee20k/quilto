@@ -6,21 +6,37 @@ import { isSame } from "./edit-history.ts";
 /** The fonts that come with the app, in the order they are offered. */
 export const textFonts = [
   "montserrat", "oswald", "fraunces", "cormorant-garamond", "shantell-sans", "caveat", "pacifico", "courier-prime",
+  "dancing-script", "kalam", "anton", "bebas-neue", "abril-fatface", "righteous",
 ] as const;
 
 export type TextFont = (typeof textFonts)[number];
+
+/** Fonts that older versions don't know, and what they show instead: they would leave out the whole text. */
+const fontsBefore: Partial<Record<TextFont, TextFont>> = {
+  "dancing-script": "caveat", kalam: "shantell-sans", anton: "oswald", "bebas-neue": "oswald", "abril-fatface": "fraunces", righteous: "montserrat",
+};
+
+/** A font as it is kept, for `keptFont`. */
+export function fontForOlder<Font>(font: Font): { readonly font: Font | TextFont; readonly laterFont?: Font } {
+  const before = fontsBefore[font as TextFont];
+  return before ? { font: before, laterFont: font } : { font };
+}
+
+/** What was kept with `fontForOlder`. Of a font from a newer version, it is the one that this version shows instead. */
+export const keptFont = ({ font, laterFont }: { readonly [Name in "font" | "laterFont"]?: unknown }): TextFont | undefined =>
+  textFonts.find((one) => one === laterFont) ?? textFonts.find((one) => one === font);
 
 export type TextAlign = "left" | "center" | "right";
 
 /** What keeps a text readable on a busy photo. */
 export type TextBacking =
   | { readonly kind: "none" }
-  /** A soft shadow all around the letters. */
-  | { readonly kind: "shadow"; readonly color: Color }
+  /** A soft shadow all around the letters. With `isHard`, a second copy of them below on the right, with a line around both. */
+  | { readonly kind: "shadow"; readonly color: Color; readonly isHard?: true }
   /** A line around the letters. Its color is opaque, because letters can overlap. */
   | { readonly kind: "outline"; readonly color: Color }
-  /** A rounded box behind the lines, as wide as each of them. */
-  | { readonly kind: "box"; readonly color: Color };
+  /** A box behind the lines, as wide as each of them. Its corners are round, or square with `isSquare`. */
+  | { readonly kind: "box"; readonly color: Color; readonly isSquare?: true };
 
 /**
  * A text on top of the photos. Sizes are shares of the canvas's width, like the other lengths a person chooses,
@@ -47,10 +63,12 @@ export interface CollageText {
   readonly backing: TextBacking;
   /** It is in the strip at this edge, which no photo is under, below the ones there that come before it in the list. Its place follows from the strip. */
   readonly titleAt?: TitleRoom["side"];
-  /** Its color is chosen to be readable on the background, until the person chooses one. */
-  readonly followsBackground?: true;
+  /** Its color is chosen to be readable on the background. False once the person chose its colors. Nobody knows about texts from before that was written down. */
+  readonly followsBackground?: boolean;
   /** While it follows the background, a shadow comes and goes with it as well. Titles from before this was possible keep their look, and an older Quilto still follows without it. */
   readonly withShadow?: true;
+  /** Somebody chose what is behind it, or that nothing is, so that stays wherever it goes. Its color was not chosen: with nothing or a shadow behind it, `followsBackground` says that another one is shown where nobody could read its own. Unset, false there stands for a chosen color. */
+  readonly hasUsualColor?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
 }
@@ -122,9 +140,9 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, withShadow, clearOfApps, ...always } = text;
+  const { titleAt, followsBackground, withShadow, hasUsualColor, clearOfApps, ...always } = text;
   const kept = {
-    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }) }),
+    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground !== undefined && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
     ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);

@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { photoFilters } from "@quilto/engine";
+import { photoEffects, photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -18,13 +19,13 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
-test("a closed Adjust says which sliders were moved, but not again what a look sets", async ({ page }) => {
+test("a closed Fine-tune says which sliders were moved, but not again what a look sets", async ({ page }) => {
   const adjust = page.locator("#photo-adjustments > summary");
   await adjust.press("Enter");
   await expect(slider(page, "Fade")).toBeHidden();
   await choose(page, "Warm");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Warm");
-  await expect(adjust).toHaveText("Adjust");
+  await expect(adjust).toHaveText("Fine-tune");
   await look(page, "Original").click();
   await adjust.press("Enter");
   for (const [name, said] of [["Fade", "Fade 1"], ["Contrast", "Contrast 1, Fade 1"], ["Warmth", "3 changed"]] as const) {
@@ -320,7 +321,7 @@ test("the group follows the filter, also after Undo, and the arrow keys stay in 
 test("Strength goes from the photo as it is to the whole filter, in one undo step, and is there in the next visit", async ({ page }) => {
   test.slow();
   const undo = page.getByRole("button", { name: "Undo" });
-  await expect(slider(page, "Strength")).toBeDisabled();
+  await expect(slider(page, "Strength")).toBeHidden();
   await choose(page, "Ink");
   await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
   await expect(slider(page, "Warmth")).toBeDisabled();
@@ -373,10 +374,12 @@ for (const size of [{ width: 320, height: 640 }, { width: 667, height: 375 }, { 
   test(`at ${size.width}x${size.height}, every filter's name has room in its tile, and the marked one and Strength are in sight`, async ({ page }) => {
     test.slow();
     await resizeWindow(page, size);
-    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
-    const summary = page.locator("aside > details > summary", { hasText: "Photo colors" });
-    await summary.click();
-    await summary.click(); // Opening it moves it to the top.
+    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+    else {
+      const summary = page.locator("aside > details > summary", { hasText: "Filters and effects" });
+      await summary.click();
+      await summary.click(); // Opening it moves it to the top.
+    }
     for (const { name } of photoFilters.filter(({ group }) => group === "black and white" || group === "film")) {
       await choose(page, name);
       const tile = look(page, name);
@@ -392,6 +395,55 @@ for (const size of [{ width: 320, height: 640 }, { width: 667, height: 375 }, { 
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
   });
+
+test("a section is in its place as soon as it is open, so a quick press on a filter hits it", async ({ page }) => {
+  await resizeWindow(page, { width: 1280, height: 800 });
+  const summary = page.locator("aside > details > summary", { hasText: "Filters and effects" });
+  await summary.click();
+  await expect(look(page, "Bright")).toBeHidden();
+  // On a busy page the browser tells that a section has opened only after the next press has begun.
+  await page.evaluate(() => addEventListener("toggle", (event) => {
+    if (!event.isTrusted) return;
+    event.stopImmediatePropagation();
+    document.querySelector("#photo-looks")!.addEventListener("pointerdown", () => event.target!.dispatchEvent(new Event("toggle")), { once: true });
+  }, { capture: true }));
+  await summary.click();
+  await look(page, "Bright").click();
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Bright");
+  await expect(page.locator("#filter-strength ui-slider-track")).toBeInViewport({ ratio: 0.99 });
+});
+
+test("each section is full and in its place in the turn in which it opens, and stays there", async ({ page }) => {
+  for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }]) {
+    await resizeWindow(page, size);
+    const moved = await page.evaluate(async () => {
+      const panel = document.querySelector("aside")!;
+      const later: string[] = [];
+      const opened = new Map<string, number>();
+      for (const section of panel.querySelectorAll<HTMLDetailsElement>(":scope > details")) {
+        const title = section.querySelector("summary > :first-child, summary")!.textContent.trim();
+        const place = () => `${title}: ${Math.round(section.getBoundingClientRect().top)}, ${Math.round(section.getBoundingClientRect().height)} high`;
+        section.open = false;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        section.open = true;
+        for (let i = 0; i < 3; i++) await Promise.resolve();
+        const now = place();
+        opened.set(title, section.offsetHeight);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (place() !== now) later.push(`${now} -> ${place()}`);
+        // Opening what is open already moves nothing.
+        panel.scrollTop += 40;
+        const scrolled = panel.scrollTop;
+        section.open = true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (panel.scrollTop !== scrolled) later.push(`${title} was opened again`);
+      }
+      return { later, count: opened.size };
+    });
+    expect(moved.later).toEqual([]);
+    expect(moved.count).toBeGreaterThan(7);
+  }
+});
 
 test("the tiles are as sharp as the screen", async ({ page }) => {
   await expect.poll(() => look(page, "Bright").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThanOrEqual(200);
@@ -468,7 +520,8 @@ test("opening the section gets the graphics ready for the first change of the co
     WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const { dataset } = document.body;
       const drawsPhotos = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("hexagonReach")); // Backgrounds can be prepared at any time.
-      if (drawsPhotos && (this.canvas as HTMLElement).id === "collage") dataset.programs = `${Number(dataset.programs ?? 0) + 1}`;
+      const kind = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("#define SHAPED")) ? "programsInShape" : "programs";
+      if (drawsPhotos && (this.canvas as HTMLElement).id === "collage") dataset[kind] = `${Number(dataset[kind] ?? 0) + 1}`;
       linkProgram.call(this, program);
     };
   });
@@ -478,7 +531,7 @@ test("opening the section gets the graphics ready for the first change of the co
   const programs = () => page.evaluate(() => Number(document.body.dataset.programs));
   const before = await programs();
   await open(page);
-  await expect.poll(programs).toBe(before + 1); // It draws shadows and frames too, as the previews need it.
+  await expect.poll(programs).toBe(before + 2); // One for colors, which draws shadows and frames too, as the previews need it, and one for effects.
   const afterChange = await page.evaluate(async () => {
     const { renderer } = window;
     const { draw } = renderer;
@@ -491,7 +544,7 @@ test("opening the section gets the graphics ready for the first change of the co
     document.querySelectorAll<HTMLElement>("#photo-looks [role=radio]")[2]!.click();
     return drawn;
   });
-  expect(Number(afterChange)).toBe(before + 1);
+  expect(Number(afterChange)).toBe(before + 2);
   await expect(page.locator("#photo-colors-summary")).not.toHaveText("Original");
   // One photo's own colors are drawn with the same programs, also after all others are as they were.
   await pickFirst(page);
@@ -501,15 +554,336 @@ test("opening the section gets the graphics ready for the first change of the co
   await look(page, "Original").click();
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
-  expect(await programs()).toBe(before + 1);
+  expect(await programs()).toBe(before + 2);
+  // Those for a collage in a shape are apart. They come once nothing happens: one for any collage, one for colors and one for effects.
+  await expect.poll(() => page.evaluate(() => document.body.dataset.programsInShape), { timeout: 30_000 }).toBe("3");
+});
+
+test("an effect lies over all photos, stays with every filter, and goes with None", async ({ page }) => {
+  test.slow();
+  const summary = page.locator("#photo-colors-summary"), undo = page.getByRole("button", { name: "Undo" });
+  await expect(slider(page, "Effect strength")).toBeHidden();
+  await effect(page, "Two colors").click();
+  await expect(summary).toHaveText("Two colors");
+  await expect(slider(page, "Effect strength")).toHaveValue("70");
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).not.toEqual(["red", "green", "blue"]);
+  await choose(page, "Warm");
+  await expect(summary).toHaveText("Warm, Two colors");
+  await expect(effect(page, "Two colors")).toBeChecked();
+  await slider(page, "Effect strength").press("ArrowRight");
+  await expect(slider(page, "Effect strength")).toHaveValue("71");
+  await undo.click();
+  await expect(slider(page, "Effect strength")).toHaveValue("70");
+  await effect(page, "None").click();
+  await expect(summary).toHaveText("Warm");
+  await look(page, "Original").click();
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["red", "green", "blue"]);
+});
+
+test("one photo can have its own effect, also after the page is opened again", async ({ page }) => {
+  test.slow();
+  await pickFirst(page);
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await effect(page, "Two colors").click();
+  const isOnlySecond = async () => {
+    const colors = await colorsOf(page);
+    return colors.includes("red") && colors.includes("blue") && !colors.includes("green");
+  };
+  await expect.poll(isOnlySecond, { timeout: 15_000 }).toBe(true);
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Original");
+  for (let i = 0; i < 3; i++) await slider(page, "Effect strength").press("ArrowLeft");
+  await expect(slider(page, "Effect strength")).toHaveValue("67");
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect.poll(isOnlySecond, { timeout: 30_000 }).toBe(true);
+  await open(page);
+  await expect(page.locator("#own-colors-note")).toContainText("One photo has its own colors");
+  await expect(effect(page, "None")).toBeChecked();
+  await pickFirst(page);
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(effect(page, "Two colors")).toBeChecked();
+  await expect(slider(page, "Effect strength")).toHaveValue("67");
+});
+
+test("the light of an effect takes any color, one step back at a time, and is there again when the page is opened", async ({ page }) => {
+  test.slow();
+  const summary = page.locator("#photo-colors-summary"), undo = page.getByRole("button", { name: "Undo" }), row = page.locator("#effect-colors");
+  const effectColor = (name: string) => row.getByRole("radio", { name, exact: true });
+  await expect(row).toBeHidden();
+  await effect(page, "Leaves").click();
+  await expect(row).toBeHidden(); // Leaves keep their color.
+  await effect(page, "Pink light").click();
+  await expect(effectColor("Its own color")).toBeChecked();
+  await expect(summary).toHaveText("Pink light");
+  await effectColor("Blue").check({ force: true });
+  await expect(summary).toHaveText("Blue light");
+  await expect(effect(page, "Pink light")).toBeChecked();
+
+  // Every step in the browser's window for colors shows, and all of them are one step back.
+  const own = row.getByLabel("Your own color", { exact: true });
+  await own.evaluate((input: HTMLInputElement) => {
+    for (const value of ["#30c060", "#20c080", "#10d0a0"]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect(summary).toHaveText("Light in your color");
+  await expect(own).toHaveValue("#10d0a0");
+  await undo.click();
+  await expect(summary).toHaveText("Blue light");
+  await expect(effectColor("Blue")).toBeChecked();
+  await undo.click();
+  await expect(summary).toHaveText("Pink light");
+  await page.getByRole("button", { name: "Redo" }).click();
+
+  // A filter leaves the color of the light alone, and another effect starts with its own.
+  await choose(page, "Warm");
+  await expect(summary).toHaveText("Warm, Blue light");
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await open(page);
+  await expect(summary).toHaveText("Warm, Blue light", { timeout: 30_000 });
+  await expect(effectColor("Blue")).toBeChecked();
+  await effect(page, "Two colors").click();
+  await expect(effectColor("Its own color")).toBeChecked();
+  await expect(row.getByRole("radio")).toHaveCount(7);
+  await expect(row.locator("[type=color]")).toHaveCount(2);
+  await effectColor("Forest and mint").check({ force: true });
+  await expect(summary).toHaveText("Warm, Two colors");
+});
+
+test("one photo has the light of its effect in its own color", async ({ page }) => {
+  test.slow();
+  await effect(page, "Two colors").click();
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).not.toEqual(["red", "green", "blue"]);
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await page.locator("#effect-colors").getByRole("radio", { name: "Forest and mint" }).check({ force: true });
+  await expect(page.locator("#own-colors-note")).toContainText("One photo has its own colors");
+  await scope(page, "All photos").click();
+  await expect(page.locator("#effect-colors").getByRole("radio", { name: "Its own color" })).toBeChecked();
+});
+
+for (const width of [320, 390])
+  test(`at ${width} px, the colors of an effect are in one row below its strength`, async ({ page }) => {
+    await resizeWindow(page, { width, height: 844 });
+    await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+    await part(page, "Effects").click();
+    for (const name of ["Pink light", "Two colors"]) {
+      await effect(page, name).click();
+      const swatches = page.locator("#effect-colors .swatches > label");
+      // The row of this effect, and no longer the one before it.
+      await expect(page.locator("#effect-colors .own-color")).toHaveCount(name === "Two colors" ? 2 : 1);
+      await swatches.last().scrollIntoViewIfNeeded();
+      await expect(swatches.last()).toBeInViewport({ ratio: 0.99 });
+      const boxes = await swatches.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
+      expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBeLessThanOrEqual(width === 390 && name === "Pink light" ? 1 : 2);
+      for (const box of boxes) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+    }
+    await part(page, "Fine-tune").click();
+    await expect(page.locator("#effect-colors")).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+
+for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 667, height: 375 }])
+  test(`at ${size.width}x${size.height}, every effect can be reached and its strength is in sight`, async ({ page }) => {
+    test.slow();
+    await resizeWindow(page, size);
+    if (size.width < 500) {
+      await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+      await part(page, "Effects").click();
+    }
+    for (const { name } of photoEffects) {
+      await effect(page, name).click();
+      await expect(effect(page, name)).toBeInViewport({ ratio: 0.99 });
+      await expect(page.locator("#effect-strength ui-slider-track")).toBeInViewport({ ratio: 0.99 });
+      const room = await effect(page, name).evaluate((item) => {
+        const words = document.createRange();
+        words.selectNodeContents(item.lastChild!);
+        const [text, box] = [words.getBoundingClientRect(), item.getBoundingClientRect()];
+        return Math.min(text.left - box.left, box.right - text.right);
+      });
+      expect(room, name).toBeGreaterThanOrEqual(4);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+  });
+
+test("on a phone, Filters has the filters, effects, frames and colors, each in sight at once, and Settings has the rest", async ({ page }) => {
+  test.slow();
+  await resizeWindow(page, { width: 360, height: 740 });
+  const tab = (name: string) => page.locator("#panel-choice").getByRole("radio", { name });
+  const collage = () => page.locator("#stage").boundingBox();
+  await expect(tab("Filters")).toBeInViewport({ ratio: 1 });
+  await tab("Settings").click();
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Collage frame/, /^Light and shadow/, /^Background/]);
+  const before = await collage();
+  await tab("Filters").click();
+  expect(await collage()).toEqual(before);
+  await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
+  await part(page, "Effects").click();
+  await expect(effect(page, "Warm light")).toBeInViewport({ ratio: 1 });
+  await expect(look(page, "Bright")).toBeHidden();
+  await effect(page, "Two colors").click();
+  await part(page, "Photo frame").click();
+  await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 1 });
+  await part(page, "Fine-tune").click();
+  await expect(slider(page, "Brightness")).toBeVisible();
+  await part(page, "Effects").click();
+  await expect(effect(page, "Two colors")).toBeInViewport({ ratio: 0.99 });
+
+  // The other tabs open what they showed before, and so does this one.
+  await part(page, "Photo frame").click();
+  await tab("Text").click();
+  await tab("Filters").click();
+  await expect(page.locator("#frame")).toBeVisible();
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#frame")).toBeHidden();
+  await tab("Settings").click();
+  await expect(page.locator("aside > details[open] > summary")).toBeVisible();
 });
 
 /** With the sliders. */
+test("Match photos brings dark and light photos together, switched on and off or by its slider, each in one undo step, and is there in the next visit", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  const match = slider(page, "Match strength"), isOn = page.getByRole("checkbox", { name: "Match photos" }), undo = page.getByRole("button", { name: "Undo" });
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeHidden();
+  await expect(page.locator("#match-note")).toBeHidden();
+  const before = await greysApart(page);
+  expect(before).toBeGreaterThan(90);
+  await isOn.click();
+  await expect(match).toHaveValue("60");
+  await expect(isOn).toBeChecked();
+  await expect(page.locator("#match-note")).toHaveText("Brings light and colors of all photos closer together.");
+  await undo.click();
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeHidden();
+  await page.locator("label", { hasText: "Match photos" }).click();
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
+  const usual = await greysApart(page);
+  await match.press("End");
+  await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
+  const button = page.getByRole("button", { name: "Hold to see the original" });
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+  await page.mouse.up();
+  await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
+  await undo.click();
+  await expect(match).toHaveValue("60");
+  await expect(page.locator("#keeping")).toHaveText(/Kept/);
+  await page.reload();
+  await open(page);
+  await expect(match).toHaveValue("60");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
+  // All the way down is off, but the slider stays while somebody has it.
+  await match.press("Home");
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeVisible();
+  await match.press("ArrowRight");
+  await expect(isOn).toBeChecked();
+  await match.press("Home");
+  await isOn.focus();
+  await expect(match).toBeHidden();
+  await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+  await isOn.click();
+  await expect(match).toHaveValue("60");
+  await isOn.click();
+  await expect(match).toBeHidden();
+});
+
+test("the others come closer to the photo that is picked for it, until they match all again", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  const [first] = await greys(page);
+  await page.getByRole("button", { name: "Match to this photo" }).click();
+  await expect(slider(page, "Match strength")).toHaveValue("60");
+  await expect(page.locator("#match-note")).toHaveText("The other photos come closer to this one.");
+  await expect.poll(async () => (await greys(page))[2], { timeout: 15_000 }).toBeLessThan(224); // From 228. It is nearly white, so it stays light.
+  expect(Math.abs((await greys(page))[0]! - first!)).toBeLessThan(3);
+  await scope(page, "All photos").click();
+  await expect(page.locator("#match-note")).toHaveText("All photos come closer to one of them.");
+  await page.getByRole("button", { name: "Match to all photos" }).click();
+  await expect(page.getByRole("button", { name: /Match to/ })).toBeHidden();
+  await expect.poll(async () => (await greys(page))[0]! - first!, { timeout: 15_000 }).toBeGreaterThan(3);
+});
+
+test("the saved picture has the photos matched as on screen", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await slider(page, "Match strength").press("End");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(85);
+  const shown = await greys(page);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const saved = await greysIn(page, (await readFile(await download.path())).toString("base64"));
+  saved.forEach((grey, i) => expect(Math.abs(grey - shown[i]!)).toBeLessThan(3));
+});
+
+test("a picture saved right after switching on, or after a reload, waits until the photos match", async ({ page }) => {
+  test.slow();
+  // Measuring takes long here.
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (message: unknown, ...others: []) {
+      const isMatching = typeof message === "object" && message !== null && "toMatch" in message;
+      setTimeout(() => postMessage.call(this, message, ...others), isMatching ? 3000 : 0);
+    };
+  });
+  await page.reload();
+  await useGreys(page);
+  const isOn = page.getByRole("checkbox", { name: "Match photos" });
+  const savedApart = async (isNew: boolean) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("radio", { name: "PNG" }).click();
+    const download = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Save image" }).click();
+    if (isNew) await expect(page.locator("#saving")).toBeVisible(); // Also while it only waits.
+    const found = await greysIn(page, (await readFile(await (await download).path())).toString("base64"));
+    await page.locator("#dismiss-saving-result").click();
+    return found.at(-1)! - found[0]!;
+  };
+  const before = await greysApart(page);
+  await isOn.click();
+  const first = await savedApart(true);
+  expect(first).toBeLessThan(before * 0.85);
+  expect(Math.abs((await savedApart(false)) - first)).toBeLessThan(2);
+  await expect(page.locator("#keeping")).toHaveText(/Kept/);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled({ timeout: 20_000 });
+  expect(Math.abs((await savedApart(true)) - first)).toBeLessThan(2);
+});
+
+test("a picture is saved all the same when the photos can't be measured", async ({ page }) => {
+  test.slow();
+  await page.route(/face-worker/, (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed", { predicate: (request) => /face-worker/.test(request.url()), timeout: 30_000 });
+  await useGreys(page);
+  await failed; // While looking for faces, before anything is to match.
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+});
+
 async function open(page: Page): Promise<void> {
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
 }
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
+const part = (page: Page, name: string) => page.locator("#filter-parts").getByRole("radio", { name });
+const effect = (page: Page, name: string) => page.locator("#photo-effects").getByRole("radio", { name, exact: true });
 const group = (page: Page, name: string) => page.locator("#filter-groups").getByRole("radio", { name, exact: true });
 async function choose(page: Page, name: string): Promise<void> {
   await group(page, photoFilters.find((filter) => filter.name === name)!.group.replace(/^./, (first) => first.toUpperCase())).click();
@@ -562,4 +936,30 @@ async function mostColor(page: Page): Promise<number> {
     for (let i = 0; i < data.length; i += 4) most = Math.max(most, Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!));
     return most;
   }, screen);
+}
+
+/** Another collage of a dark, a middle and a light photo, side by side. */
+async function useGreys(page: Page): Promise<void> {
+  await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "New collage" }).click()]);
+  await expect(page.locator("#collage")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#7a7a7a", "#a0a0a0", "#e4e4e4"].map((color, i) => ({ name: `grey ${i}.jpg`, width: 1200, height: 800, color }))));
+  await expect(page.locator("#status")).toContainText("Added 3", { timeout: 15_000 });
+  await expect(page.locator("#collage")).toBeVisible();
+  await open(page);
+}
+const greys = async (page: Page) => greysIn(page, (await page.locator("#collage").screenshot()).toString("base64"));
+const greysApart = async (page: Page) => (([dark, , light]) => light! - dark!)(await greys(page));
+
+/** The color of each photo in a picture, from dark to light. Only in its middle, because controls lie over the edges. */
+function greysIn(page: Page, picture: string): Promise<number[]> {
+  return page.evaluate(async (picture) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const [width, height] = [bitmap.width >> 1, bitmap.height >> 1];
+    const context = new OffscreenCanvas(width, height).getContext("2d")!;
+    context.drawImage(bitmap, -bitmap.width / 4, -bitmap.height / 4);
+    const { data } = context.getImageData(0, 0, width, height), counts = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) counts[data[i]!]!++;
+    // Two steps next to each other are one color, whose pixels are rounded by turns.
+    return [...counts.keys()].filter((grey) => grey < 253 && counts[grey]! > (width * height) / 50 && counts[grey]! >= counts[grey - 1]! && counts[grey]! > counts[grey + 1]!);
+  }, picture);
 }

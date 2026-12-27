@@ -1,10 +1,11 @@
-import { isSame } from "@quilto/engine";
+import { isSame, wholeCanvas } from "@quilto/engine";
 import type { Collage, Photo, PhotoCrop, PhotomosaicLayout, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { cutByShape, formedPhotoId } from "./photomosaics.ts";
+import { setText } from "./set-text.ts";
 import { showWithin, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
@@ -165,7 +166,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       const mosaic = photomosaicIn(choices);
       panel.hidden = mosaic === undefined;
       failure.hidden = !mosaic || photoIds.length === 0 || !(state === "failed" || state === "not loaded");
-      failure.querySelector("span")!.textContent = state === "not loaded" ? `${PHOTOMOSAIC_NOT_LOADED}.` : "The photomosaic couldn’t be made.";
+      setText(failure.querySelector("span")!, state === "not loaded" ? `${PHOTOMOSAIC_NOT_LOADED}.` : "The photomosaic couldn’t be made.");
       if (photoIds.length === 0) preview.hidden = true;
       preview.previousElementSibling!.toggleAttribute("hidden", !preview.hidden);
       if (!mosaic || photoIds.length === 0) return (saidFor = undefined);
@@ -201,8 +202,9 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       if (shown) self.show(...shown);
     },
     showPreview(collage, { photoIds, placements, angles, tints }) {
-      const scale = Math.min(PREVIEW.width / collage.canvas.width, PREVIEW.height / collage.canvas.height) * devicePixelRatio * 2;
-      const [width, height] = [collage.canvas.width, collage.canvas.height].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
+      const whole = wholeCanvas(collage);
+      const scale = Math.min(PREVIEW.width / whole.width, PREVIEW.height / whole.height) * devicePixelRatio * 2;
+      const [width, height] = [whole.width, whole.height].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
       void renderer.drawApart(width, height, collage, photoIds, placements, angles, photoIds.map(photos.cropOf), undefined, tints).then((image) => {
         if (!image) return;
         [preview.width, preview.height] = [width, height];

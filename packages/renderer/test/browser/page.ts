@@ -2,6 +2,7 @@ import { noAdjustments, fitView, placePhotos, type Collage, type PhotoCrop } fro
 import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
 import { backgroundChecks } from "./backgrounds.ts";
 import { photoAdjustmentChecks } from "./photo-adjustments.ts";
+import { photoEffectChecks } from "./photo-effects.ts";
 import { photoStyleChecks } from "./photo-styles.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, giveCopy, GREEN, grid, ids, loseAndRestore, openStage,
@@ -440,10 +441,10 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "without memory for more, photos are refused until others are removed or the graphics start anew"() {
     const stage = openStage(320, 320);
-    // Room for 24 layers of 64 thumbnails. A fake, because no real graphics can be filled up here.
+    // Room for 25 layers of 64 thumbnails. A fake, because no real graphics can be filled up here.
     const { gl } = stage;
     const layersOf = new Map<WebGLTexture, number>();
-    let room = 24, isOut = false, tries = 0;
+    let room = 25, isOut = false, tries = 0;
     const [storage, remove, error] = [gl.texStorage3D.bind(gl), gl.deleteTexture.bind(gl), gl.getError.bind(gl)];
     gl.texStorage3D = (target, levels, format, width, height, layers) => {
       tries++;
@@ -468,9 +469,9 @@ const checks: Record<string, () => Promise<void>> = {
       return taken;
     };
     const taken = await fill();
-    expectEqual(taken.indexOf(false), 24 * 64, "photos taken");
-    expectEqual(taken.lastIndexOf(true), 24 * 64 - 1, "last photo taken");
-    expectEqual(stage.renderer.stats.thumbnailCount, 24 * 64, "thumbnail count");
+    expectEqual(taken.indexOf(false), 25 * 64, "photos taken");
+    expectEqual(taken.lastIndexOf(true), 25 * 64 - 1, "last photo taken");
+    expectEqual(stage.renderer.stats.thumbnailCount, 25 * 64, "thumbnail count");
     if (tries > 10) throw new Error(`it asked for memory ${tries} times`);
     expectPixel(stage, stage.pixels(), 4, 4, RED);
     expectPixel(stage, stage.pixels(), Math.floor(19.5 * 7.6), Math.floor(39.5 * 7.6), [36, 36, 38, 255], 2);
@@ -1501,7 +1502,7 @@ const checks: Record<string, () => Promise<void>> = {
 
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks })) {
+  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks, ...photoEffectChecks })) {
     let problem = "";
     try {
       await check();

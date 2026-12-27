@@ -6,6 +6,8 @@ import { generatePhotos } from "./generated-photos.ts";
 const USUAL = 16; // What browsers have when nobody changed it.
 const sizes = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 800 }];
 
+test.skip(({ browserName }) => browserName !== "chromium", "only Chromium takes its settings from the command line");
+
 /** A browser in whose settings somebody chose this size of letters. */
 async function inBrowserWith(fontSize: number, size: { width: number; height: number }, use: (page: Page) => Promise<void>): Promise<void> {
   const { baseURL, launchOptions } = test.info().project.use;
@@ -96,9 +98,26 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
         for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
         expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
       }
+      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Photo frame", "Fine-tune"] : []) {
+        await panel(page, "Filters");
+        await page.locator("#filter-parts").getByRole("radio", { name: part }).click();
+        expect.soft(await faults(page), part).toEqual([]);
+        await expect.soft(page.locator("#filter-parts").getByRole("radio", { name: "Fine-tune" }), part).toBeInViewport({ ratio: 1 });
+        await expect.soft(page.locator("#panel-choice").getByRole("radio", { name: "Stickers" }), part).toBeInViewport({ ratio: 1 });
+      }
       expect(await letterSize(page, "#preset-groups ui-segmented-control-item")).toBeCloseTo(14 * grown, 1);
       expect(await letterSize(page, "#photo-colors-section .row span")).toBeCloseTo(15 * grown, 1);
 
+      await panel(page, "Text");
+      await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+      await page.locator("#add-text").click();
+      await page.locator("#text-words").fill("Our summer");
+      expect.soft(await faults(page), "with a text picked").toEqual([]);
+      expect(await letterSize(page, "#text-looks ui-segmented-control-item")).toBeCloseTo(13 * grown, 1);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+
+      await panel(page, "Settings");
       await page.locator("#show-all-photos").click();
       await expect(page.locator("#all-photos")).toBeVisible();
       expect.soft(await faults(page), "in All photos").toEqual([]);
@@ -107,8 +126,34 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
       await expect(page.locator("#save-picture")).toBeVisible();
       expect.soft(await faults(page), "in Export").toEqual([]);
       expect(await letterSize(page, "#save-picture")).toBeCloseTo(15 * grown, 1);
+      await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+      for (const group of ["Arrive", "Camera", "Movement"]) {
+        await page.locator("#video-look-group").getByRole("radio", { name: group }).click();
+        expect.soft(await faults(page), `the looks of a video, ${group}`).toEqual([]);
+        const last = page.locator("#video-look ui-segmented-control-item:visible").last();
+        await last.scrollIntoViewIfNeeded();
+        await expect.soft(last).toBeInViewport({ ratio: 1 });
+        // The name and the reason inside their tile.
+        expect.soft(await page.locator("#video-look ui-segmented-control-item:visible").evaluateAll((tiles) => tiles.filter((tile) => tile.scrollWidth > tile.clientWidth + 1 || tile.scrollHeight > tile.clientHeight + 1).map(({ textContent }) => textContent)), group).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath(`${group}.png`) });
+      }
     });
   });
+
+test("the sliders of Adjust stay long enough for a finger with large letters", async () => {
+  test.setTimeout(120_000);
+  for (const size of sizes) await inBrowserWith(USUAL * 2, size, async (page) => {
+    await addPhotos(page);
+    await panel(page, "Settings");
+    await page.locator("#adjust-section > summary").click();
+    await page.getByLabel("Border as a number").fill("12.5");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#show-frame-color")).toBeVisible();
+    for (const track of await page.locator(".adjusted ui-slider-control").all()) expect((await track.boundingBox())!.width).toBeGreaterThan(90);
+    expect(await page.locator(".adjusted input[aria-label]:visible").evaluateAll((inputs) => (inputs as HTMLInputElement[]).filter((input) => input.scrollWidth > input.clientWidth).map(({ value }) => value))).toEqual([]);
+    expect((await faults(page)).filter((fault) => !fault.endsWith("#adjust-summary"))).toEqual([]); // What was changed is first there, and only the rest is cut off.
+  });
+});
 
 test("the progress of adding photos and the bar for cropping have room for large letters on a phone", async () => {
   test.setTimeout(240_000);
@@ -274,6 +319,32 @@ test("messages have room for large letters on a small phone", async () => {
   });
 });
 
+for (const size of [sizes[0]!, sizes[1]!])
+  for (const percent of [100, 200])
+    test(`at ${size.width}x${size.height} with letters at ${percent} %, the longest message about files is there as a whole, above its buttons`, async () => {
+      await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
+        await addPhotos(page);
+        await page.locator("#choose-photos").setInputFiles(["a", "b"].map((name) => ({ name: `${name}.txt`, mimeType: "text/plain", buffer: Buffer.from("words") })));
+        const summary = page.locator("#skipped-summary");
+        await expect(summary).toHaveText("2 files aren’t photos");
+        const long = "12 photos couldn’t be opened, 3 folders couldn’t be read, and 14 files aren’t photos. 110 photos haven’t arrived yet.";
+        await summary.evaluate((summary, long) => (summary.textContent = long), long);
+        expect(await summary.evaluate((summary) => {
+          const words = document.createRange();
+          words.selectNodeContents(summary);
+          const [{ bottom, top }, buttons] = [words.getBoundingClientRect(), document.getElementById("dismiss-skipped")!.getBoundingClientRect()];
+          return { isWhole: summary.scrollHeight <= summary.clientHeight + 1, isApart: bottom <= buttons.top, isInSight: top >= document.getElementById("stage")!.getBoundingClientRect().top };
+        })).toEqual({ isWhole: true, isApart: true, isInSight: true });
+        await page.screenshot({ path: test.info().outputPath("message.png") });
+        // Longer than any phone has room for: what is left can be scrolled to, and is never beside the buttons.
+        await summary.evaluate((summary, long) => (summary.textContent = `${long} `.repeat(4)), long);
+        expect(await summary.evaluate((summary) => {
+          summary.scrollTop = 1e4;
+          return summary.scrollTop > 0 && summary.getBoundingClientRect().bottom <= document.getElementById("dismiss-skipped")!.getBoundingClientRect().top;
+        })).toBe(true);
+      });
+    });
+
 test("the collage doesn't change with the size of the letters", async () => {
   test.setTimeout(120_000);
   const saved: Buffer[] = [];
@@ -290,3 +361,26 @@ test("the collage doesn't change with the size of the letters", async () => {
   expect(saved[0]!.length).toBeGreaterThan(1000);
   expect(saved[0]!.equals(saved[1]!)).toBe(true);
 });
+
+for (const size of [{ width: 320, height: 568 }, { width: 480, height: 320 }])
+  test(`with large letters at ${size.width}x${size.height}, nothing in Export reaches over the window's edge`, async () => {
+    for (const percent of [130, 150, 200])
+      await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
+        await addPhotos(page);
+        await page.locator("#export").click();
+        await expect(page.locator("#export-scale ui-segmented-control-item:visible").first()).toBeVisible();
+        for (const canShare of [false, true])
+          expect(await page.locator("#export-dialog ui-dialog-content").evaluate((dialog, canShare) => {
+            document.getElementById("share-picture")!.hidden = !canShare;
+            document.getElementById("go-to-note")!.hidden = false; // As when there is more to read.
+            const { left, right } = dialog.getBoundingClientRect();
+            const isOutside = (box: DOMRect) => box.width > 0 && (box.left < left || box.right > right);
+            const words = (part: Element) => {
+              const range = document.createRange();
+              range.selectNodeContents(part);
+              return range.getBoundingClientRect();
+            };
+            return [...dialog.querySelectorAll("button, span, strong, ui-segmented-control-item")].filter((part) => isOutside(part.getBoundingClientRect()) || isOutside(words(part))).map((part) => part.id || part.textContent);
+          }, canShare), `${percent} %`).toEqual([]);
+      });
+  });

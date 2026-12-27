@@ -1,4 +1,4 @@
-import { outlineOf, photoShadow, stackLevels, drawnPhotoStyle } from "@quilto/engine";
+import { outlineOf, photoShadow, stackLevels, drawnPhotoStyle, wholeCanvas } from "@quilto/engine";
 import type { Background, Collage } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, turnOf } from "@quilto/renderer";
 import { copyForGraphicsCard } from "./picture-copy.ts";
@@ -27,7 +27,8 @@ export interface PictureBackground {
  * Pixels of the file per canvas pixel for what the graphics card draws. The file's sides are rounded to whole pixels, so
  * the canvas is scaled to cover both. A little more, because a rounding error would leave the last pixels faintly see-through.
  */
-export function drawnScale({ canvas }: Collage, size: PictureSize): number {
+export function drawnScale(collage: Collage, size: PictureSize): number {
+  const canvas = wholeCanvas(collage);
   return Math.max(size.width / canvas.width, size.height / canvas.height) * (1 + 1e-6);
 }
 
@@ -40,13 +41,13 @@ const openOwnTiles: OpenTiles = async (request) => createPictureTiles(new Offscr
  * graphics card itself.
  */
 export async function createPictureBackground(
-  { collage, photos, placements, angles, backgroundPhoto }: Picture, size: PictureSize,
+  { collage, photos, photoIds, placements, angles, backgroundPhoto, surfaceSheet }: Picture, size: PictureSize,
   decode: (photo: PhotoToDraw, timesSmaller: number) => Promise<ImageBitmap>, openTiles: OpenTiles = openOwnTiles, mostPicturePixels: number = savingMemory.usual.mostBackgroundPixels,
 ): Promise<PictureBackground> {
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
   const { shadow, frame } = drawnPhotoStyle(collage);
   const isStyled = shadow !== undefined || frame !== undefined;
-  const isPlain = background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0);
+  const isPlain = !collage.patternOnTop && (background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0));
   if (isPlain && !isStyled) {
     const [red, green, blue, opacity] = background.kind === "solid" ? background.color : [0, 0, 0, 0];
     return {
@@ -64,7 +65,7 @@ export async function createPictureBackground(
 
   const scale = drawnScale(collage, size);
   const tiles = await openTiles({
-    collage: { ...collage, background }, placements, angles, scale, width: Math.min(TILE_SIZE, size.width), height: Math.min(TILE_SIZE, size.height),
+    collage: { ...collage, background }, photoIds, placements, angles, scale, surfaceSheet, width: Math.min(TILE_SIZE, size.width), height: Math.min(TILE_SIZE, size.height),
   });
   try {
     if (backgroundPhoto && (background.kind === "photo" || background.kind === "image")) {
@@ -83,24 +84,25 @@ export async function createPictureBackground(
   const boxesOf: { left: number; right: number; top: number; bottom: number }[][] = [];
   levels.forEach((level, i) => {
     const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
-    const { deviation, distance } = shadow ? photoShadow(width, height, shadow) : { deviation: 0, distance: 0 };
+    const reach = shadow ? photoShadow(width, height, shadow).reach : 0;
     const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
-    const spare = deviation * 4 + distance + 2 / scale;
+    const spare = reach + 2 / scale;
     const reachX = (width * cos + height * sin) / 2 + spare, reachY = (width * sin + height * cos) / 2 + spare;
-    const middleX = x + width / 2, middleY = y + height / 2;
+    const middleX = (collage.within?.x ?? 0) + x + width / 2, middleY = (collage.within?.y ?? 0) + y + height / 2;
     (boxesOf[level] ??= []).push({ left: (middleX - reachX) * scale, right: (middleX + reachX) * scale, top: (middleY - reachY) * scale, bottom: (middleY + reachY) * scale });
   });
   return {
     levels,
     async draw(context, top, level) {
-      const { width, height } = context.canvas;
-      if (level === 0) context.clearRect(0, 0, width, height);
+      const { width } = context.canvas;
+      if (level === 0) context.clearRect(0, 0, width, context.canvas.height);
+      const height = Math.min(context.canvas.height, size.height - top); // The last band can be lower than its canvas.
       for (let y = 0; y < height; y += tiles.height) {
         for (let x = 0; x < width; x += tiles.width) {
           const isTouched = level === 0 || boxesOf[level]!.some((box) =>
             box.right > x && box.left < x + tiles.width && box.bottom > top + y && box.top < top + y + tiles.height);
           if (!isTouched) continue;
-          await tiles.draw(context, { x, y: top + y, level }, x, y);
+          await tiles.draw(context, { x, y: top + y, level, needed: { width: Math.min(tiles.width, width - x), height: Math.min(tiles.height, height - y) } }, x, y);
         }
       }
     },

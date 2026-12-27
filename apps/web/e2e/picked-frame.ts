@@ -1,3 +1,4 @@
+import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 /** The middle and size of the frame around the picked text or sticker, in the window. */
@@ -39,6 +40,26 @@ export async function swipe(page: Page, from: { x: number; y: number }, to: { x:
   await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
 }
 
+/** Where a finger's pull brings what it began on. That follows once the finger is 11 pixels away, so that a tap can slip, and it doesn't jump after the finger. */
+export function carried(from: { x: number; y: number }, to: { x: number; y: number }): { x: number; y: number } {
+  const part = 11 / Math.hypot(to.x - from.x, to.y - from.y);
+  return { x: to.x - (to.x - from.x) * part, y: to.y - (to.y - from.y) * part };
+}
+
 export function nextFrame(page: Page): Promise<void> {
   return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+/** After a tap, the click comes a moment later. Until then the slider is hidden, and can't have the focus: the keys would move the sticker. */
+export async function focusSize(page: Page): Promise<void> {
+  const size = page.getByLabel("Sticker size");
+  await expect(size).toBeVisible();
+  await size.focus();
+  await expect(size).toBeFocused();
+}
+
+/** Lets go of the text or sticker, and waits until its buttons are gone. They hide the messages. */
+export async function letGo(page: Page): Promise<void> {
+  await page.locator("[data-text=done]").tap();
+  await expect(page.locator("#text-toolbar")).toBeHidden();
 }

@@ -10,8 +10,9 @@ export type PictureProblem =
   /** A file of Quilto itself couldn't be loaded. */
   | { readonly kind: "missing part" }
   | { readonly kind: "graphics stopped" }
-  /** `reason` is for a report, in the browser's words. `hasStarted`: a picture was being drawn, so it can help to take less memory or a smaller size. */
-  | { readonly kind: "unknown"; readonly reason: string; readonly hasStarted?: boolean };
+  /** `reason` is for a report, in the browser's words. `hasStarted`: a picture was being drawn, so it can help to take less memory or a smaller size.
+   * `undecoded`: the name of a photo whose file is there and still didn't open, because it is broken or there was no memory for it. */
+  | { readonly kind: "unknown"; readonly reason: string; readonly hasStarted?: boolean; readonly undecoded?: string };
 
 /** These photos could be read when they were added and can't any more, or are other pictures now. */
 export class UnreadablePhotos extends Error {
@@ -19,6 +20,15 @@ export class UnreadablePhotos extends Error {
   constructor(names: readonly string[]) {
     super(`${names.length} photos can't be read`);
     this.names = names;
+  }
+}
+
+/** The file is there, but no picture came of it. Browsers say the same when it is broken and when there is no memory for it. */
+export class UndecodedPhoto extends Error {
+  readonly photoName: string;
+  constructor(photoName: string, cause: unknown) {
+    super("A photo that can be read was not decoded", { cause });
+    this.photoName = photoName;
   }
 }
 
@@ -52,6 +62,7 @@ export function problemOf(error: unknown): PictureProblem {
   if (error instanceof GraphicsStopped) return { kind: "graphics stopped" };
   if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
   if (error instanceof DOMException && error.name === "NoModificationAllowedError") return { kind: "folder not writable" };
+  if (error instanceof UndecodedPhoto) return { kind: "unknown", reason: reasonOf(error), undecoded: error.photoName };
   return { kind: "unknown", reason: reasonOf(error) };
 }
 

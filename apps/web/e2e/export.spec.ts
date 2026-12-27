@@ -9,9 +9,10 @@ import { solid } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
+import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -44,7 +45,7 @@ test.afterEach(() => expect(pageErrors.filter(({ message }) => !message.includes
 for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 1080 / 1600], ["JPEG", "Large print", 2]] as const)
   test(`the saved ${type} in ${scaleName} is the collage, drawn from the original photos`, async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
-    await setSlider(page, "Round corners", "Photo style", "ArrowRight", 30);
+    await setAdjusted(page, "Corners", "ArrowRight", 30);
     const collage = collageFrom({ ...startingChoices, corners: 30 }, photos.length);
     const saved = await openSaved(page, await exportPicture(page, type, scaleName));
     expect([saved.width, saved.height, saved.dpi]).toEqual([2400 * scale, 1600 * scale, 300]);
@@ -84,10 +85,10 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   test.slow();
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
-  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
-  await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
+  await setAdjusted(page, "Shadow", "End", 1);
+  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
   await page.locator("#collage").focus();
@@ -99,20 +100,31 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await expectSavedAsShown(page, 0.002);
 });
 
+test("effects are in the saved picture as on the screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
+  for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await expectSavedAsShown(page, 0.01);
+  });
+});
+
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
-  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
-  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Torn"]) await test.step(name, async () => {
+  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
     await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
   });
 });
 
-for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
-  test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
+for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"], ["Number or letters", 40, "Border", "শ্রী♥"]] as const)
+  test(`${count} photos that form a ${words ?? form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
     test.setTimeout(120_000);
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
     // What is behind a picture's end makes each file another one.
@@ -122,7 +134,11 @@ for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters
     if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
     await shape.click({ timeout: 20_000 });
     await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
-    await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+    if (words) {
+      await page.getByLabel("Your number or letters").fill(words);
+      await expect(page.locator("#change-letters")).toContainText(words, { timeout: 20_000 });
+    }
+    await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
     await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
   });
@@ -193,7 +209,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
   await page.getByRole("radio", { name: "Grid" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
 
@@ -209,8 +225,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await setSlider(page, "Round corners", "Photo style", "ArrowRight", 30);
-  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await setAdjusted(page, "Corners", "ArrowRight", 30);
   await page.getByRole("radio", { name: "Freeform" }).click();
   const canvas = page.locator("#collage");
   const ring = page.locator("#picked-ring");
@@ -250,7 +265,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
-test("texts are saved as they are on screen", async ({ page }) => {
+test("texts are saved as they are on screen", async ({ page, browserName }) => {
   test.slow();
   await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
   await page.locator("#text-section > summary").click();
@@ -258,7 +273,7 @@ test("texts are saved as they are on screen", async ({ page }) => {
     await page.locator("#add-text").click();
     await page.keyboard.type(words);
     await page.getByRole("radio", { name: font }).click();
-    await page.getByRole("radio", { name: backing }).click();
+    await page.locator("#text-backing").getByRole("radio", { name: backing }).click();
   }
   // The first one is at the top, and gets a second line there.
   await page.keyboard.press("Escape");
@@ -270,7 +285,8 @@ test("texts are saved as they are on screen", async ({ page }) => {
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Done", exact: true }).last().click();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
+  // The edges of many small letters, which each browser draws a little differently. In Chromium, a text that is missing is more than that.
+  await expectSavedAsShown(page, browserName === "chromium" ? 0.004 : 0.01);
 });
 
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
@@ -330,21 +346,21 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(180_000); // Six pictures.
+    test.setTimeout(240_000); // Eight pictures.
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
     const summary = page.locator("#background-summary");
-    const saveAs = async (name: string) => {
+    const saveAs = async (name: string, edges?: number) => {
       await expect(summary).toHaveText(name);
-      await expectSavedAsShown(page);
+      await expectSavedAsShown(page, edges);
     };
 
     await page.getByRole("option", { name: "Ink" }).click();
     await saveAs("Ink");
-    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"]] as const) {
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Glow", "Ribbon"], ["Pattern", "Picnic"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
       await saveAs(name);
@@ -362,8 +378,67 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await expect(summary).toHaveText("Your image");
     await page.getByRole("radio", { name: "Whole image" }).click();
     await saveAs("Your image");
+    await page.locator("#pattern-on-top > summary").click();
+    for (const name of ["Graffiti", "Leaves"]) {
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+      await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
+      await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
+      await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
+    }
   });
 }
+
+test("a surface is saved as it is on screen", async ({ page }) => {
+  test.setTimeout(180_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Surface", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Dark walnut", exact: true }).check();
+  await expect(page.locator("#background-summary")).toHaveText("Dark walnut");
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
+  await expectSavedAsShown(page, undefined, 60_000);
+});
+
+test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(20_000);
+  const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)` })));
+  await choose(page, some.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
+  const open = (section: string) => page.locator("aside > details > summary", { hasText: section }).first().click();
+  if (!(await page.locator("#layout").isVisible())) await open("Layout");
+  await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-form").getByRole("radio", { name: "Arrow" }).click();
+  await page.getByRole("checkbox", { name: "By date" }).click();
+  await open("Background");
+  await page.getByRole("option", { name: "Ink" }).click();
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20);
+  await page.locator("#collage-frame-section > summary").click();
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
+  await expect(page.locator("#collage-frame")).toBeVisible();
+  // The pattern goes with the background, so it is also around the window.
+  expect(await colorsAtTop(page)).toBeGreaterThan(20);
+  await expectSavedAsShown(page, 0.01); // The edges along the arrow, and the words of the window.
+  await expect(page.locator("#background-summary")).toHaveText("Ink, leaves");
+});
+
+test("a pattern on a glow is on the screen and in the saved picture", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(20_000);
+  await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 600, height: 400, color: "#d02020" }, { name: "b.jpg", width: 600, height: 400, color: "#2050d0" }]));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Glow", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Ribbon", exact: true }).check();
+  await expect(page.locator("#background-summary")).toHaveText("Ribbon");
+  await page.waitForTimeout(500);
+  const alone = await colorsAtTop(page);
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(alone * 1.5);
+  await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
+  await expectSavedAsShown(page);
+});
 
 for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)
   test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page, browserName }) => {
@@ -454,7 +529,7 @@ test("a background image whose file is gone is named", async ({ page }, testInfo
 
 test("Quick share is at least 1080 pixels, and left out when it would be as large as Full quality", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   const dialog = page.getByRole("dialog");
   const notes = dialog.locator("#export-scale .note").filter({ visible: true });
   const choice = (name: string) => dialog.getByRole("radio", { name });
@@ -509,8 +584,8 @@ test("with many photos, full quality is large enough to zoom in, and the usual s
 
 test("the picture for messages of a large poster is a JPEG of a few MB, and half the print is a choice of its own", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "70 × 100 cm" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
+  for (const name of ["Post 4:5", "70 × 100 cm"]) await page.getByRole("radio", { name }).click(); // A print keeps the direction.
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   const choice = (name: string) => dialog.getByRole("radio", { name });
@@ -532,14 +607,21 @@ test("the picture for messages of a large poster is a JPEG of a few MB, and half
   const saved = await openSaved(page, bytes);
   expect([saved.width, saved.height]).toEqual([1792, 2560]);
 
-  // Somebody who wants it as a PNG gets that the next time too, and it doesn't change the type for a print.
+  // The type that somebody chose last counts for all sizes, the next time too.
   await page.getByRole("button", { name: "Export" }).click();
   await expect(choice("JPEG")).toBeChecked();
   await choice("PNG").click();
   await choice("For printing").click();
+  await expect(choice("PNG")).toBeChecked();
   await choice("JPEG").click();
   await choice("Quick share").click();
-  await expect(choice("PNG")).toBeChecked();
+  await expect(choice("JPEG")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Export" }).click();
+  for (const size of ["For printing", "For a smaller print", "Quick share"]) {
+    await choice(size).click();
+    await expect(choice("JPEG")).toBeChecked();
+  }
 });
 
 test("a see-through picture for messages stays a PNG", async ({ page }) => {
@@ -584,9 +666,8 @@ test("Export says that a see-through background turns white in a JPEG, while JPE
 
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "A3", exact: true }).click();
-  await page.getByRole("button", { name: "Turn" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
+  await page.getByRole("radio", { name: "A3", exact: true }).click(); // It lies, as the collage does.
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText([/^4961 × 3508, /, /^9922 × 7016, /, /^2481 × 1754, /]); // The one for printing comes first.
@@ -604,7 +685,7 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
 test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says how many it gets", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "40");
@@ -628,7 +709,7 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
 
 test("Export says which photo is too small for its place in print, and shows it", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -644,10 +725,14 @@ test("Export says which photo is too small for its place in print, and shows it"
     await page.setViewportSize({ width, height });
     for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Cancel" }).focus();
-    await page.keyboard.press("Shift+Tab");
+    const goBack = async () => {
+      await page.keyboard.press("Shift+Tab");
+      const noteBelow = dialog.getByRole("button", { name: "Note below" }); // It is there while the note is out of sight.
+      if (await noteBelow.evaluateAll(([button]) => button !== undefined && button === document.activeElement)) await page.keyboard.press("Shift+Tab");
+    };
+    await goBack();
     await expect(dialog.getByRole("button", { name: "Save as a file…" })).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    if (await dialog.locator("#go-to-note").evaluate((button) => button === document.activeElement)) await page.keyboard.press("Shift+Tab"); // It is there while the note is out of sight.
+    await goBack();
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -668,7 +753,7 @@ test("Export says which photo is too small for its place in print, and shows it"
 
 test("in a low window, Export says that there is a note below, and Tab keeps what has the focus in sight", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -762,7 +847,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
 test("all photos that are too small for the print are found one after the other", async ({ page }) => {
   const isSmall = [false, true, false, true, true];
   await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -832,7 +917,7 @@ test("all photos that are too small for the print are found one after the other"
 
 test("Export doesn't promise a sharp print when the picture in the background is too small, unless it is blurred", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2400, color: "#2050d0" }]));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -869,6 +954,25 @@ test("Export doesn't promise a sharp print when the picture in the background is
   await expect(blur).toHaveValue("0"); // Export's blur was one step.
 });
 
+test("the note after saving names the page that was saved, also when another one is open by then", async ({ page }) => {
+  const letDraw = await holdSaving(page);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await page.locator("#spread-photos").click();
+  const pages = page.locator("#page-strip li button");
+  await expect(pages.nth(1)).toBeVisible();
+  const count = await pages.count();
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await choosePicture(page, "PNG", "Quick share");
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await page.locator("#save-picture").click();
+  await pages.nth(1).click();
+  await expect(page.locator("#photo-count")).toContainText(`Page 2 of ${count}`);
+  letDraw();
+  expect((await download).suggestedFilename()).toMatch(/^1 .+\.png$/);
+  await expect(page.locator("#saving-result-text")).toContainText(`The picture of page 1 of ${count} is now in`);
+});
+
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
@@ -888,7 +992,7 @@ test("the collage can be edited while it is saved, and the file has what was the
 test("during a save, a photo can still be dragged after the view was moved a little", async ({ page }) => {
   await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const canvas = page.locator("#collage");
   await canvas.hover();
@@ -921,7 +1025,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
 test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page, browserName }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const zoom = page.locator("#zoom-level");
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -976,7 +1080,7 @@ test.describe("on a touch screen", () => {
     await choose(page, await generatePhotos(page, photos));
     // A tall collage, because a wide one has room to spare above and below it.
     await page.locator("#panel-choice [value=settings]").click();
-    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
     await saveInStillClock(page, "Full quality");
@@ -1107,6 +1211,12 @@ test("a message that nothing was saved stays until the photos are gone", async (
   await expect(message).toBeHidden();
 });
 
+/** The one worker that draws surfaces, also for the previews of presets, isn't the export's: it goes after a minute without work. */
+async function expectNoWorkersOfExports(page: Page): Promise<void> {
+  const names = () => Promise.all(page.workers().filter((worker) => worker.url().startsWith("blob:")).map((worker) => worker.evaluate(() => self.name).catch(() => "ending")));
+  await expect.poll(async () => (await names()).filter((name, i, all) => name !== "surface-worker" || all.indexOf(name) !== i)).toEqual([]); // Firefox takes a moment to end one.
+}
+
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
@@ -1118,7 +1228,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await expect(page.locator("#saving")).toBeHidden();
   await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   await expect.poll(() => storedPictures(page)).toBe(0);
-  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
+  await expectNoWorkersOfExports(page);
   expect(downloads).toBe(0);
   for (const _ of ["the canceled one", "the next one"]) letDraw();
   await exportPicture(page, "PNG", "Quick share");
@@ -1141,7 +1251,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
     return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
   };
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
@@ -1163,7 +1273,7 @@ for (const [when, script] of [["at its start", `throw new Error("on purpose");`]
       new BroadcastChannel("started").onmessage = () => counted.started++;
     });
     await choose(page, await generatePhotos(page, photos));
-    await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
     await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
@@ -1227,10 +1337,26 @@ test("photos whose files are gone are saved from the kept copies, also when they
   }
 });
 
+test("photos whose files get other photos of the same size are saved as they were added", async ({ playwright, browserName, baseURL, page: given }, testInfo) => {
+  test.slow();
+  // As above. Chromium and WebKit refuse to read such files, and Firefox gives what is in them now.
+  const context = browserName === "chromium" ? await playwright.chromium.launchPersistentContext(testInfo.outputPath("profile"), { args: ["--enable-unsafe-swiftshader"], acceptDownloads: true }) : undefined;
+  try {
+    const page = context ? await context.newPage() : given;
+    await page.goto(baseURL!);
+    const paths = await addFromDisk(page, testInfo.outputPath());
+    const others = await generatePhotos(page, photos.map((photo) => ({ ...photo, color: "#ffffff", topColor: "#ffffff" })));
+    await Promise.all(others.map(({ buffer }, i) => writeFile(paths[i]!, buffer)));
+    await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+  } finally {
+    await context?.close();
+  }
+});
+
 test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
   test.slow();
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
   await page.reload();
@@ -1245,7 +1371,7 @@ test("when no file can be read before a photo that hasn't arrived, a save says s
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
   await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet", { timeout: 20_000 });
   await startExport(page, "PNG", "Quick share");
-  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export.`, { timeout: 60_000 });
+  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export. Your collage is kept on this device, unless this is a private window.`, { timeout: 60_000 });
   await expect(page.locator("#unreadable-names li")).toHaveCount(photos.length);
 });
 
@@ -1317,7 +1443,7 @@ for (const isKept of [true, false]) {
   });
 }
 
-test("photos whose files are gone or changed are named, and nothing is saved", async ({ page, browserName }) => {
+test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   await leaveNoRoomForOriginals(page);
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
@@ -1333,8 +1459,7 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file a.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.");
     await expect(page.getByText("Show file names")).toBeHidden();
-    // Firefox still reads a file that was changed. That it isn't the same photo is only noticed later, when nobody looks for others anymore.
-    await (browserName === "firefox" ? rm(paths[1]!) : writeFile(paths[1]!, files[3]!.buffer));
+    await writeFile(paths[1]!, files[3]!.buffer);
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toContainText("The files of 2 photos");
     await page.getByText("Show file names").click();
@@ -1439,6 +1564,31 @@ test("where there is no memory for the usual way, the same picture is made in sm
   expect(inSteps.subarray(16, 24)).toEqual(usual.subarray(16, 24)); // Width and height.
 });
 
+for (const failing of ["chosen file", "chosen and kept file"] as const)
+  test(`a photo that is there but can't be decoded from its ${failing} is ${failing === "chosen file" ? "saved from the kept one, in one try" : "named after every try"}`, async ({ page }, testInfo) => {
+    await beforePictureWorker(page, `{
+      console.log("Try to save");
+      let broken = [];
+      addEventListener("message", ({ data }) => {
+        const { file, kept } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && kept);
+        broken = ${failing === "chosen file" ? "[file]" : "[file, kept]"};
+      });
+      const create = createImageBitmap;
+      globalThis.createImageBitmap = (file, ...rest) => (broken.includes(file) ? Promise.reject(new DOMException("The source image could not be decoded.", "InvalidStateError")) : create(file, ...rest));
+    }`);
+    let tries = 0;
+    page.on("console", (message) => (tries += Number(message.text() === "Try to save")));
+    await addFromDisk(page, testInfo.outputPath(), true);
+    if (failing === "chosen file") {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      expect(tries).toBe(1);
+      return;
+    }
+    await startExport(page, "PNG", "Full quality");
+    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The photo b.jpg couldn’t be opened. Close other tabs and apps, then export again. If that doesn’t help, remove the photo.");
+    expect(tries).toBeGreaterThan(1); // It can have been for want of memory.
+  });
+
 test("where a size can't be made, a smaller one is saved and the message says so", async ({ page }) => {
   await beforePictureWorker(page, `Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
     return this.width > 2000 ? null : getContext.apply(this, asked);
@@ -1483,7 +1633,7 @@ test("a save that was cut off is told once at the next visit, and the next one t
   letGo();
   const message = page.locator("#saving-result-text");
   const said = "Your picture was not saved, because Quilto was closed before it was ready. Export again, and pick a smaller size if that happens once more.";
-  await expect(message).toHaveText(said);
+  await expect(message).toHaveText(said, { timeout: mostWait }); // Once the last collage is back, which takes a busy machine seconds.
   for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const) {
     await page.setViewportSize({ width, height });
     await expectReadable(page);
@@ -1503,7 +1653,7 @@ test("a save that was cut off is told once at the next visit, and the next one t
 
   await page.evaluate(() => localStorage.setItem("saving-of-a-page-that-died", JSON.stringify({ kind: "picture", hasDied: true })));
   await page.reload();
-  await expect(message).toHaveText(said);
+  await expect(message).toHaveText(said, { timeout: mostWait }); // Once the last collage is back, which takes a busy machine seconds.
   await page.unrouteAll();
   await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory, on purpose');" }));
   await startExport(page, "PNG", "Quick share");
@@ -1511,6 +1661,35 @@ test("a save that was cut off is told once at the next visit, and the next one t
   expect(details).toContain("least memory");
   expect(details).not.toContain("usual memory");
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")))).toEqual([]);
+});
+
+test("a save that fails while the page is about to go begins again when the person stays", async ({ page }) => {
+  let leave = () => {};
+  const isLeaving = new Promise<void>((resolve) => (leave = resolve));
+  let tries = 0;
+  await page.route("**/begins", async (route) => {
+    const isFirst = tries++ < 2; // Each save tries twice.
+    await isLeaving;
+    await route.fulfill({ body: isFirst ? "fails" : "works" });
+  });
+  await beforePictureWorker(page, `{ // As WebKit breaks off reading then.
+    const begins = fetch(self.origin + "/begins").then((answer) => answer.text());
+    const create = createImageBitmap;
+    globalThis.createImageBitmap = async (...args) => {
+      if (await begins === "fails") throw new DOMException("Broken off", "InvalidStateError");
+      return create(...args);
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving")).toBeVisible();
+  const asks = () => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await asks()).toBe(true);
+  leave();
+  await download;
+  expect(tries).toBe(3);
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
 test("on a phone, the message about many files that are gone can be read in full", async ({ page }) => {
@@ -1532,9 +1711,8 @@ async function expectReadable(page: Page): Promise<void> {
     return text.scrollHeight <= text.clientHeight + 1 && top >= 0 && left >= 0 && right <= innerWidth && bottom <= innerHeight;
   })).toBe(true);
   if (page.viewportSize()!.width > 400) return;
-  const text = (await page.locator("#saving-result-text").boundingBox())!;
-  const dismiss = (await page.locator("#dismiss-saving-result").boundingBox())!;
-  expect(dismiss.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+  await expect.poll(() => page.locator("#dismiss-saving-result").evaluate((button) =>
+    button.getBoundingClientRect().top >= document.querySelector("#saving-result-text")!.getBoundingClientRect().bottom - 1)).toBe(true);
 }
 
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {
@@ -1625,6 +1803,7 @@ test("a browser without private storage still saves", async ({ page }) => {
 });
 
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
+  test.slow(); // Five pictures.
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   for (const name of ["Gallery", "Classic", "Gallery", "Classic", "Gallery"]) { // Without a change, the same file is used again.
@@ -1632,7 +1811,8 @@ test("several exports keep no worker, and their files go after a minute", async 
     await exportPicture(page, "PNG", "Quick share");
   }
   expect(await storedPictures(page)).toBe(5);
-  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
+  // All surfaces share one, which stays. It is there as soon as one of their presets is in sight.
+  await expectNoWorkersOfExports(page);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
   await page.clock.runFor(61_000);
@@ -1883,7 +2063,7 @@ test.describe("on a phone that can share files", () => {
 
   test("the way to a note below is in sight beside all buttons, on every width of a phone", async ({ page }) => {
     await resizeWindow(page, { width: 1000, height: 700 });
-    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).tap();
     await page.getByRole("radio", { name: "Your own", exact: true }).tap();
     await page.getByRole("radio", { name: "Centimeters" }).tap();
     await typeSide(page, "Width", "120");
@@ -2250,7 +2430,7 @@ test.describe("on a phone that can share files", () => {
 
 test("the print and the picture for messages are saved under different names", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -2263,7 +2443,7 @@ test("the print and the picture for messages are saved under different names", a
 
 test("a size in cm offers its print first, and each kind of size remembers what the person picked", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   const [exportButton, choices, note] = [page.getByRole("button", { name: "Export" }), page.locator("#export-scale ui-segmented-control-item:visible"), page.locator("#print-note")];
   const [names, checked] = [choices.locator("span:first-child"), page.locator("#export-scale [data-checked] span:first-child")];
   const openFor = async (size: string) => {
@@ -2277,18 +2457,43 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await choices.first().click();
 
   await openFor("30 × 40 cm");
-  await expect(names).toHaveText(["For printing, 30 × 40 cm", "For a larger print, 60 × 80 cm", "Quick share, for messages"]);
-  await expect(checked).toHaveText("For printing, 30 × 40 cm");
+  await expect(names).toHaveText(["For printing, 40 × 30 cm", "For a larger print, 80 × 60 cm", "Quick share, for messages"]);
+  await expect(checked).toHaveText("For printing, 40 × 30 cm");
   await choices.first().press("ArrowDown");
-  await expect(checked).toHaveText("For a larger print, 60 × 80 cm");
-  await expect(note).toContainText("Prints 60 × 80 cm at 300 dpi");
+  await expect(checked).toHaveText("For a larger print, 80 × 60 cm");
+  await expect(note).toContainText("Prints 80 × 60 cm at 300 dpi");
 
   await openFor("Photo 3:2");
   await expect(names).toHaveText(["Quick share, for messages", "Full quality, to post or keep", "Large print"]);
   await expect(checked).toHaveText("Quick share, for messages");
   await openFor("A3");
-  await expect(checked).toHaveText("For a larger print, 59.4 × 84 cm");
+  await expect(checked).toHaveText("For a larger print, 84 × 59.4 cm");
 });
+
+for (const width of [390, 1280]) {
+  test(`at ${width} px, Export names the largest paper that the picture is good for, and leads to the sizes for printing`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height: 844 });
+    await choose(page, await generatePhotos(page, photos.map((photo) => ({ ...photo, width: photo.width * 4, height: photo.height * 4 }))));
+    await page.locator("#export").click();
+    const [note, scales] = [page.locator("#print-note"), page.locator("#export-scale")];
+    await scales.getByRole("radio", { name: /^Large print/ }).click();
+    await expect(note).toHaveText("Good for prints up to A4.");
+    await scales.getByRole("radio", { name: /^Quick share/ }).click();
+    await expect(page.locator("#choose-paper")).toBeHidden();
+    await scales.getByRole("radio", { name: /^Full quality/ }).click();
+    await page.locator("#choose-paper").click();
+    await expect(page.locator("#export-dialog ui-dialog-content")).toBeHidden();
+    const print = page.getByRole("group", { name: "To print" }).getByRole("radio").first();
+    await expect(print).toBeInViewport({ ratio: 1 });
+    await expect(print).toBeFocused();
+    await print.click();
+    await expect(page.locator("#size-summary")).toHaveText("15 × 10 cm");
+    await page.locator("#export").click();
+    await expect(scales).toContainText("For printing, 15 × 10 cm");
+    await expect(page.locator("#choose-paper")).toBeHidden();
+  });
+}
 
 test("on a phone everything fits", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
@@ -2336,8 +2541,22 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
   }).toPass({ timeout: 30_000 });
 }
 
+/** How many colors there are in the margin above the photos. */
+async function colorsAtTop(page: Page): Promise<number> {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const clip = { x: stage.x + 28 + offsetX + 4, y: stage.y + 28 + offsetY + 4, width: 2400 * scale - 8, height: 12 };
+  const shot = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (shot) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+    context.drawImage(picture, 0, 0);
+    return new Set(new Uint32Array(context.getImageData(0, 0, picture.width, picture.height).data.buffer)).size;
+  }, shot);
+}
+
 /** Saves a picture and compares it with the fitted collage in the window. */
-async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
+async function expectSavedAsShown(page: Page, edges = 0.001, wait = mostWait): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   const onScreen = async () => {
@@ -2347,7 +2566,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   };
   const screen = await onScreen();
 
-  const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
+  const saved = (await exportPicture(page, "PNG", "Full quality", wait)).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
@@ -2403,10 +2622,8 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: 20_000 });
 }
 
-async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
-  await page.locator("aside > details > summary", { hasText: section }).click();
-  await page.getByRole("slider", { name, includeHidden: true }).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
-  await page.getByRole("slider", { name }).focus();
+async function setAdjusted(page: Page, name: Parameters<typeof adjusting>[1], key: string, times: number): Promise<void> {
+  await (await adjusting(page, name)).slider.focus();
   for (let i = 0; i < times; i++) await page.keyboard.press(key);
 }
 
@@ -2426,8 +2643,8 @@ async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Pro
   await page.getByRole("button", { name: "Save image" }).click();
 }
 
-async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<Buffer> {
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: mostWait }), startExport(page, type, scale)]);
+async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string, wait = mostWait): Promise<Buffer> {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: wait }), startExport(page, type, scale)]);
   expect(download.suggestedFilename()).toMatch(type === "PNG" ? /.\.png$/ : /.\.jpg$/);
   return readFile(await download.path());
 }

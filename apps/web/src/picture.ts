@@ -1,6 +1,12 @@
-import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, Placements, TextFont } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, TextFont, Thumbnail } from "@quilto/engine";
+import { wholeCanvas } from "@quilto/engine";
+import type { SurfaceSheet } from "@quilto/renderer";
+import type { CaptionSize } from "./collage-choices.ts";
+import type { DrawnFrame } from "./collage-frame.ts";
+import type { LightAndShadow } from "./light-and-shadow.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
+import type { Stop } from "./video-looks.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
 
 export interface PhotoToDraw {
@@ -15,17 +21,33 @@ export interface PhotoToDraw {
 /** A collage and everything needed to draw it as a file, at any size. */
 export interface Picture {
   readonly collage: Collage;
+  /** Around the whole collage. Its place is in `collage.within`. */
+  readonly frame?: DrawnFrame | undefined;
+  /** Over everything else. */
+  readonly light?: LightAndShadow | null | undefined;
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
+  /** In the same order. A photo keeps the color of its magnet by its id, and in a video its dust. */
+  readonly photoIds: readonly string[];
   readonly placements: Placements;
+  /** What matters most in it, such as a face. Only for a video. */
+  readonly focus?: Area;
+  /** The photos that a video shows by themselves, the most important first. */
+  readonly stops?: readonly Stop[];
   /** Which part of each photo shows. Undefined for the usual part. */
   readonly crops: readonly (PhotoCrop | undefined)[];
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
   readonly backgroundPhoto: PhotoToDraw | undefined;
+  /** The background's surface from the screen, when it has enough pixels for the file. */
+  readonly surfaceSheet?: SurfaceSheet | undefined;
   /** Clockwise degrees for each photo, in the freeform layout. */
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */
   readonly adjustments: readonly (PhotoAdjustments | undefined)[];
+  /** What brings each photo closer to the others. */
+  readonly matches?: readonly (PhotoMatch | undefined)[] | undefined;
+  /** What lies over each photo, and for a glow a very small copy of the photo. */
+  readonly effects?: readonly (DrawnEffect | undefined)[];
   /** Those of a photomosaic, as in `TilePlacements`. */
   readonly tints?: Float32Array | undefined;
   readonly texts: readonly CollageText[];
@@ -35,8 +57,13 @@ export interface Picture {
   readonly captions: readonly (string | undefined)[];
   readonly captionFont: TextFont;
   readonly hasOneSize: boolean;
+  readonly captionSize?: CaptionSize | undefined;
   readonly captionSides: readonly (CaptionSide | undefined)[];
   readonly faces: readonly (readonly Area[] | undefined)[];
+}
+
+export interface DrawnEffect extends PhotoEffect {
+  readonly sample?: Thumbnail | undefined;
 }
 
 /** The file of each photo and then of the background. */
@@ -93,11 +120,12 @@ export function paperScaleOf(choice: keyof typeof pictureScales, scale: number):
   return choice === "quick-share" ? 1 : scale;
 }
 
-export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
+export function pictureSize(collage: Collage, scale: number): PictureSize {
+  const canvas = wholeCanvas(collage);
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
 }
 
 /** For a `sheet`, in cm, on paper that is `paperScale` times as wide. Unless told, more pixels are for larger paper, and fewer for the same. */
-export function pictureDpi({ canvas }: Collage, scale: number, sheet: CanvasSize | undefined, paperScale = Math.max(1, scale)): number {
-  return sheet ? Math.round((canvas.width * (scale / paperScale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
+export function pictureDpi(collage: Collage, scale: number, sheet: CanvasSize | undefined, paperScale = Math.max(1, scale)): number {
+  return sheet ? Math.round((wholeCanvas(collage).width * (scale / paperScale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
 }

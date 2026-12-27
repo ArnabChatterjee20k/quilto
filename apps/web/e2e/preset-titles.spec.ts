@@ -37,7 +37,7 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   const before = await collage(page);
 
   // Trying presets adds nothing by itself.
-  for (const [name, words] of [["Birthday", "Happy birthday"], ["Travel", "Travel"], ["Year in review", "2024"]] as const) {
+  for (const [name, words] of [["Birthday", "Happy birthday"], ["Travel", "Travel"], ["Diwali", "Happy Diwali"], ["Year in review", "2024"]] as const) {
     await preset(page, name).click();
     await expect(offer(page)).toHaveAccessibleName(`Add title: ${words}`);
     await expect(preset(page, name)).toBeInViewport({ ratio: 0.9 });
@@ -80,6 +80,28 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   await expect(texts(page)).toContainText("Mia & Ben");
 });
 
+test("right after a title is added, typing replaces its words", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.keyboard.type("Zoe");
+  await expect(texts(page)).toHaveText(/^\s*Text\s*Zoe\s*$/);
+});
+
+test("another offered title keeps a font that was chosen by hand", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const font = (name: string) => page.locator("#text-font").getByRole("radio", { name, includeHidden: true });
+  await font("Oswald").click();
+  await expect(font("Oswald")).toBeChecked();
+  await preset(page, "Love").click();
+  await offer(page).click();
+  await expect(texts(page)).toContainText("With love");
+  await expect(font("Oswald")).toBeChecked();
+});
+
 test("a double click chooses or adds one thing, and not what comes under the pointer", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -102,7 +124,7 @@ test("a double click chooses or adds one thing, and not what comes under the poi
   await preset(page, "Love").scrollIntoViewIfNeeded();
   const strip = (await page.locator("#presets").boundingBox())!;
   await page.locator("#preset-strip").evaluate((strip) => {
-    const [love, all] = [[...strip.children].find(({ textContent }) => textContent!.includes("Love"))!.getBoundingClientRect(), strip.getBoundingClientRect()];
+    const [love, all] = [[...strip.children].find(({ textContent }) => textContent!.trim() === "Love")!.getBoundingClientRect(), strip.getBoundingClientRect()];
     strip.scrollLeft += love.right - all.right + 4;
   });
   const love = (await preset(page, "Love").boundingBox())!;
@@ -110,6 +132,23 @@ test("a double click chooses or adds one thing, and not what comes under the poi
   await clickTwice(page, love.x + love.width - 30, love.y + love.height / 2);
   await expect(offer(page)).toBeVisible();
   await expect(texts(page)).toContainText("None");
+});
+
+test("a double click on a preset at the end of the row chooses only that one, and the row stays where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1410, height: 900 });
+  await addPhotos(page, [2024, 2024]);
+  /** The last one with its middle in sight, whichever presets there are. */
+  const last = (await page.locator("#preset-strip").evaluate((strip) => [...strip.querySelectorAll("ui-segmented-control-item:not([hidden])")].findLast((item) => {
+    const { left, right } = item.getBoundingClientRect();
+    return (left + right) / 2 < strip.getBoundingClientRect().right - 8;
+  })!.textContent!.trim()));
+  const place = () => preset(page, last).evaluate((item) => item.getBoundingClientRect().left);
+  const before = await place();
+  const { x, y, width, height } = (await preset(page, last).boundingBox())!;
+  await clickTwice(page, x + width / 2, y + height / 2);
+  await page.waitForTimeout(300);
+  await expect(preset(page, last)).toBeChecked();
+  expect(await place()).toBe(before);
 });
 
 test("beside a number of photos, only the button for the number is there", async ({ page }) => {
@@ -145,7 +184,7 @@ test("an offered title looks readable on every preset, until its color is chosen
   await offer(page).click();
   const text = page.locator("#text-section");
   await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
-  const [white, ink, shadow, nothing] = ["White", "Ink", "Shadow", "Nothing"].map((name) => text.getByRole("radio", { name, exact: true })) as [Locator, Locator, Locator, Locator];
+  const [white, ink, shadow, nothing] = [["", "White"], ["", "Ink"], ["#text-backing ", "Shadow"], ["#text-backing ", "Nothing"]].map(([part, name]) => page.locator(`#text-section ${part}`.trim()).getByRole("radio", { name: name!, exact: true })) as [Locator, Locator, Locator, Locator];
   const pickTitle = () => text.getByRole("button", { name: "Happy birthday" }).click();
   /** Choosing a preset puts the title down. */
   const choosePreset = async (name: string) => {
@@ -158,17 +197,56 @@ test("an offered title looks readable on every preset, until its color is chosen
     await expect(behind, name).toBeChecked();
   }
 
-  // What is behind it, chosen by hand, stays with the color that it was chosen for.
+  // What is behind it, chosen by hand, stays. Its color does, too, except where nobody could read it.
   await nothing.click();
-  await choosePreset("Wedding");
-  await expect(nothing).toBeChecked();
-  await expect(white).toBeChecked();
+  for (const [name, color] of [["Wedding", ink], ["Birthday", white]] as const) {
+    await choosePreset(name);
+    await expect(nothing, name).toBeChecked();
+    await expect(color, name).toBeChecked();
+  }
 
   const red = text.getByRole("radio", { name: "Red", exact: true });
   await red.click();
   await choosePreset("Holidays");
   await expect(red).toBeChecked();
   await expect(nothing).toBeChecked();
+});
+
+test("White that is tapped for an offered title stays, also where it is hard to read", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  const text = page.locator("#text-section");
+  await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const color = (name: string) => text.getByRole("radio", { name, exact: true });
+  const pickTitle = async () => {
+    const title = text.getByRole("button", { name: "Happy birthday" });
+    if (await title.isVisible()) await title.click();
+  };
+  await preset(page, "Wedding").click();
+  await pickTitle();
+  await expect(color("Ink")).toBeChecked();
+  await color("White").click();
+  await expect(color("White")).toBeChecked();
+  await preset(page, "Picnic").click();
+  await pickTitle();
+  await expect(color("White")).toBeChecked();
+});
+
+test("another offered title keeps the look that was chosen, also when its font is the one that was offered", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const sticker = page.locator("#text-looks").getByRole("radio", { name: "Sticker" });
+  await sticker.click();
+  await expect(sticker).toBeChecked();
+  await preset(page, "Wedding").click();
+  await expect(offer(page)).toHaveAccessibleName("Change title to “Our wedding”");
+  await offer(page).click();
+  await expect(texts(page)).toContainText("Our wedding");
+  await expect(sticker).toBeChecked();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Pacifico", includeHidden: true })).toBeChecked();
 });
 
 test("a year is only offered when photos say when they were taken", async ({ page }) => {
@@ -222,3 +300,47 @@ for (const [width, height] of [[320, 568], [390, 844], [480, 320], [667, 375], [
     expect((await collage(page)).height).toEqual(before.height);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/change-${width}.png` });
   });
+
+test.describe("on a phone, the text after an offered title", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  const place = (page: Page, name: string) => page.locator("#title-place").getByRole("radio", { name, exact: true });
+
+  test("stands beside the photos, as after any other title", async ({ page }) => {
+    test.slow();
+    await addPhotos(page, [2026, 2026, 2026, 2026]);
+    const undo = page.locator("#undo");
+    const addNext = async () => {
+      await page.locator("[data-text=done]").click();
+      await page.locator("#panel-choice").getByText("Text", { exact: true }).click();
+      await page.locator("#add-text").click();
+      await page.keyboard.type("With love, Mia");
+    };
+    // The margin of Wedding is so wide that both texts share one edge.
+    for (const [name, at] of [["Birthday", "Bottom"], ["Wedding", "Top"]] as const) for (const isChanged of [false, true]) {
+      await page.locator("#panel-choice").getByText("Presets", { exact: true }).click();
+      await preset(page, name).click();
+      await offer(page).click();
+      if (isChanged) {
+        await page.locator("#panel-choice").getByText("Text", { exact: true }).click();
+        await page.locator("#text-words").fill("Mia is 60");
+      }
+      await addNext();
+      await expect(place(page, at), `${name} ${isChanged}`).toBeChecked();
+      await place(page, "Bottom").click();
+      await expect(place(page, "Bottom")).toBeChecked();
+      while (!(await undo.getAttribute("title"))!.endsWith(": Preset")) await undo.click();
+    }
+    // Also when something else was changed meanwhile.
+    await page.locator("#panel-choice").getByText("Presets", { exact: true }).click();
+    await preset(page, "Birthday").click();
+    await offer(page).click();
+    await page.locator("[data-text=done]").click();
+    await page.locator("#panel-choice").getByText("Presets", { exact: true }).click();
+    await page.locator("#shuffle").click();
+    await preset(page, "Love").click();
+    await page.locator("#panel-choice").getByText("Text", { exact: true }).click();
+    await page.locator("#add-text").click();
+    await page.keyboard.type("With love, Mia");
+    await expect(place(page, "Bottom")).toBeChecked();
+  });
+});

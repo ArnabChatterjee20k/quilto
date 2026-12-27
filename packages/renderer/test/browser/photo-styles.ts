@@ -1,4 +1,4 @@
-import { coverCrop, isInOutline, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
+import { coverCrop, drawingFrom, figuresOf, isInOutline, outsideFigures, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle, type WordDrawing } from "@quilto/engine";
 import {
   BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, giveCopy, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
@@ -12,10 +12,11 @@ const FRAMED: PhotoFrame = { kind: "framed", width: 14, color: [0, 1, 0, 1] };
 const FILM: PhotoFrame = { kind: "film", width: 14 };
 const STAMP: PhotoFrame = { kind: "stamp", width: 10 };
 const TAPE: PhotoFrame = { kind: "tape", width: 10, color: [0, 1, 0, 1] };
+const MAGNET: PhotoFrame = { kind: "magnet", width: 10, color: [0, 1, 0, 1] };
 const TORN: PhotoFrame = { kind: "torn", width: 10 };
 /** The background shows through these. */
 const GAPS: ReadonlySet<string> = new Set(["double", "film", "stamp", "tape", "torn"]);
-const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, TORN];
+const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, MAGNET, TORN];
 const LIGHT: Collage["background"] = [1, 1, 1, 1];
 
 function show(
@@ -103,6 +104,35 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           const expected = 255 * (1 - 0.8 * shape(...turned(x + 0.5 - 100, y + 0.5 - 100 - drawn.distance * scale)));
           expectNear(pixels[(y * 200 + x) * 4]!, expected, 1.5, `${width} x ${height}, radius ${cornerRadius}, turned ${angle}: pixel ${x},${y}`);
         }
+      }
+    }
+  },
+
+  async "a print that lies on something is lit from the upper left, touches it, and curls up at one lower corner"() {
+    const [side, width, height] = [300, 120, 90];
+    const shadow = { strength: 0.5, softness: 20, distance: 6, lying: true } as const;
+    for (const angle of [-5, 5]) for (const scale of [1, 2]) {
+      const stage = openStage(side, side);
+      await stage.set("photo-0", plain(RED));
+      stage.renderer.setView({ scale, offsetX: 0, offsetY: 0 });
+      const [wide, tall] = [width / scale, height / scale], canvas = { width: side / scale, height: side / scale };
+      const own = { ...shadow, softness: shadow.softness / scale, distance: shadow.distance / scale };
+      const pixels = show(stage, { shadow: own, frame: { ...PRINT, width: 6 / scale } }, [(canvas.width - wide) / 2, (canvas.height - tall) / 2, wide, tall], { canvas }, [angle]);
+      const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+      /** So far right and down from the middle, along the print's sides. How dark it is, up to 255. */
+      const darkness = (right: number, down: number) => 255 - pixels[(Math.round(side / 2 + right * sin + down * cos) * side + Math.round(side / 2 + right * cos - down * sin)) * 4]!;
+      const name = `turned ${angle}, at ${scale}`;
+      const [left, up] = [-width / 2, -height / 2];
+      if (darkness(0, -up + 3) < darkness(0, up - 3) + 25) throw new Error(`${name}: below it is ${darkness(0, -up + 3)}, above ${darkness(0, up - 3)}`);
+      if (darkness(-left + 3, 0) < darkness(left - 3, 0) + 15) throw new Error(`${name}: at the right it is ${darkness(-left + 3, 0)}, at the left ${darkness(left - 3, 0)}`);
+      // Straight below, the corner that curls up throws its shadow farther than the one that lies.
+      const raised = angle > 0 ? 1 : -1, far = 16;
+      const [under, beside] = [darkness(raised * width * 0.44, -up + far), darkness(-raised * width * 0.44, -up + far)];
+      if (under < beside + 3) throw new Error(`${name}: under the raised corner it is ${under}, under the other ${beside}`);
+      const { reach } = photoShadow(wide, tall, own);
+      for (let i = 0; i < side; i++) for (const [x, y] of [[i, 0], [i, side - 1], [0, i], [side - 1, i]] as const) {
+        const past = Math.max(Math.abs((x - side / 2) * cos + (y - side / 2) * sin) - width / 2, Math.abs((y - side / 2) * cos - (x - side / 2) * sin) - height / 2);
+        if (past > reach * scale && pixels[(y * side + x) * 4] !== 255) throw new Error(`${name}: ${x},${y} is shaded, ${past} pixels away`);
       }
     }
   },
@@ -332,6 +362,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
       expectNear(tape.findIndex(isTape) / 10, edge * 0.26, 1.6, "where the tape begins");
       if (!tape.slice(Math.ceil((edge * 2 + 1.5) * 10)).every(([red, green]) => red > 250 && green < 5)) throw new Error("something covers the photo below the tape");
       expectEqual(isBackground(along(TAPE, 200, 140, angle, [12, edge / 2], [14, edge / 2])[200]!), true, "the background beside the tape");
+      const underMagnet = along(MAGNET, 200, 140, angle, [100, -4], [100, 36]), paper = photoArea(200, 140, 0, MAGNET, "rectangle").x;
+      if (!underMagnet.some(isTape)) throw new Error(`no magnet turned ${angle}`);
+      if (!underMagnet.slice(0, 30).every((color) => isBackground(color) || color.every((value) => value > 200))) throw new Error("the magnet reaches past its paper");
+      if (!underMagnet.slice(Math.ceil((4 + paper * 3 + 1.5) * 10)).every(([red, green]) => red! > 250 && green! < 5)) throw new Error("the magnet reaches over the photo");
       if (changesIn(along(TORN, 200, 140, angle, [4, 3], [196, 3])) < 6) throw new Error(`the torn edge turned ${angle} is straight`);
     }
     for (const outline of ["circle", "hexagon"] as const) {
@@ -476,6 +510,27 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "each photo keeps the color of its magnet wherever it lies, until one is chosen for all"() {
+    const stage = openStage(400, 100);
+    const names = Array.from({ length: 12 }, (_, i) => `photo ${i}`);
+    for (const id of names) await stage.set(id, plain(RED));
+    /** The colors at the magnets, by photo. */
+    const colors = (frame: PhotoFrame, shown: readonly string[]) => {
+      const pixels = show(stage, { frame }, shown.flatMap((_, i) => [(i % 12) * 33, 0, 32, 90]), {}, undefined, [...shown]);
+      return new Map(shown.map((id, i) => {
+        const { x } = photoArea(32, 90, 0, frame, "rectangle");
+        const at = (Math.floor(x * 1.9) * 400 + i * 33 + 16) * 4;
+        return [id, pixels.slice(at, at + 3).join()] as const;
+      }));
+    };
+    const mixed: PhotoFrame = { kind: "magnet", width: 80 };
+    const before = colors(mixed, names);
+    if (new Set(before.values()).size < 3) throw new Error(`the magnets have only the colors ${[...new Set(before.values())].join(" and ")}`);
+    const after = colors(mixed, [...names].reverse());
+    for (const id of names) expectEqual(after.get(id), before.get(id), `the magnet of ${id}`);
+    expectEqual(new Set(colors({ ...mixed, color: [0, 0, 1, 1] }, names).values()).size, 1, "colors when one is chosen");
+  },
+
   async "a photo shown whole goes past its frame and the canvas, and its frame and shadow stay at its tile"() {
     const stage = openStage(200, 200);
     await stage.set("photo-0", photo(64, 64, (x) => (x % 32 < 16 ? RED : BLUE)), { width: 64, height: 64 });
@@ -599,5 +654,45 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     await loseAndRestore(stage, () => stage.renderer.prepareSharperCopies());
     await lost;
     expectSame(show(stage, {}, placements), expected);
+  },
+
+  async "a word that a font drew cuts photos exactly along its map, also zoomed, with an edge, and after a lost context"() {
+    const stage = openStage(240, 180);
+    await stage.set("photo-0", plain(RED));
+    // A ring and a dot above it, in a box that the map fills to its very edge.
+    const [columns, lines] = [60, 80];
+    const words = [0, 6].map((over) => drawingFrom({ columns, lines, distances: Float32Array.from({ length: columns * lines }, (_, i) => {
+      const [x, y] = [i % columns + 0.5, Math.floor(i / columns) + 0.5];
+      return Math.min(Math.abs(Math.hypot(x - 30, y - 50) - 22) - 8, Math.hypot(x - 30 - over, y - 8) - 8);
+    }) }));
+    const check = (drawn: WordDrawing, scale: number, edge: number) => {
+      const collage = collageOf(200, 160, { background: LIGHT, layout: { kind: "shape", form: "letters", words: "\u0995", drawn }, ...(edge > 0 && { photoStyle: { frame: { kind: "border", width: 1, edge, color: [0, 1, 0, 1] } } }) });
+      stage.renderer.setView({ scale, offsetX: 7, offsetY: 5 });
+      stage.renderer.setCollage(collage, ["photo-0"], Float32Array.of(0, 0, 200, 160));
+      const pixels = stage.pixels(), figures = figuresOf(collage)!;
+      let cut = 0;
+      for (let y = 6; y < Math.min(180, 160 * scale + 4); y++) for (let x = 8; x < Math.min(240, 200 * scale + 6); x++) {
+        const outside = outsideFigures(figures, (x + 0.5 - 7) / scale, (y + 0.5 - 5) / scale) * scale;
+        const covered = Math.min(1, Math.max(0, 0.5 - outside));
+        if (covered > 0 && covered < 1) cut++;
+        // With an edge, green is there from the outline inward.
+        const at = (y * 240 + x) * 4, [red, green] = [pixels[at]!, pixels[at + 1]!];
+        const isEdge = edge > 0 && outside > -edge * scale + 1, isPhoto = edge === 0 || outside < -edge * scale - 1;
+        if (!isEdge && !isPhoto) continue;
+        expectNear(isEdge ? red : green, 255 * (1 - covered), 4, `at ${x}, ${y} with scale ${scale}`);
+        expectNear(isEdge ? green : red, 255, 4, `at ${x}, ${y} with scale ${scale}`);
+      }
+      if (cut < 100) throw new Error("no outline to be seen");
+    };
+    for (const scale of [0.5, 1, 1.3]) for (const edge of [0, 6]) check(words[0]!, scale, edge);
+    check(words[1]!, 1, 0);
+    await loseAndRestore(stage);
+    await stage.set("photo-0", plain(RED));
+    check(words[1]!, 1, 0);
+    // Letters with parts of their own have nothing of it left.
+    const plainLetters = collageOf(200, 160, { background: LIGHT, layout: { kind: "shape", form: "letters", words: "I" } });
+    stage.renderer.setCollage(plainLetters, ["photo-0"], Float32Array.of(0, 0, 200, 160));
+    const pixels = stage.pixels(), figures = figuresOf(plainLetters)!;
+    for (const [x, y] of [[100, 80], [60, 80], [140, 40]] as const) expectPixel(stage, pixels, x + 7, y + 5, outsideFigures(figures, x, y) < 0 ? RED : WHITE);
   },
 };

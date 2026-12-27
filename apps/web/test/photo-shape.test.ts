@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { photoShape } from "../src/photo-shape.ts";
+import { canHaveShape, photoShape } from "../src/photo-shape.ts";
 
 const shapeOf = (...parts: string[]) => {
   const bytes = Uint8Array.from(Buffer.from(parts.join("").replaceAll(" ", ""), "hex"));
@@ -43,6 +43,15 @@ describe("photoShape", () => {
     expect(shapeOf(png, gamma, "00000000 49444154")).toEqual({ width: 640, height: 480 });
     expect(shapeOf(png, gamma, "00000000 65584966 00000000 00000000 49444154")).toBeUndefined();
     expect(shapeOf(png, gamma)).toBeUndefined();
+  });
+
+  test("a picture that doesn't tell its shape can have any, one that does only its own, and other files have none", () => {
+    const can = (file: string, width = 640, height = 480) => canHaveShape(new DataView(Uint8Array.from(Buffer.from(file.replaceAll(" ", ""), "hex")).buffer), { width, height });
+    const png = "89504e470d0a1a0a 0000000d 49484452 00000280 000001e0 0806000000 00000000";
+    expect([can(`${png} 00000000 49444154`), can(`${png} 00000000 49444154`, 480, 640)]).toEqual([true, false]);
+    expect(can(`${png} 00000000 65584966 00000000 00000000 49444154`, 480, 640)).toBe(true); // As Safari and iPhones write them.
+    for (const start of ["52494646 0a000000 57454250", "00000018 66747970 68656963", "474946383961"]) expect(can(start)).toBe(true);
+    for (const other of ["", "00", "6e6f2070686f746f", "52494646 0a000000 57415645"]) expect(can(other)).toBe(false);
   });
 
   test("nothing for other files, empty photos, and files that end or break off early", () => {

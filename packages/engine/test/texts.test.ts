@@ -147,6 +147,9 @@ describe("the collage's title", () => {
     expect(parseTexts([title, top])).toEqual({ texts: [title, top], problems: [] });
     const { withShadow: _, ...older } = top;
     expect(parseTexts([older]).texts).toEqual([older]);
+    const chosen: CollageText = { ...older, followsBackground: false };
+    expect(parseTexts([chosen]).texts).toEqual([chosen]);
+    expect(changeText([chosen], "b", { size: 0.2 })[0]).toHaveProperty("followsBackground", false);
     const others = [{ ...title, titleAt: "bottom" }, { ...title, id: "c", titleAt: "top" }];
     expect(parseTexts([top, ...others])).toEqual({ texts: [top, ...others], problems: [] });
     expect(parseTexts([{ ...title, titleAt: "left" }]).texts).toEqual([]);
@@ -156,6 +159,15 @@ describe("the collage's title", () => {
   it("has no shadow of its own any more once it doesn't follow the background", () => {
     expect(changeText([top], "b", { followsBackground: undefined })[0]).not.toHaveProperty("withShadow");
     expect(changeText([top], "b", { size: 0.2 })[0]).toHaveProperty("withShadow", true);
+  });
+
+  it("keeps written down whether its color was chosen or only what is behind it", () => {
+    const { withShadow: _, ...older } = top;
+    const bare: CollageText = { ...older, followsBackground: false, hasUsualColor: true };
+    expect(parseTexts([bare]).texts).toEqual([bare]);
+    expect(changeText([bare], "b", { size: 0.2 })[0]).toHaveProperty("hasUsualColor", true);
+    expect(changeText([bare], "b", { color: [1, 0, 0, 1], followsBackground: false })[0]).not.toHaveProperty("hasUsualColor");
+    expect(parseTexts([{ ...title, hasUsualColor: true }, { ...older, id: "c", hasUsualColor: "yes" }]).texts).toEqual([title, { ...older, id: "c" }]);
   });
 
   it("stays the title until that is taken away", () => {

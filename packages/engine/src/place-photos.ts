@@ -1,14 +1,18 @@
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
-import type { Collage, Layout, Photo, Placements, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
+import type { Collage, Layout, Photo, Placements, ShapeLayout, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
 import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
-import { placesInShape, usableOrder } from "./photo-shape.ts";
+import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
+import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
+import { visiblePhotoStyle } from "./photo-style.ts";
+import { layPrints } from "./prints.ts";
 import { scatterPhotos } from "./scatter.ts";
+import { placeStrips, placeStripsInRows } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
@@ -29,8 +33,24 @@ export function placeLayout(photos: readonly Photo[], collage: Collage): TilePla
   return { photoIds: photos.map((photo) => photo.id), placements, angles };
 }
 
+/** Like `placeLayout`, but it pauses after each small part of a shape, the only layout that takes long with few photos. So the page doesn't stop for it. */
+export function* placeLayoutInSteps(photos: readonly Photo[], collage: Collage): Generator<undefined, TilePlacements> {
+  if (collage.layout.kind !== "shape") return placeLayout(photos, collage);
+  const places = yield* stepsInShape(photos, collage.layout, areaForPhotos(collage), lengthOrZero(collage.gap));
+  return { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) };
+}
+
+function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: number): Float32Array {
+  const placements = new Float32Array(count * 4);
+  usableOrder(order, count).forEach((photo, i) => {
+    const place = places[i];
+    if (place) placements.set([place.x, place.y, place.width, place.height], photo * 4);
+  });
+  return placements;
+}
+
 /** The canvas without its margin and the strips for texts. */
-export function areaForPhotos({ canvas, margin: asked, titleRoom }: Collage): Area {
+export function areaForPhotos({ canvas, margin: asked, titleRoom }: Pick<Collage, "canvas" | "margin" | "titleRoom">): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
   const { top, bottom } = stripsOf(titleRoom);
@@ -53,14 +73,25 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
  * pauses after each part. What is found stays for the next search and for layouts, as long as it is about the same photos.
  */
 export function* largeSizesFor(photos: readonly Photo[], collage: Collage): Generator<undefined, readonly number[]> {
-  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage)) : [0];
+  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage, photos.length)) : [0];
+}
+
+/** The space can change this much, up or down, before a fit means nothing. So a slider for the margin doesn't end it at once. */
+const MOST_OTHER_SHAPE = 1.2;
+
+function fitted(area: Area, { layout, margin }: Collage, count: number): Area {
+  if (!("fit" in layout) || !layout.fit || !(margin > 0)) return area; // Without a margin, the photos are meant to reach the edges.
+  const { photos, shape, width, height } = layout.fit;
+  if (photos !== count || !(width > 0 && width <= 1 && height > 0 && height <= 1) || !(Math.abs(Math.log(area.width / area.height / shape)) <= Math.log(MOST_OTHER_SHAPE))) return area;
+  return { x: area.x + (area.width * (1 - width)) / 2, y: area.y + (area.height * (1 - height)) / 2, width: area.width * width, height: area.height * height };
 }
 
 /** `shape` is the width over height that the photos are arranged for, and `untitledShape` what it would be without a title. */
-function roomFor(collage: Collage) {
+function roomFor(collage: Collage, count: number) {
   const shapeOf = ({ width, height }: Area) => arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
-  const area = areaForPhotos(collage);
-  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(areaForPhotos({ ...collage, titleRoom: undefined })) : shapeOf(area) };
+  const untitled = areaForPhotos({ ...collage, titleRoom: undefined });
+  const area = fitted(areaForPhotos(collage), collage, count);
+  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(fitted(untitled, collage, count)) : shapeOf(area) };
 }
 
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
@@ -68,28 +99,28 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const placements = new Float32Array(count * 4);
   if (count === 0) return { placements };
 
-  const room = roomFor(collage);
+  const room = roomFor(collage, count);
   const { x: margin, y: top, width, height, shape } = room;
   const requestedGap = lengthOrZero(collage.gap);
 
   const { layout, titleRoom } = collage;
   if (layout.kind === "photomosaic") return placeLayout(photos, collage);
   if (layout.kind === "shape") {
-    const places = placesInShape(photos, layout, { x: margin, y: top, width, height }, requestedGap);
-    usableOrder(layout.order, count).forEach((photo, i) => {
-      const place = places[i];
-      if (place) placements.set([place.x, place.y, place.width, place.height], photo * 4);
-    });
-    return { placements };
+    return { placements: byPhoto(placesInShape(photos, layout, { x: margin, y: top, width, height }, requestedGap), layout, count) };
   }
   if (layout.kind === "honeycomb" || layout.kind === "circles") {
-    return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
+    return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap, layout.isCentered) };
   }
   if (layout.kind !== "grid") {
     if (layout.kind === "scatter") {
       const strips = stripsOf(titleRoom);
       const edgeOf = (strip: TitleStrip | undefined, edge: number) => (strip?.keepsCornersOut && strip.height > 0 ? edge : undefined);
-      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => scatterPhotos(photos, shape, margin, top + above, width, height - above - below));
+      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => {
+        if (!layout.prints) return scatterPhotos(photos, shape, margin, top + above, width, height - above - below);
+        const [y, tall] = [top + above, height - above - below];
+        const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, shape)), count, margin, y, width, tall, 0);
+        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, inRows);
+      });
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
       : layout.kind === "feature" ? featureInPlaces(photos, layout, room)
@@ -97,27 +128,46 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
+  if (layout.strips === "rows") return { placements: placeStripsInRows(photos, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips) {
+    const isBalanced = layout.strips === "reels";
+    return { placements: placeStrips(photos, isBalanced ? "film" : layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap, isBalanced) };
+  }
+
+  let wide = new Set(layout.wide?.filter((photo) => photo < count));
   const requested = layout.columns;
+  // For the number of columns, a wide photo is two beside each other.
+  const halves = wide.size > 0 ? photos.flatMap((photo, i) => (wide.has(i) ? [{ ...photo, width: photo.width / 2 }, { ...photo, width: photo.width / 2 }] : [photo])) : photos;
   const columns =
     typeof requested === "number" && requested >= 1
-      ? Math.min(Math.floor(requested), count)
-      : bestColumns(photos, width, height, requestedGap);
+      ? Math.min(Math.floor(requested), halves.length)
+      : bestColumns(halves, width, height, requestedGap);
 
-  const rows = Math.ceil(count / columns);
+  if (columns === 1) wide = new Set(); // One place is as wide as the grid then.
+  const places = photos.length + wide.size;
+  const rows = Math.ceil(places / columns);
   const gap = fittingGap(requestedGap, width, height, columns, rows);
   const cellHeight = (height - gap * (rows - 1)) / rows;
 
-  let index = 0;
-  for (let row = 0; row < rows; row++) {
-    const rowCount = photosInRow(row, rows, columns, count);
-    const rowEnd = index + rowCount;
-    const cellWidth = (width - gap * (rowCount - 1)) / rowCount;
-    const y = top + row * (cellHeight + gap);
-    for (let column = 0; index < rowEnd; column++, index++) {
-      placements[index * 4] = margin + column * (cellWidth + gap);
-      placements[index * 4 + 1] = y;
-      placements[index * 4 + 2] = cellWidth;
-      placements[index * 4 + 3] = cellHeight;
+  const left = photos.map((_, i) => i);
+  for (let row = 0; row < rows && left.length > 0; row++) {
+    const across = row === rows - 1 ? Infinity : photosInRow(row, rows, columns, places);
+    const inRow: number[] = [];
+    let used = 0;
+    while (used < across && left.length > 0) {
+      // Where only one place is left in the row, the next photo that needs no more goes before the wide one.
+      const next = wide.has(left[0]!) && across - used < 2 && used > 0 ? left.findIndex((i) => !wide.has(i)) : 0;
+      if (next < 0) break;
+      const [photo] = left.splice(next, 1) as [number];
+      inRow.push(photo);
+      used += wide.has(photo) ? 2 : 1;
+    }
+    const cellWidth = (width - gap * (used - 1)) / used;
+    let at = 0;
+    for (const photo of inRow) {
+      const across = wide.has(photo) ? 2 : 1;
+      placements.set([margin + at * (cellWidth + gap), top + row * (cellHeight + gap), cellWidth * across + gap * (across - 1), cellHeight], photo * 4);
+      at += across;
     }
   }
   return { placements };

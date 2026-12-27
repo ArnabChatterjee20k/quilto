@@ -1,4 +1,4 @@
-import { cornerRadiusOf, coverCrop, outlineOf, photoArea, stripUnder, visiblePhotoStyle } from "@quilto/engine";
+import { cornerRadiusOf, coverCrop, outlineOf, photoArea, stripUnder, visiblePhotoStyle, wholeCanvas } from "@quilto/engine";
 import type { Picture, PictureSize } from "./picture.ts";
 
 /** Collages with few photos stay as large as they always were. */
@@ -23,7 +23,7 @@ export interface ZoomSize {
 
 /** How large a picture has to be, so that one can zoom in on its small photos. Never larger than most of their files are worth. */
 export function sizeToZoomIn({ collage, photos, placements, crops }: Pick<Picture, "collage" | "placements" | "crops"> & { readonly photos: readonly PictureSize[] }): ZoomSize {
-  const [cornerRadius, outline, { frame }, { canvas }] = [cornerRadiusOf(collage), outlineOf(collage), visiblePhotoStyle(collage.photoStyle), collage];
+  const [cornerRadius, outline, { frame }, canvas] = [cornerRadiusOf(collage), outlineOf(collage), visiblePhotoStyle(collage.photoStyle), wholeCanvas(collage)];
   const [widths, scales] = [new Float64Array(photos.length), new Float64Array(photos.length)];
   photos.forEach((photo, i) => {
     const { width, height } = photoArea(placements[i * 4 + 2]!, placements[i * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, i));

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
-import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
-import { collageFrom, gapFor, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageText, Layout, Photo, TilePlacements, ShapeLayout } from "@quilto/engine";
+import { collageFrom, gapFor, insideOf, largeInFront, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos, withShapeOrder } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -321,9 +321,9 @@ describe("layout places", () => {
   it("starts Freeform from the old places, and keeps none once something was moved by hand", async () => {
     const { opened } = await openAgain(choices, olderPlaces);
     const editing = createEditing(choices, () => {});
-    const freeform = createFreeform(editing, opened, { photos: library, photosOf: () => library, collage: collageFrom(choices, 5), view: { scale: 1, offsetX: 0, offsetY: 0 }, windowWidth: 1000 });
+    const freeform = createFreeform(editing, opened, { photos: library, photosOf: () => library, missingIn: () => [], collage: collageFrom(choices, 5), view: { scale: 1, offsetX: 0, offsetY: 0 }, windowWidth: 1000 });
     freeform.start();
-    expect(freeform.arrangement).toEqual(arrangementFrom(library, older, { width: 2400, height: 1600 }, new Float32Array(5)));
+    expect(freeform.arrangement).toMatchObject(arrangementFrom(library, older, { width: 2400, height: 1600 }, new Float32Array(5)));
     expect(opened.toKeep(library, editing.choices)).toEqual(olderPlaces);
     freeform.nudge("photo-0", { x: 1, y: 0 }, false);
     expect(opened.toKeep(library, editing.choices)).toBeUndefined();
@@ -387,4 +387,56 @@ describe("layout places", () => {
       expect(length).toBeLessThan(80_000);
     }
   });
+});
+
+it("prepares the places in a shape a little at a time, and they are the same ones", () => {
+  const places = createLayoutPlaces();
+  for (const form of ["heart", "letters"] as const) {
+    const shape: CollageChoices = { ...choices, layout: { kind: "shape", form } };
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1));
+    let [calls, longest] = [0, 0];
+    for (let isDone = false; !isDone; calls++) {
+      const before = now;
+      isDone = places.prepare(inPlaces(shape), shape);
+      longest = Math.max(longest, now - before);
+    }
+    expect(longest).toBeLessThan(12);
+    expect(calls).toBeGreaterThan(10);
+    now = 0;
+    expect(places.place(inPlaces(shape), shape)).toEqual(today(shape));
+    expect(now).toBe(0); // Nothing was left to calculate.
+    clock.mockRestore();
+  }
+  expect(places.prepare(inPlaces(choices), choices)).toBe(true);
+});
+
+it("leaves every photo of a shape in its row while the edge around it gets wider and narrower again", () => {
+  for (const [count, words] of [[300, "2027"], [300, "MAMA"], [1000, "2027"], [60, "A&B"]] as const) {
+    const photos = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: i % 3 ? 4 : 3, height: i % 3 ? 3 : 4 }));
+    const places = createLayoutPlaces(), start: CollageChoices = { ...startingChoices, size: "Post 4:5", photoIds: photos.map(({ id }) => id), layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true }, margin: 35 };
+    /** Where the middles are, as a part of all that the photos take. */
+    const seenFrom = (choices: CollageChoices) => {
+      const { placements } = places.place(photos, choices), at = (side: number) => photos.map((_, i) => placements[i * 4 + side]!);
+      const [x, y, width, height] = [at(0), at(1), at(2), at(3)];
+      const [left, top] = [Math.min(...x), Math.min(...y)], [right, bottom] = [Math.max(...x.map((from, i) => from + width[i]!)), Math.max(...y.map((from, i) => from + height[i]!))];
+      return photos.map((_, i) => ({ x: (x[i]! + width[i]! / 2 - left) / (right - left), y: (y[i]! + height[i]! / 2 - top) / (bottom - top), width: width[i]! / (right - left) }));
+    };
+    const before = seenFrom(start);
+    let now = start;
+    for (const margin of [36, 50, 70, 120, 70]) {
+      now = withShapeOrder({ ...now, margin }, now, () => photos);
+      seenFrom(now).forEach(({ x, y }, i) => expect(Math.hypot(x - before[i]!.x, y - before[i]!.y), `${words}, ${margin}, photo ${i}`).toBeLessThan(before[i]!.width / 2));
+      // The same after it was kept, or with Undo.
+      expect(createLayoutPlaces().place(photos, JSON.parse(JSON.stringify(now)) as CollageChoices)).toEqual(places.place(photos, now));
+    }
+    // The widest gap is what the thinner strokes of the smaller space bear, about as if they were measured there.
+    const { rowsFor: _, ...measured } = now.layout as ShapeLayout & { rowsFor: unknown };
+    const [kept, exact] = [now.layout as ShapeLayout, measured].map((layout) => mostSpacing({ ...now, layout }, count).gap);
+    expect(Math.abs(kept! - exact!)).toBeLessThanOrEqual(1);
+    expect(withShapeOrder({ ...now, margin: 35 }, now, () => photos)).toEqual(start); // Nothing of it is left.
+    const other = withShapeOrder({ ...now, layout: { ...now.layout, words: "51" } as CollageChoices["layout"] }, now, () => photos);
+    expect(other.layout).not.toHaveProperty("rowsFor");
+    expect(withShapeOrder({ ...now, size: "Square" }, now, () => photos).layout).not.toHaveProperty("rowsFor");
+  }
 });

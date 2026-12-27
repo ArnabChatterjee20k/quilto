@@ -28,7 +28,8 @@ jobs:
       matrix:
         include:
           - { name: pixels, run: "npm run check:pixels -w @quilto/renderer" }
-          - { name: pictures, run: "npm run check:pictures -w @quilto/web" }
+          - { name: pictures 1, run: "npm run check:pictures -w @quilto/web -- --part=1/2" }
+          - { name: pictures 2, run: "npm run check:pictures -w @quilto/web -- --part=2/2" }
           - { name: bench, run: "npm run bench -w @quilto/web" }
     name: browser (${{ matrix.name }})
     steps:
@@ -47,7 +48,7 @@ jobs:
   # The browser tests, split over machines so that they stay well within the time limit.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: { shard: [1, 2, 3, 4, 5] }

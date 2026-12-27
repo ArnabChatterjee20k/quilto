@@ -19,7 +19,7 @@ const takeAway = (page: Page) => page.context().route(/picture-worker/, (route) 
 /** The page that is open stays the one of before. */
 const publishAnother = (page: Page) => page.route("/", async (route) => {
   if (route.request().resourceType() === "document") return route.continue();
-  const response = await route.fetch();
+  const response = await route.fetch({ maxRetries: 3 });
   await route.fulfill({ response, body: (await response.text()).replace(/(<script type="module"[^>]* src="[^"]*index-)[\w-]+/, "$1NEWERONE") });
 });
 
@@ -103,6 +103,7 @@ test("after Back to a page of an earlier version, the collage is only one press 
   const message = page.locator("#new-version");
   await expect(message).toBeVisible();
   await expect(page.locator("#kept-note")).toBeHidden();
+  await expect(page.locator("#not-loaded")).toBeHidden(); // Nor is it the connection.
   await page.screenshot({ path: test.info().outputPath("new-version.png") });
   await page.context().unroute(/keeping-worker/);
   await message.getByRole("button", { name: "Load again" }).click();
@@ -188,7 +189,10 @@ async function watchMessages(page: Page): Promise<() => Promise<string[][]>> {
     look();
     Object.assign(window, { seenMessages: seen });
   });
-  return () => page.evaluate(() => (window as unknown as { seenMessages: string[][] }).seenMessages);
+  return () => page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); // What just changed shows in the next frame.
+    return (window as unknown as { seenMessages: string[][] }).seenMessages;
+  });
 }
 
 for (const fails of ["once", "each time"] as const) test(`while another version is there, a picture whose worker stops ${fails} has one message at a time`, async ({ page }) => {
@@ -200,8 +204,10 @@ for (const fails of ["once", "each time"] as const) test(`while another version 
     const asked = fetch(self.origin + "/may-it-crash").then((answer) => answer.text());
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
     FileSystemFileHandle.prototype.createSyncAccessHandle = async function () {
-      if (await asked === "yes") setTimeout(() => { throw new Error("crash"); }, 20);
-      return open.call(this);
+      const handle = await open.call(this);
+      if (await asked !== "yes") return handle;
+      setTimeout(() => { throw new Error("crash"); }, 20);
+      return new Promise(() => {}); // Or a small picture is saved before the crash.
     };
   }`);
   const seenMessages = await watchMessages(page);
@@ -261,18 +267,22 @@ test("on a small phone with large text, the message about the photomosaic waits 
 });
 
 test("a missing file of the worker is told at once, without trying other sizes", async ({ page }) => {
+  // Others are started meanwhile, for the previews.
+  await page.addInitScript(() => {
+    const started: string[] = [];
+    Object.assign(window, { started, Worker: class extends Worker { constructor(url: string | URL, options?: WorkerOptions) { super(url, options); started.push(options?.name ?? ""); } } });
+  });
+  const started = () => page.evaluate(() => (window as unknown as { started: string[] }).started.filter((name) => name === "picture-worker").length);
   await page.context().route(/quilto_imaging/, (route) => route.fulfill({ status: 404, body: "" }));
   await addPhotos(page);
-  let started = 0;
-  page.on("worker", (worker) => void (started += Number(worker.url().startsWith("blob:"))));
   await save(page);
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.");
-  expect(started).toBe(0);
+  expect(await started()).toBe(0);
   await publishAnother(page);
   await save(page);
   await expect(page.locator("#new-version span")).toHaveText(failed);
   await expect(page.locator("#saving-result")).toBeHidden();
-  expect(started).toBe(0);
+  expect(await started()).toBe(0);
 });
 
 test("an open page of an older version still saves and makes a photomosaic", async ({ page }) => {

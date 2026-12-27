@@ -2,19 +2,27 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import { isSame, largeSizeLimits } from "@quilto/engine";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
+import { createAdjustPanel } from "./adjust-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { writeOnButton } from "./button-words.ts";
-import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, photomosaicIn, shapeIn, sizeName } from "./collage-choices.ts";
+import { largeInFront, photomosaicIn, shapeIn, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
-import { styleInWords } from "./photo-style-choices.ts";
+import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import type { FrameWords } from "./frame-kinds.ts";
+import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
+import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { setText } from "./set-text.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
+import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
+import type { NumberField } from "./typed-number.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
 /** The keys that move a slider. */
@@ -30,8 +38,8 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   mosaic: { name: "Patchwork", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "Large photos", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
-  honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
-  circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
+  honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb", isCentered: true }) },
+  circles: { name: "Circles", withCount: () => ({ kind: "circles", isCentered: true }) },
   shape: { name: "Shape", withCount: shapeToStart },
   // Which photo they form is up to the panel, which has the photos.
   photomosaic: { name: "Photomosaic", withCount: () => ({ kind: "photomosaic", photoId: "", seed: 1, likeness: 0, gap: 0, corners: 0, lockedAt: {} }) },
@@ -47,6 +55,12 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field of these words on the frame around the collage. */
+  typeOnFrame(id: FrameWords["id"]): void;
+  /** Opens the field for the number or letters that photos form. */
+  writeLetters(): void;
+  /** As its button in Layout does. */
+  startPhotomosaic(): void;
 }
 
 /** What the layout made of the choices. */
@@ -56,6 +70,8 @@ export interface DrawnLayout {
   readonly photoCount: number;
   readonly placements: Placements;
   readonly rowsOrColumns: number;
+  /** The choices have changed since, and the next frame has the new layout. */
+  readonly isOutdated?: boolean;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
   /** Every size of the large photos that there is room for, from small to large, found in parts, because all of it takes longer than a frame. */
@@ -66,16 +82,13 @@ export interface DrawnLayout {
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
 
-/** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
+/** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
-  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel,
+  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, arrowDates: ArrowDates, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void, collageInLight: CollageInLight,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
-  const gap = slider("gap");
-  const margin = slider("margin");
-  const corners = slider("corners");
   const largeAt = document.querySelector<SegmentedControl>("#large-at")!;
   const largeSize = slider("large-size");
   /** The slider goes from one of them to the next, and is at 0 for the usual one. Until they are found, it has the last ones. */
@@ -106,34 +119,49 @@ export function createSettings(
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
     const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
+    onLayout();
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) }));
-  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
+  const startPhotomosaic = () => {
+    editing.change(`${layouts.photomosaic.name} layout`, { layout: photomosaicPanel.layoutToStart(), isFreeform: false, arrangement: freeform.kept });
+    onLayout();
+  };
+  // Strips are a grid too, so it is marked already and sends no change.
+  const leaveStrips = () => {
+    const { layout, isFreeform } = editing.choices;
+    if (isFreeform || layout.kind !== "grid" || !layout.strips) return;
+    editing.change("Grid layout", { layout: layouts.grid.withCount("auto") });
+    onLayout();
+  };
+  const grid = layout.querySelector<HTMLElement>("[value=grid]")!;
+  grid.addEventListener("click", leaveStrips);
+  grid.addEventListener("keydown", ({ key }) => (key === " " || key === "Enter") && leaveStrips());
+  largeAt.addEventListener("valuechange", (event) => {
+    editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) });
+    onLayout();
+  });
+  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas, onLayout);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
-  changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
+  changesInDrags(count, "Rows or columns", (value) => {
+    const { layout } = editing.choices;
+    return { layout: layout.kind === "grid" ? { ...layout, columns: value || "auto" } : layouts[layout.kind].withCount(value || "auto") };
+  });
   changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, largeSizeAt(value)) }));
-  // A photomosaic has its own, so the other layouts keep theirs.
-  changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
-  changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
-  changesInDrags(corners, "Round corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, shownPhotoCount) });
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
-  const shapePanel = createShapePanel(editing, otherCanvas);
-  const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
+  const shapePanel = createShapePanel(editing, otherCanvas, arrowDates);
+  const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
+  const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
+  const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
-  // After the background panel, which fills its section when it opens.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
+  // Last, when the panels have filled their sections, so it moves only once.
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => section.open && showFromTop(section)));
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
 
   function showLayoutInRow(): void {
     scrollInRow(layout, layout.querySelector(`[value=${layout.value}]`)!);
-  }
-
-  function inPhotomosaic(changed: { readonly gap: number } | { readonly corners: number }): Partial<CollageChoices> | undefined {
-    const mosaic = photomosaicIn(editing.choices);
-    return mosaic && { layout: { ...mosaic, ...changed } };
   }
 
   function changesInDrags(control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>): void {
@@ -148,11 +176,11 @@ export function createSettings(
   }
 
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
-  function joinDrags(control: HTMLElement, label: string): void {
+  function joinDrags(control: HTMLElement, label: string | (() => string)): void {
     const startDrag = (key?: string) => {
       heldKey = key;
       isDragging = true;
-      editing.startDrag(label);
+      editing.startDrag(typeof label === "string" ? label : label());
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
@@ -172,12 +200,16 @@ export function createSettings(
   addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
+    typeOnFrame: collageFramePanel.startTyping,
     changesInDrags,
     joinDrags,
-    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
+    writeLetters: () => shapePanel.write(),
+    startPhotomosaic,
+    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, isOutdated, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
-      const { name, counts } = layouts[choices.layout.kind];
+      const { name, counts: usualCounts } = layouts[choices.layout.kind];
+      const counts = choices.layout.kind === "grid" && choices.layout.strips ? "Strips" : usualCounts;
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
       if (layoutInSight !== shownLayout) showLayoutInRow(); // Also the one just pressed, which can be cut by the end of the row.
@@ -185,10 +217,6 @@ export function createSettings(
       sizeSettings.show(choices);
 
       count.hidden = choices.isFreeform || counts === undefined;
-      margin.hidden = choices.isFreeform;
-      // Photos in Scatter overlap, so there is no space between them.
-      const hasGap = !choices.isFreeform && choices.layout.kind !== "scatter";
-      gap.hidden = !hasGap;
       const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout;
       document.querySelector<HTMLElement>("#large-photo")!.hidden = large === undefined;
       // The layout does that when a few photos would lose too much around the middle.
@@ -234,45 +262,40 @@ export function createSettings(
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
-        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
-        countLabel.textContent = counts;
+        const number = isOutdated && chosen !== "auto" ? chosen : drawnCount; // The next press goes on from here.
+        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${number})` : "Auto") : `${number}`;
+        setText(countLabel, counts);
         count.querySelector("ui-slider-thumb")!.ariaLabel = counts;
         if (text !== shownCount) count.format = () => text;
         shownCount = text;
         count.disabled = false; // A disabled slider ignores a new value.
-        const value = chosen === "auto" ? 0 : drawnCount;
+        const value = chosen === "auto" ? 0 : number;
         showWithin(count, value, Math.max(2, Math.min(MOST_ROWS_OR_COLUMNS, Math.floor(photoCount / 2)), value));
         count.disabled = photoCount < 2;
       }
-      const most = mostSpacing(choices, photoCount);
-      const drawnGap = gapFor(choices, photoCount);
-      showWithin(gap, drawnGap, most.gap);
-      showWithin(margin, marginFor(choices), most.margin);
-      const drawnCorners = cornersFor(choices, photoCount);
-      showWithin(corners, drawnCorners, most.corners);
       // Also in Freeform, where photos keep the shape of the layout it started from.
       const mosaic = photomosaicIn(choices);
       const isCut = shapeIn(choices) !== undefined;
       const shape = outline === "hexagon" ? "Hexagons" : outline === "circle" ? "Circles" : undefined;
-      corners.hidden = shape !== undefined;
-      const noCorners = document.querySelector<HTMLElement>("#no-corners")!;
-      noCorners.hidden = shape === undefined;
       shapePanel.show(choices, photoCount);
       document.querySelector<HTMLElement>("#no-shadows-or-frames")!.hidden = !mosaic;
       for (const group of document.querySelectorAll<HTMLElement>(".style-group")) group.hidden = mosaic !== undefined;
-      if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
 
-      summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, space ${drawnGap}` : name);
+      summarize("layout", choices.isFreeform ? "Freeform" : name);
       summarize("size", sizeName(choices.size));
       writeOnButton(showSizeButton, sizeName(choices.size));
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
-      summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : isCut ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle));
-      photoStylePanel.show(choices, placements, shape, isCut);
+      summarize("photo-style", mosaic ? "None" : frameName(choices.photoStyle.frame?.kind));
+      photoStylePanel.show(choices, shape, isCut);
+      adjustPanel.show(choices, photoCount, placements, shape);
+      collageFramePanel.show(choices);
+      lightAndShadowPanel.show(choices);
       backgroundPanel.show(choices);
     },
   };
 }
 
+const frameName = (kind: string = "none") => kind[0]!.toUpperCase() + kind.slice(1);
 const largeIn = (place: unknown, size = 0): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"], ...(size !== 0 && { size }) });
 
 /** The controls can't tell: they are only brought up to date when the collage is drawn. */
@@ -290,7 +313,8 @@ export const layoutWithLarge = (): FeatureLayout => largeIn(lastLarge.at, lastLa
 export function showFromTop(section: HTMLElement): void {
   const panel = section.closest("aside")!;
   const [inside, around] = [section.getBoundingClientRect(), panel.getBoundingClientRect()];
-  const isLow = inside.bottom > around.bottom && inside.top > around.top + around.height / 3;
+  const isCut = inside.bottom > around.bottom;
+  const isLow = isCut && (inside.top > around.top + around.height / 3 || inside.height < around.height * 1.1); // One that just fits is best seen whole.
   if (inside.top < around.top || isLow) panel.scrollTop += inside.top - around.top;
 }
 
@@ -302,16 +326,16 @@ export function scrollInRow(row: HTMLElement, choice: HTMLElement): void {
   else if (after > 0) row.scrollLeft += after;
 }
 
-/** Next to a closed Adjust, what these sliders are set to, so that nobody has to look for a setting that is on. */
+/** Next to a closed Fine-tune, what these sliders are set to, so that nobody has to look for a setting that is on. */
 export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): void {
   const text = changed.length > 2 ? `${changed.length} changed`
     : changed.map(({ children, format, value }) => `${children[0]!.firstElementChild!.textContent} ${typeof format === "function" ? format(value as number) : value}`).join(", ");
   const said = adjust.querySelector("summary > span")!;
-  if (said.textContent !== text) said.textContent = text;
+  setText(said, text);
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */
-export type JoinDrags = (control: HTMLElement, label: string) => void;
+export type JoinDrags = (control: HTMLElement, label: string | (() => string)) => void;
 
 export type Slider = HTMLElementTagNameMap["ui-slider"];
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
@@ -322,7 +346,12 @@ export function slider(id: string): Slider {
 
 /** The current value, next to a section's title. */
 export function summarize(section: string, text: string): void {
-  document.querySelector(`#${section}-summary`)!.textContent = text;
+  setText(document.querySelector(`#${section}-summary`)!, text);
+}
+
+/** The number beside a slider. */
+export function fieldOf(slider: Slider): NumberField {
+  return slider.parentElement!.querySelector("ui-number-input")!;
 }
 
 export function showWithin(control: Slider, value: number, max: number): void {

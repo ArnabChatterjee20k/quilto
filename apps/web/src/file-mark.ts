@@ -17,7 +17,8 @@ export function markOf(file: File): Promise<string> {
   return mark;
 }
 
-async function readMark(file: File): Promise<string> {
+/** The mark of what is in the file now, which can be something else than before. */
+export async function readMark(file: File): Promise<string> {
   const last = Math.max(0, file.size - PLACE_BYTES);
   const places = Array.from({ length: PLACES }, (_, i) => Math.round((last * i) / (PLACES - 1)));
   const bytes = await new Blob(places.map((start) => file.slice(start, start + PLACE_BYTES))).arrayBuffer();

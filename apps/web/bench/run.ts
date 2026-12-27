@@ -3,7 +3,8 @@
  * Give a folder to use your own photos: npm run bench -w @quilto/web -- path/to/photos
  *
  * Imports are also measured without drawing. With software graphics most of a long task is waiting for the picture, so
- * only that shows whether a pause is the app's own.
+ * only that shows whether a pause is the app's own. What misses a target for its tasks is measured twice more, and the middle
+ * one of the three counts.
  *
  * The browser has no window here, and then it often draws with software. To measure your real graphics card, in a
  * visible window: npm run bench:gpu -w @quilto/web
@@ -18,12 +19,18 @@ import { chromium } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
+import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
+import { measureUntilSure } from "./judging.ts";
+import type { Verdict } from "./judging.ts";
+import { calculateReference, drawReference } from "./reference.ts";
+import { timeWords } from "./shape.ts";
 
 const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const SOME_PHOTO_COUNT = 300;
 const CAMERA_PHOTO_COUNT = 24;
+const SOME_MORE_PHOTOS = 20;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
 /** Even, so a slider ends where it began and every press changes the picture. */
 const SLIDER_PRESSES = 16;
@@ -37,9 +44,22 @@ const LAYOUT_TARGET_MS = 50;
 const MOST_HELD_UP_CHANGES = 2;
 const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
+/** Of our own work for one step of moving a photo. A phone is several times slower, and all of it has to fit into a frame. */
+const MOVING_STEP_TARGET_MS = 8;
+/**
+ * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Twelve runs on six machines at GitHub, with five
+ * kinds of processors, gave 0.50 to 0.59 for a frame and 3.8 to 4.7 for the layouts. With the shapes in every photo's shader (#1464), a frame
+ * took 0.59 to 0.77. Raise one only for something that is worth it, and say so.
+ */
+const MOST_FRAME_COST = 0.68;
+const MOST_LAYOUT_COST = 5.3;
+/** In times of the middle one of all layouts, because one that got slower hardly shows in their sum. In 8 runs on two kinds of machines, the slowest took 1.23 times as long. */
+const MOST_FOR_ONE_LAYOUT = 1.5;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
+/** On 10 pages. */
+const PHOTOS_ON_PAGES = 60;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
   <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
@@ -89,27 +109,61 @@ try {
   const workAfter = await processorSeconds();
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
-  const layoutChanges: [layout: string, wallMs: readonly number[]][] = [];
-  await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
+  const drawsInSoftware = isSoftware((await page.evaluate(() => window.rendererStats())).gpuName);
+  const layoutChangeMs: Record<string, ReturnType<typeof summary> & { readonly processorMsOfLongest: number; readonly usualProcessorMs: number }> = {};
+  const longLayoutChanges: string[] = []; // Of all runs, for the end.
+  const layoutVerdicts: Verdict[] = [];
+  let heldUpChanges = 0;
+  let usualLayoutMs = 0; // Of the processor, for one change of each layout.
+  /** The first run is the one that is reported. A single change among hundreds can also be long by chance, so a layout that misses the target is measured twice more. */
+  const measureChanges = async (layout: string, press: () => Promise<readonly number[]>) => {
+    const { runs, verdicts } = await measureUntilSure(async () => {
+      await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
+      const wallMs = await press();
+      const processorMs = processorMsBetween(await stopTracing(), "key-pressed", "change-drawn");
+      if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
+      return { wallMs, processorMs, long: processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS) };
+    }, ({ long }) => ({ [layout]: changesVerdict(long, drawsInSoftware) }));
+    const { wallMs, processorMs, long } = runs[0]!;
+    layoutChangeMs[layout] = { ...summary(wallMs), processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!), usualProcessorMs: summary(processorMs).median };
+    if (!layout.includes("Graffiti")) usualLayoutMs += summary(processorMs).median;
+    if (runs.length === 1) heldUpChanges += long.length;
+    else longLayoutChanges.push(`${layout}: ${runs.map((run) => run.long.map(round).join(" and ") || "none").join(", ")}`);
+    layoutVerdicts.push(verdicts[layout]!);
+  };
   for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Patchwork", undefined]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
-    layoutChanges.push([layout, [
-      ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
+    await measureChanges(layout, async () => [
+      ...(await pressSlider(page, layout === "Scatter" ? "Padding" : "Gap", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
-    ]]);
+    ]);
   }
-  const layoutProcessorMs = processorMsOfChanges(await stopTracing());
-  const longLayoutChanges: number[] = []; // Their processor time.
-  /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
-  const layoutChangeMs = Object.fromEntries(layoutChanges.map(([layout, wallMs]) => {
-    const processorMs = layoutProcessorMs.splice(0, wallMs.length);
-    if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
-    longLayoutChanges.push(...processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS));
-    const times = summary(wallMs);
-    return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
-  }));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click();
+  await page.waitForTimeout(5000); // Until it is loaded and built.
+  await measureChanges("Graffiti's own sliders", async () => { // Each press draws the pattern again.
+    const wallMs: number[] = [];
+    for (const name of ["Strength", "Size", "Turn"]) wallMs.push(...(await pressSlider(page, name, name === "Turn" ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"])));
+    return wallMs;
+  });
+  await page.locator("aside > details > summary", { hasText: "Layout" }).first().click(); // The next ones choose a layout.
+  await page.getByRole("radio", { name: "Grid", exact: true }).click();
+  await measureChanges("Grid with Graffiti on top", async () => [...(await pressSlider(page, "Gap", ["ArrowLeft", "ArrowRight"])), ...(await pressSlider(page, "Columns", ["ArrowRight", "ArrowLeft"]))]);
+  const [firstWord, ...words] = timeWords(PHOTO_COUNT);
+  const longestWordPartMs = Math.max(...words.map(({ longestPartMs }) => longestPartMs));
+  const withGraffiti = { panning: await framesWhile(page, "panning"), zooming: await framesWhile(page, "zooming"), swapping: await dragPhoto(page) };
+  // Everything from here on is without a pattern and with the last layout from above, as before there were patterns, so that all runs can be compared.
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#patterns-on-top label", { hasText: "None" }).click();
+  await page.locator("aside > details > summary", { hasText: "Layout" }).first().click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
+  await page.getByRole("button", { name: "Fit" }).click();
+  await page.waitForTimeout(500);
+  const secondsBefore = (await processorSeconds()).graphics;
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
+  const graphicsMsPerFrame = (((await processorSeconds()).graphics - secondsBefore) * 1000) / (2 * MOVING_FRAMES);
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
   const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
@@ -118,18 +172,45 @@ try {
   await page.close();
   const blankPage = await openPage(BLANK_PAGE);
   const onBlankPage = await framesWhile(blankPage, "panning");
+  const beforeReference = (await processorSeconds()).graphics;
+  await drawReference(blankPage, 2 * MOVING_FRAMES);
+  const reference = { graphicsMsPerFrame: (((await processorSeconds()).graphics - beforeReference) * 1000) / (2 * MOVING_FRAMES), calculatingMs: await calculateReference(blankPage) };
   await blankPage.close();
+  /** In times of what the reference takes, which is about the same on every machine. */
+  const slowestFirst = Object.entries(layoutChangeMs).flatMap(([layout, { usualProcessorMs }]) => (layout.includes("Graffiti") ? [] : [{ layout, ms: usualProcessorMs }])).toSorted((a, b) => b.ms - a.ms);
+  const slowestLayout = slowestFirst[0]!.layout, slowestShare = Math.round((slowestFirst[0]!.ms / slowestFirst[slowestFirst.length >> 1]!.ms) * 100) / 100;
+  const cost = { frame: graphicsMsPerFrame / reference.graphicsMsPerFrame, layoutChanges: usualLayoutMs / reference.calculatingMs };
 
-  const chosen = await traceImport(appUrl, photos.paths, choosePhotos);
-  const dropped = await traceImport(appUrl, photos.paths, dropPhotos);
-  const camera = await traceImport(appUrl, cameraPhotos.paths, choosePhotos);
-  const some = await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos);
-  const withoutDrawing = {
-    [`${photos.paths.length} photos`]: await traceImport(appUrl, photos.paths, choosePhotos, false),
-    [`${Math.min(SOME_PHOTO_COUNT, photos.paths.length)} photos`]: await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos, false),
-    [`${CAMERA_PHOTO_COUNT} 12 MP photos`]: await traceImport(appUrl, cameraPhotos.paths, choosePhotos, false),
+  const withPagesMs = await openPages(appUrl, photos.paths.slice(0, PHOTOS_ON_PAGES));
+  const softwareGraphics = drawsInSoftware;
+  const taskTargets: Record<string, Verdict> = {};
+  /** What counts is the first run, or the middle one of three. All of them are printed at the end. */
+  const repeated: string[] = [];
+  /** `targets` name the parts that have one. */
+  const traceSurely = async <Use>(trace: () => Promise<Use>, targets: Readonly<Record<string, (use: Use) => TaskSummary>>) => {
+    const { runs, verdicts } = await measureUntilSure(trace, (use) => Object.fromEntries(Object.entries(targets).map(([target, part]) => [target, taskVerdict(part(use), softwareGraphics)])));
+    Object.assign(taskTargets, verdicts);
+    const longest = ({ longestTasks: [task], mostProcessorMs }: TaskSummary) => `${task?.wallMs ?? 0} ms (${mostProcessorMs} ms of work)`;
+    if (runs.length > 1) for (const [target, part] of Object.entries(targets)) repeated.push(`${target}: ${runs.map((use) => longest(part(use))).join(", ")}`);
+    return runs;
   };
-  const softwareGraphics = /swiftshader|llvmpipe|software|basic render/i.test(stats.gpuName);
+  const [allPhotos, somePhotos, bigPhotos] = [`${photos.paths.length} photos`, `${Math.min(SOME_PHOTO_COUNT, photos.paths.length)} photos`, `${CAMERA_PHOTO_COUNT} 12 MP photos`];
+  const mainTask = `No main-thread task over ${TASK_TARGET_MS} ms`, ownTask = `No task of our own over ${TASK_TARGET_MS} ms`;
+  const somePaths = photos.paths.slice(0, SOME_PHOTO_COUNT);
+  const whole = (use: TaskSummary) => use, rightAfter = (use: MainThreadUse) => use.rightAfter;
+  const chosen = await traceSurely(() => traceImport(appUrl, photos.paths, choosePhotos), { [`${mainTask}, ${allPhotos} chosen`]: whole, [`${mainTask}, slider right after importing ${allPhotos}`]: rightAfter });
+  const dropped = await traceSurely(() => traceImport(appUrl, photos.paths, dropPhotos), { [`${mainTask}, ${allPhotos} dropped`]: whole });
+  const letters = await traceSurely(() => traceLetters(appUrl, photos.paths), {
+    [`${ownTask} while writing letters made of ${allPhotos}`]: ({ writing }) => writing,
+    [`${ownTask}, Gap slider with such letters`]: ({ gap }) => gap,
+    [`${ownTask}, Padding slider with such letters`]: ({ padding }) => padding,
+    [`${ownTask}, ${SOME_MORE_PHOTOS} more photos in such letters`]: ({ adding }) => adding,
+  });
+  const camera = await traceSurely(() => traceImport(appUrl, cameraPhotos.paths, choosePhotos), { [`${mainTask}, ${bigPhotos}`]: whole, [`${mainTask}, slider right after importing ${bigPhotos}`]: rightAfter });
+  const some = await traceSurely(() => traceImport(appUrl, somePaths, choosePhotos), { [`${mainTask}, slider right after importing ${somePhotos}`]: rightAfter });
+  const withoutDrawing: Record<string, readonly MainThreadUse[]> = {};
+  for (const [name, paths] of [[allPhotos, photos.paths], [somePhotos, somePaths], [bigPhotos, cameraPhotos.paths]] as const)
+    withoutDrawing[name] = await traceSurely(() => traceImport(appUrl, paths, choosePhotos, false), { [`${ownTask}, ${name}`]: whole, [`${ownTask}, slider right after importing ${name}`]: rightAfter });
 
   const results = {
     machine: `${cpus()[0]?.model.trim()}, ${cpus().length} cores`,
@@ -150,40 +231,50 @@ try {
     somePhotos: { photos: Math.min(SOME_PHOTO_COUNT, photos.paths.length), mainThread: some },
     mainThreadWithoutDrawing: withoutDrawing,
     layoutChangeMs,
+    /** All work for a word of photos with people. The page does it in parts. */
+    wordProcessorMs: { first: round(firstWord!.allMs), others: summary(words.map(({ allMs }) => allMs)), longestPartOfFirst: round(firstWord!.longestPartMs), longestPartOfOthers: round(longestWordPartMs) },
+    letters,
+    /** Until the next frame was drawn. Opening a page is meant to take no longer than another layout there. */
+    withPagesMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
+    graphicsMsPerFrame: round(graphicsMsPerFrame),
+    usualLayoutChangesMs: round(usualLayoutMs),
+    reference: { graphicsMsPerFrame: round(reference.graphicsMsPerFrame), calculatingMs: Math.round(reference.calculatingMs * 100) / 100 },
+    cost: { frame: Math.round(cost.frame * 100) / 100, layoutChanges: Math.round(cost.layoutChanges * 100) / 100 },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
+    withGraffitiOnTop: { framesPerSecond: { panning: withGraffiti.panning.perSecond, zooming: withGraffiti.zooming.perSecond }, swappingMs: withGraffiti.swapping },
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
     zoomingWithLocksMs: zoomingWithLocks,
     zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
     textureMb: round(stats.textureBytes / 1e6),
+    finishedBackgroundMb: round(stats.finishedBackgroundBytes / 1e6),
     cameraPhotos: { photos: CAMERA_PHOTO_COUNT, photoSize: cameraPhotos.size, photoFileKb: cameraPhotos.averageKb, mainThread: camera },
   };
   await mkdir(join(root, "bench-results"), { recursive: true });
   await writeFile(join(root, "bench-results", "latest.json"), JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results, null, 2));
 
-  // The machine may stop for a moment. A change that is long by its own work misses the target anywhere, and so do several.
-  const wereHeldUp = softwareGraphics && longLayoutChanges.length <= MOST_HELD_UP_CHANGES && longLayoutChanges.every((processorMs) => processorMs < LAYOUT_TARGET_MS);
   console.log(`\nGraphics: ${stats.gpuName} (${results.graphics})`);
+  if (longLayoutChanges.length > 0) console.log(`\nThe layout changes over ${LAYOUT_TARGET_MS} ms in all three runs, where one missed the target, in ms of work:\n${longLayoutChanges.join("\n")}`);
+  if (repeated.length > 0) console.log(`\nThe longest tasks of all three runs, where one missed a target. The middle one counts:\n${repeated.join("\n")}`);
   // Screens that say 60 are often a little slower, such as 59.94.
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
-    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
-    [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
-    [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
-    [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
-    ...Object.fromEntries(([[`${photos.paths.length} photos`, chosen], [`${SOME_PHOTO_COUNT} photos`, some], ["12 MP photos", camera]] as const).map(
-      ([name, use]) => [`No main-thread task over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)])),
-    ...Object.fromEntries(Object.entries(withoutDrawing).flatMap(([name, use]) => [
-      [`No task of our own over ${TASK_TARGET_MS} ms, ${name}`, taskVerdict(use, softwareGraphics)],
-      [`No task of our own over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)],
-    ])),
+    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: layoutVerdicts.includes("not met") || heldUpChanges > MOST_HELD_UP_CHANGES ? "not met" : layoutVerdicts.includes("not provable here") ? "not provable here" : "met",
+    [`No part over ${TASK_TARGET_MS} ms for letters made of ${PHOTO_COUNT} photos with people`]: Math.max(firstWord!.longestPartMs, longestWordPartMs) < TASK_TARGET_MS ? "met" : "not met",
+    ...taskTargets,
+    [`Moving a photo in Freeform under ${MOVING_STEP_TARGET_MS} ms per step, ${PHOTO_COUNT} photos`]: draggingPhoto.movingInFreeform.median < MOVING_STEP_TARGET_MS ? "met" : "not met",
     [`${FRAMES_PER_SECOND_TARGET} fps while panning and zooming`]:
       softwareGraphics || !reachesTarget(onBlankPage.perSecond) ? "not provable here"
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
+    ...(softwareGraphics && !ownFolder && !options["pixel-ratio"] && { // What they were measured with.
+      [`A frame costs at most ${MOST_FRAME_COST} times the reference: ${results.cost.frame}`]: results.cost.frame <= MOST_FRAME_COST ? "met" : "not met",
+      [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference: ${results.cost.layoutChanges}`]: results.cost.layoutChanges <= MOST_LAYOUT_COST ? "met" : "not met",
+      [`No layout takes more than ${MOST_FOR_ONE_LAYOUT} times as long as the middle one: ${slowestLayout} ${slowestShare}`]: slowestShare <= MOST_FOR_ONE_LAYOUT ? "met" : "not met",
+    }),
   };
 } finally {
   await browser.close();
@@ -195,9 +286,17 @@ if (Object.values(targets).includes("not provable here"))
   console.log("Not provable here: the browser draws with software, so frames and tasks wait for the processor, or even a blank page stays below 60 fps.");
 process.exitCode = Object.values(targets).includes("not met") ? 1 : 0;
 
-type Verdict = "met" | "not met" | "not provable here";
-
 /** With software graphics a long task can be all waiting. One that is long by its own work misses the target anywhere. */
+function isSoftware(gpuName: string): boolean {
+  return /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+}
+
+/** The machine may stop for a moment. A change that is long by its own work misses the target anywhere, and so do several. */
+function changesVerdict(processorMsOfLong: readonly number[], softwareGraphics: boolean): Verdict {
+  if (processorMsOfLong.length === 0) return "met";
+  return softwareGraphics && processorMsOfLong.length <= MOST_HELD_UP_CHANGES && processorMsOfLong.every((ms) => ms < LAYOUT_TARGET_MS) ? "not provable here" : "not met";
+}
+
 function taskVerdict({ longestTasks, mostProcessorMs }: TaskSummary, softwareGraphics: boolean): Verdict {
   if (longestTasks.length === 0 || longestTasks[0]!.wallMs <= TASK_TARGET_MS) return "met";
   return softwareGraphics && mostProcessorMs <= TASK_TARGET_MS ? "not provable here" : "not met";
@@ -232,6 +331,33 @@ async function writePhotos(name: string, count: number, size: { width: number; h
 async function openVisibleBrowser() {
   const visible = { headless: false, args: ["--window-size=1440,1000"] };
   return chromium.launch({ ...visible, channel: "chrome" }).catch(() => chromium.launch(visible));
+}
+
+async function openPages(url: string, paths: readonly string[]): Promise<Record<"openingPage" | "otherLayout", ReturnType<typeof summary>>> {
+  const page = await openPage(url);
+  await importPhotos(page, paths);
+  await page.locator("#show-size").click();
+  await page.locator("#page-count input").press("End");
+  await page.locator("#spread-photos").click();
+  await page.locator("#page-strip").waitFor();
+  await page.waitForTimeout(5000); // Until the pictures of all pages are drawn.
+  const timesOf = (selector: string) => page.evaluate(async (selector) => {
+    const buttons = [...document.querySelectorAll<HTMLElement>(selector)];
+    const times: number[] = [];
+    for (let i = 1; i <= 2 * buttons.length; i++) {
+      const pressedAt = performance.now();
+      buttons[i % buttons.length]!.click();
+      await new Promise(requestAnimationFrame);
+      await new Promise((resolve) => setTimeout(resolve)); // The frame is drawn then.
+      times.push(performance.now() - pressedAt);
+      await new Promise((resolve) => setTimeout(resolve, 1000)); // For what follows in quiet.
+    }
+    return times;
+  }, selector);
+  const otherLayout = summary(await timesOf("#layout :is([value=grid], [value=justified], [value=masonry], [value=mosaic])"));
+  const openingPage = summary(await timesOf("#page-strip li button"));
+  await page.close();
+  return { openingPage, otherLayout };
 }
 
 async function openPage(url: string): Promise<Page> {
@@ -313,7 +439,7 @@ async function traceImport(url: string, paths: readonly string[], give: typeof c
   if (!isDrawing) await page.evaluate(() => (window.renderer.draw = () => {}));
   await page.waitForTimeout(1000); // A person takes at least that long. The page gets its shaders ready meanwhile.
   await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
-  const slider = page.getByRole("slider", { name: "Space between photos" });
+  const { slider } = await adjusting(page, "Gap");
   await importPhotos(page, paths, give);
   await slider.focus();
   for (let i = 0; i < STEPS_RIGHT_AFTER; i++) await page.keyboard.press(i < STEPS_RIGHT_AFTER / 2 ? "ArrowRight" : "ArrowLeft");
@@ -322,14 +448,64 @@ async function traceImport(url: string, paths: readonly string[], give: typeof c
   return mainThreadUse(events);
 }
 
+/** Writes letters one after the other, each once the photos form the ones before, and then moves the Gap slider. Without drawing, which would hide what is the app's own. */
+async function traceLetters(url: string, paths: readonly string[]) {
+  const page = await openPage(url);
+  await page.evaluate(() => (window.renderer.draw = () => {}));
+  await importPhotos(page, paths);
+  await page.getByRole("radio", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-form").getByRole("radio", { name: "Number or letters", exact: true }).click();
+  await page.waitForTimeout(3000); // The previews follow.
+  const field = page.getByLabel("Your number or letters");
+  await field.focus();
+  const trace = () => browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
+  await trace();
+  const shownAfterMs: number[] = [];
+  for (const letter of "2026") {
+    await page.evaluate(() => (window.drawnFrames = []));
+    await page.keyboard.press(letter);
+    // Frames go on while the photos are still being laid. The one that shows them is the first with other places.
+    shownAfterMs.push(await page.evaluate(async () => {
+      while (performance.getEntriesByName("photos-laid-in-shape").every(({ startTime }) => startTime < window.keyPressedAt)) await new Promise((resolve) => setTimeout(resolve, 5));
+      return performance.getEntriesByName("photos-laid-in-shape").at(-1)!.startTime - window.keyPressedAt;
+    }));
+    await page.waitForTimeout(700); // As somebody who looks at it.
+  }
+  const writing = summaryOf(tasksIn(await stopTracing()));
+  const moving = [];
+  for (const name of ["Gap", "Padding"] as const) {
+    const { slider } = await adjusting(page, name);
+    await slider.focus();
+    await trace();
+    for (let i = 0; i < SLIDER_PRESSES; i++) await page.keyboard.press(i < SLIDER_PRESSES / 2 ? "ArrowLeft" : "ArrowRight");
+    await page.waitForTimeout(1500); // Until the exact places are found.
+    moving.push(summaryOf(tasksIn(await stopTracing())));
+  }
+  await trace();
+  await page.evaluate(() => (performance.clearMarks("import-finished"), performance.mark("key-pressed")));
+  await importPhotos(page, paths.slice(0, SOME_MORE_PHOTOS));
+  await page.waitForTimeout(1500);
+  const adding = summaryOf(tasksIn(await stopTracing()));
+  await page.close();
+  return { shownAfterMs: shownAfterMs.map(round), writing, gap: moving[0]!, padding: moving[1]!, adding };
+}
+
+/** All tasks on the page's main thread. */
+function tasksIn(events: readonly TraceEvent[]): TaskTime[] {
+  const mark = events.find(({ name }) => name === "key-pressed");
+  if (!mark) throw new Error("The trace has no key in it");
+  return events.filter(({ name, pid, tid, dur = 0 }) => name === "RunTask" && pid === mark.pid && tid === mark.tid && dur >= 1000)
+    .map(({ dur, tdur }) => ({ wallMs: round(dur! / 1000), processorMs: round(tdur! / 1000), waitingForGraphicsMs: 0 }));
+}
+
 async function stopTracing(): Promise<readonly TraceEvent[]> {
   return (JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] }).traceEvents;
 }
 
-/** The processor time between each key and the end of the frame that shows what it changed. */
-function processorMsOfChanges(events: readonly TraceEvent[]): number[] {
-  const marks = events.filter(({ name }) => name === "key-pressed" || name === "change-drawn").sort((a, b) => a.ts - b.ts);
-  return marks.flatMap((mark, i) => (mark.name === "change-drawn" && marks[i - 1]?.name === "key-pressed" ? [(startOf(mark).tts - startOf(marks[i - 1]!).tts) / 1000] : []));
+/** The processor time between each two marks that follow each other. For a change that is from its key to the end of the frame that shows it. */
+function processorMsBetween(events: readonly TraceEvent[], from: string, to: string): number[] {
+  const marks = events.filter(({ name }) => name === from || name === to).sort((a, b) => a.ts - b.ts);
+  return marks.flatMap((mark, i) => (mark.name === to && marks[i - 1]?.name === from ? [(startOf(mark).tts - startOf(marks[i - 1]!).tts) / 1000] : []));
 }
 
 /** Times are in microseconds. `tts` and `tdur` are `ts` and `dur` in processor time. */
@@ -418,7 +594,7 @@ function startOf({ name, ts, tts }: TraceEvent): Moment {
 /** Presses the keys in turn. From each key press to the end of the frame that draws its result, which includes waiting for that frame. */
 async function pressSlider(page: Page, name: string, keys: readonly string[]): Promise<number[]> {
   const durations: number[] = [];
-  await page.getByRole("slider", { name }).focus();
+  await (name === "Padding" || name === "Gap" ? (await adjusting(page, name)).slider : page.getByRole("slider", { name }).and(page.locator(":visible"))).focus();
   for (let i = 0; i < SLIDER_PRESSES; i++) {
     await page.evaluate(() => (window.drawnFrames = []));
     await page.keyboard.press(keys[i % keys.length]!);
@@ -496,6 +672,7 @@ async function dragPhoto(page: Page) {
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
+  await browser.startTracing(page, { categories: ["blink.user_timing"] });
   const steps = await page.evaluate(async ({ middle, count }) => {
     const canvas = document.querySelector("#collage")!;
     const nextFrame = () => new Promise(window.requestUnrecordedFrame);
@@ -504,6 +681,7 @@ async function dragPhoto(page: Page) {
     for (let i = 0; i < count; i++) {
       window.drawnFrames = [];
       const turn = (i / count) * 2 * Math.PI;
+      performance.mark("step-started");
       const started = performance.now();
       canvas.dispatchEvent(new PointerEvent("pointermove", {
         pointerId: 1, pointerType: "mouse", buttons: 1, clientX: middle.x + 150 * Math.sin(turn), clientY: middle.y + 150 * (1 - Math.cos(turn)), bubbles: true,
@@ -511,14 +689,16 @@ async function dragPhoto(page: Page) {
       const handled = performance.now() - started;
       await nextFrame();
       await nextFrame();
+      performance.mark("step-ended");
       steps.push(handled + window.drawnFrames.reduce((sum, frame) => sum + frame.ended - frame.started, 0));
     }
     return steps;
   }, { middle, count: MOVING_FRAMES });
+  const processorMs = processorMsBetween(await stopTracing(), "step-started", "step-ended");
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await page.keyboard.press("Escape");
-  return summary(steps);
+  return { ...summary(steps), processorMsOfLongest: round(processorMs[steps.indexOf(Math.max(...steps))]!) };
 }
 
 /** From the last zoom step until every photo on screen has all the pixels it can get. */

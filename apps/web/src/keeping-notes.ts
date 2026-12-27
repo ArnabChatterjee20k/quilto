@@ -1,6 +1,7 @@
 import type { CollageKeeping, OpenedWithPictures, StorageNews } from "./collage-keeping.ts";
 import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
+import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -29,7 +30,7 @@ export interface KeepingNotes {
   /** A collage can't be shown. Nothing works when none of the kept ones (`otherCount`) was found. Returns what to announce. */
   showFailed(otherCount: number, problem: string): string;
   /** Photos of the last collage that stay stored but can't be shown now. Returns what to announce. */
-  showUnreadable(names: readonly string[]): string;
+  showUnreadable(names: readonly string[], more?: string): string;
   /** Photos that were only in this window are kept at last. It goes by itself, unless it also offers the last collage. Returns what to announce. */
   showKept(): string;
   /** Returns what to announce. */
@@ -99,7 +100,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }
 
   function showShort(text: string, isProblem = false): void {
-    element("keeping").textContent = text;
+    setText(element("keeping"), text);
     element("keeping").toggleAttribute("data-problem", isProblem);
   }
 
@@ -153,14 +154,16 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${window.saveFile ? "" : " A private or incognito window forgets it when you close it."}${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
+      setText(where, [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${window.saveFile ? "" : " A private or incognito window forgets it when you close it."}${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`);
       showShort(text || small ? "Not all kept" : inFile === "earlier" ? "Kept on this device, not in your file" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort(state.waiting ? "Not kept yet" : "Not kept", true);
       if (text === problem) return;
       problem = text;
       if (text) {
         isAboutOpening = false;
-        say(text);
+        // It is about photos that are gone by now, or that come with the next frame.
+        if (state.kind === "kept" && !hadPhotos) putAside = text;
+        else say(text);
       } else if (!isAboutOpening) note.hidden = true;
     },
     showOpened: (opened) => showOpened(opened, "Your collage couldn’t be opened."),
@@ -209,8 +212,8 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       return text;
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),
-    showUnreadable(names) {
-      const text = hiddenText(names.length);
+    showUnreadable(names, more) {
+      const text = [names.length > 0 && hiddenText(names.length), more].filter(Boolean).join(" ");
       isAboutOpening = true;
       say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
       return text;
@@ -285,6 +288,9 @@ export function lossIn(state: KeepingState): string {
   if (state.kind !== "kept" || state.partlyKept === 0) return "";
   return `Of ${photos(state.partlyKept)}, only a small copy could be kept. When you open this collage again, you would have to add the same files again.`;
 }
+
+/** Whether the next visit has everything. */
+export const isAllKept = (state: KeepingState) => state.kind === "kept" && state.partlyKept === 0 && state.smallPhotoCount === 0 && !state.hasSmallImage;
 
 /** The message about opening says this too, but it can be dismissed. */
 function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<KeepingState, { kind: "kept" }>): string {

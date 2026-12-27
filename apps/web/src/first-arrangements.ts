@@ -15,6 +15,9 @@ export function withFirsts(arrangement: Arrangement, most: number): Arrangement 
 /** The arrangement with another photo in the place of one, also in those that it was made from. */
 export function withPhoto(arrangement: Arrangement, goneId: string, newId: string): Arrangement {
   const replaced = (tiles: Arrangement["tiles"]) => tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile));
-  const { madeFrom, tiles } = arrangement;
-  return { ...arrangement, tiles: replaced(tiles), ...(madeFrom && { madeFrom: { first: withPhoto(madeFrom.first, goneId, newId), tiles: replaced(madeFrom.tiles) } }) };
+  const { madeFrom, startedIn, tiles } = arrangement;
+  return {
+    ...arrangement, tiles: replaced(tiles), ...(startedIn && { startedIn: { ...startedIn, photoIds: startedIn.photoIds.map((id) => (id === goneId ? newId : id)) } }),
+    ...(madeFrom && { madeFrom: { first: withPhoto(madeFrom.first, goneId, newId), tiles: replaced(madeFrom.tiles) } }),
+  };
 }

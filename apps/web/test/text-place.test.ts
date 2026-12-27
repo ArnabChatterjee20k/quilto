@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, clearlyLargest, isApart, placeForSticker, placeForText } from "../src/text-place.ts";
+import { areaOf, belowEachOther, clearlyLargest, evenlyBetween, isApart, nearestFree, placeForSticker, placeForText } from "../src/text-place.ts";
 
 const canvas = { width: 1000, height: 1000 };
 const nothing = { texts: [], faces: [], largePhoto: undefined, captions: [] };
@@ -68,6 +68,28 @@ describe("a new sticker", () => {
     expect(placeForSticker(200, 200, seen, { ...nothing, faces: [left], captions: [right] }, 10).x).toBeGreaterThanOrEqual(610);
     expect(placeForSticker(200, 200, seen, { ...nothing, faces: [right], captions: [left] }, 10).x).toBeLessThanOrEqual(390);
   });
+  it("touches the edges of faces rather than hiding one, where there is no other place", () => {
+    const faces = [150, 500, 850].flatMap((x) => [150, 500, 850].map((y) => areaOf(x, y, 180, 180, 0)));
+    const { x, y } = placeForSticker(200, 200, seen, { ...nothing, faces }, 10, { x: 500, y: 500 });
+    const hidden = faces.map((face) => Math.max(0, Math.min(x + 100, face.right) - Math.max(x - 100, face.left)) * Math.max(0, Math.min(y + 100, face.bottom) - Math.max(y - 100, face.top)) / 180 ** 2);
+    expect(Math.max(...hidden)).toBeLessThan(0.2);
+  });
+  it("rather has a corner on a few faces than hides one", () => {
+    // Everywhere else is one whole face.
+    const others = [areaOf(500, 850, 1000, 100, 0), areaOf(500, 720, 1000, 100, 0), areaOf(500, 590, 1000, 100, 0)];
+    const corners = [390, 610].flatMap((x) => [140, 360].map((y) => areaOf(x, y, 60, 60, 0)));
+    const walls = [150, 850].map((x) => areaOf(x, 260, 250, 520, 0));
+    expect(placeForSticker(200, 200, seen, { ...nothing, faces: [...others, ...corners, ...walls] }, 10, { x: 500, y: 250 })).toEqual({ x: 500, y: 250 });
+  });
+  it("doesn't go away for a place that is hardly better", () => {
+    const bands = Array.from({ length: 25 }, (_, i) => areaOf(i * 40 + 20, 500, 40, 1000, 0));
+    expect(placeForSticker(210, 210, seen, { ...nothing, faces: bands }, 0, { x: 507, y: 500 })).toEqual({ x: 507, y: 500 });
+  });
+  it("stays near where it was", () => {
+    expect(placeForSticker(200, 200, seen, nothing, 10, { x: 333, y: 721 })).toEqual({ x: 333, y: 721 });
+    const { x, y } = placeForSticker(200, 200, seen, { ...nothing, faces: [areaOf(300, 700, 60, 60, 0)] }, 10, { x: 300, y: 700 });
+    expect(Math.hypot(x - 300, y - 700)).toBeLessThan(200);
+  });
   it("has a place when there is no room", () => {
     expect(placeForSticker(2000, 200, seen, { texts: [seen], faces: [seen], captions: [seen] }, 10)).toEqual({ x: 500, y: 500 });
   });
@@ -77,4 +99,28 @@ it("areas that only touch are apart", () => {
   expect(isApart(across(0, 100), [across(100, 200), { left: 900, right: 950, top: 0, bottom: 100 }])).toBe(true);
   expect(isApart(across(0, 100), [across(200, 300), across(99, 200)])).toBe(false);
   expect(isApart(across(0, 100), [])).toBe(true);
+});
+
+describe("texts that lie on each other in another size", () => {
+  const canvas = { width: 1000, height: 1000 };
+  const area = (x: number, y: number, width = 200, height = 100) => areaOf(x, y, width, height, 0);
+
+  it("moves one only as far as it has to, to any side, and never off the canvas", () => {
+    expect(nearestFree(area(500, 500), [area(500, 420)], canvas, 10)).toEqual({ x: 500, y: 530 });
+    expect(nearestFree(area(500, 500), [area(320, 480, 200, 600)], canvas, 10)).toEqual({ x: 530, y: 500 });
+    expect(nearestFree(area(500, 930), [area(500, 900, 1000)], canvas, 10)).toEqual({ x: 500, y: 790 });
+    expect(nearestFree(area(500, 500), [area(500, 500, 1000, 900)], canvas, 10)).toBeUndefined();
+  });
+
+  it("puts all below each other in their order, if they fit", () => {
+    expect(belowEachOther([area(500, 900), area(500, 880), area(500, 200)], 0, 1000, 10)).toEqual([940, 830, 200]);
+    expect(belowEachOther([area(500, 500, 200, 300), area(500, 500, 200, 300), area(500, 500, 200, 300)], 0, 1000, 10)).toEqual([220, 530, 840]);
+    expect(belowEachOther([area(500, 500, 200, 300), area(500, 500, 200, 300)], 300, 900, 10)).toBeUndefined();
+  });
+
+  it("spreads them evenly in their order when they don't fit", () => {
+    expect(evenlyBetween([area(500, 700, 200, 400), area(500, 200, 200, 400), area(500, 500, 200, 400)], 0, 1000)).toEqual([800, 200, 500]);
+    expect(evenlyBetween([area(500, 200, 200, 900), area(500, 300, 200, 900)], 100, 700)).toEqual([400, 400]); // Higher than all there is.
+    expect(evenlyBetween([area(500, 200, 200, 900)], 100, 700)).toEqual([400]);
+  });
 });

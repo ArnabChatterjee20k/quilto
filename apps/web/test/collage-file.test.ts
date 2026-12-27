@@ -1,7 +1,8 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { photoFilters } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile, UnusableFile } from "../src/collage-file.ts";
+import { noteLeftChoices } from "../src/left-choices.ts";
 import { KEPT_FORMAT, NEW_COLORS_FORMAT, NEWEST_FORMAT } from "../src/kept-collage.ts";
 
 const collage = { format: KEPT_FORMAT, changedAt: 1234, choices: { ...startingChoices, photoIds: ["photo-0", "photo-7"], background: { kind: "image", imageId: "image-1", fit: "cover", color: [1, 1, 1, 1], blur: 0, grain: 0 } }, photoNames: ["a.jpg", "b.jpg"] } as const;
@@ -50,6 +51,17 @@ test("a file with filters that older versions don't know says so", async () => {
   const file = packCollageFile({ ...collage, choices: { ...collage.choices, adjustments: crisp } }, [{ id: "photo-0" }, { id: "photo-7" }, { id: "image-1" }]);
   expect([await formatIn(whole), await formatIn(file)]).toEqual([KEPT_FORMAT, NEW_COLORS_FORMAT]);
   expect((await readBlob(file)).collage.choices.adjustments).toEqual(crisp);
+});
+
+test("a collage file, and what is noted while the page goes, have fonts for an older Quilto beside the new ones", async () => {
+  const text = { id: "a", words: "Hi", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "anton", color: [1, 1, 1, 1], align: "center", backing: { kind: "none" } } as const;
+  const choices = { ...collage.choices, texts: [text] };
+  const written = await packCollageFile({ ...collage, choices }, []).text();
+  let noted = "";
+  vi.stubGlobal("localStorage", { setItem: (_: string, value: string) => (noted = value) });
+  noteLeftChoices("one", { choices, photoNames: [], places: undefined, had: [] });
+  vi.unstubAllGlobals();
+  for (const kept of [written, noted]) expect(kept).toContain('"font":"oswald","color":[1,1,1,1],"align":"center","backing":{"kind":"none"},"laterFont":"anton"');
 });
 
 test("what a stranger may have written is refused without reading it all", async () => {

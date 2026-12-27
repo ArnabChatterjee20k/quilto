@@ -1,11 +1,13 @@
 import "@ui-sdk/web/segmented-control";
 import type { CanvasSize } from "@quilto/engine";
-import { canvasOf, canvasSizes, inOwnNumbers, sheetOf, turnedName, turnedSize } from "./collage-choices.ts";
+import { canvasOf, inOwnNumbers, layoutAnew, otherMeasures, sheetOf, turnedName, turnedSize } from "./collage-choices.ts";
 import type { ChosenSize, CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { inUnit, NARROWEST_SHAPE, sideLimits, unitsFor, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { onOpenOrClose } from "./section-opening.ts";
+import { setText } from "./set-text.ts";
 import type { JoinDrags } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -25,7 +27,7 @@ export const phone = matchMedia("(width < 480px), (width < 600px) and (height > 
 const SHAPE_PX = 40;
 
 /** The Size section. The two numbers are of the size in use, also one from the list. Changing them makes it the person's own. */
-export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas): SizeSettings {
+export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas, onResize: () => void): SizeSettings {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [tiles, unit] = ["size", "size-unit"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"]];
   const fields = { width: element<NumberField>("size-width"), height: element<NumberField>("size-height") };
@@ -33,16 +35,17 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const hint = element("size-hint");
   const sides = element("size-sides");
   const listed = [...tiles.querySelectorAll("ui-segmented-control-item")].filter(({ value }) => value !== "own");
-  // On a phone, people look for the shape of their collage first. It moves in the page itself, so that the Tab key follows what is seen.
+  // On a phone, people look for the shape of their collage first, and Adjust stays in sight below it. They move in the page itself, so that the Tab key follows what is seen.
   const section = element<HTMLDetailsElement>("size-section");
-  const usualNext = section.nextElementSibling!;
+  const [layoutSection, adjustSection] = [element("layout-section"), element("adjust-section")];
+  const usualNext = adjustSection.nextElementSibling!;
   const putInPlace = () => {
-    const focused = section.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
-    section.parentElement!.insertBefore(section, phone.matches ? section.parentElement!.querySelector("details") : usualNext);
+    const focused = [section, adjustSection].some((one) => one.contains(document.activeElement)) ? (document.activeElement as HTMLElement) : undefined;
+    for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
     focused?.focus();
   };
   putInPlace();
-  section.addEventListener("toggle", () => section.open && showFields(tiles.value === "own"));
+  onOpenOrClose(section, () => section.open && showFields(tiles.value === "own"));
   phone.addEventListener("change", putInPlace);
   /** The person's own size, to come back to after another one. */
   let lastOwn: OwnSize | undefined;
@@ -67,10 +70,12 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   tiles.addEventListener("valuechange", ({ detail }) => {
     const name = String(detail.value);
     const { size } = editing.choices;
-    const after = name === "own" ? lastOwn ?? inOwnNumbers(size) : name;
+    const isSideways = isWide(size) && sheetOf(name) !== undefined;
+    const after = name === "own" ? lastOwn ?? inOwnNumbers(size) : isSideways ? turnedSize(name) : name; // A print stays as wide or upright as the collage is.
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
     showFields(name === "own");
+    if (name === "own") putTurn(undefined); // It makes the fields taller, so before they are scrolled to.
     if (name === "own") for (const part of [sides, unit]) part.scrollIntoView({ block: "nearest" }); // The unit is the more important one.
   });
   unit.addEventListener("valuechange", ({ detail }) => {
@@ -196,7 +201,18 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   }
 
   function resize(label: string, size: ChosenSize): void {
-    editing.change(label, { size, ...otherCanvas.move(editing.choices, size) });
+    editing.change(label, { size, layout: layoutAnew(editing.choices), ...otherCanvas.move(editing.choices, size) });
+    onResize();
+  }
+
+  /** Beside this print, where it isn't missed. For the others it is below all of them, where it stays when another tile is the turned one. */
+  function putTurn(print: HTMLElement | undefined): void {
+    const isThere = print ? print.nextElementSibling === turn : turn.parentElement === sides;
+    if (isThere) return;
+    const hadFocus = turn === document.activeElement;
+    if (print) print.after(turn);
+    else sides.append(turn);
+    if (hadFocus) turn.focus();
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
@@ -235,14 +251,25 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
       showNumbers(typed.reduce((numbers, { side, value }) => ({ ...numbers, [side]: value }), own));
       turn.disabled = own.width === own.height;
       turn.textContent = own.width < own.height ? "Turn sideways" : "Turn upright";
+      putTurn(typeof size === "string" && sheetOf(size) ? listed.find(({ value }) => value === tile) : undefined);
       showShape(element("own-shape"), tile === "own" ? own : lastOwn ?? own);
       for (const item of listed) {
         const name = item.value === other ? size as string : String(item.value);
-        showShape(item.querySelector("i")!, canvasSizes[name]!);
-        item.querySelector("span")!.textContent = name.replace(/^(A\d) .*/, "$1");
+        const [shape, isPrint] = [item.querySelector("i")!, sheetOf(name) !== undefined];
+        showShape(shape, canvasOf(name !== size && isWide(size) && isPrint ? turnedSize(name) : name));
+        // It turns with the collage. Its tile stays as high, so that nothing below moves.
+        if (isPrint) shape.style.marginBlock = `${(SHAPE_PX - parseFloat(shape.style.height)) / 2}px`;
+        setText(item.querySelector("span")!, name.replace(/^(A\d) .*/, "$1"));
+        const measures = item.querySelector("small");
+        if (measures) setText(measures, otherMeasures[name] ?? "");
       }
     },
   };
+}
+
+function isWide(size: ChosenSize): boolean {
+  const { width, height } = canvasOf(size);
+  return width > height;
 }
 
 function showShape(shape: HTMLElement, { width, height }: CanvasSize): void {

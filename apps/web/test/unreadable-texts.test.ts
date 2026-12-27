@@ -1,7 +1,9 @@
 import type { Background, Collage, CollageSticker, CollageText, Color } from "@quilto/engine";
 import { expect, it } from "vitest";
+import { changeText, parseTexts } from "@quilto/engine";
+import { startingChoices, textsOf } from "../src/collage-choices.ts";
 import { INK, WHITE } from "../src/background-choices.ts";
-import { textNote } from "../src/print-note.ts";
+import { captionNote, textNote } from "../src/print-note.ts";
 import { isLostOnBackground, lookWhereItLands, partBesidePhotos } from "../src/unreadable-texts.ts";
 
 const red: Color = [0.42, 0.14, 0.2, 1];
@@ -59,13 +61,29 @@ it("knows how much of a frame is beside the photos", () => {
 it("makes a new text readable where it lands", () => {
   const none = { kind: "none" } as const;
   const shadow = { kind: "shadow", color: INK } as const;
-  expect(lookWhereItLands({ color: INK, backing: none }, false, solid(WHITE))).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
-  expect(lookWhereItLands({ color: WHITE, backing: none }, false, solid(red))).toEqual({ color: WHITE, backing: { kind: "box", color: INK } });
-  expect(lookWhereItLands({ color: WHITE, backing: shadow }, false, solid(red))).toEqual({ color: WHITE, backing: shadow });
-  expect(lookWhereItLands({ color: red, backing: shadow }, true, solid(WHITE))).toEqual({ color: red, backing: none });
-  expect(lookWhereItLands({ color: INK, backing: none }, true, solid(red))).toEqual({ color: WHITE, backing: none });
+  expect(lookWhereItLands({ font: "montserrat", color: INK, backing: none }, false, solid(WHITE))).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
+  expect(lookWhereItLands({ font: "montserrat", color: WHITE, backing: none }, false, solid(red))).toEqual({ color: WHITE, backing: { kind: "box", color: INK } });
+  expect(lookWhereItLands({ font: "montserrat", color: WHITE, backing: shadow }, false, solid(red))).toEqual({ color: WHITE, backing: shadow });
+  expect(lookWhereItLands({ font: "montserrat", color: red, backing: shadow }, true, solid(WHITE))).toEqual({ color: red, backing: none });
+  expect(lookWhereItLands({ font: "montserrat", color: INK, backing: none }, true, solid(red))).toEqual({ color: WHITE, backing: none, followsBackground: true, withShadow: true });
   // A picture behind everything is like a photo.
-  expect(lookWhereItLands({ color: INK, backing: none }, true, { kind: "transparent" })).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
+  expect(lookWhereItLands({ font: "montserrat", color: INK, backing: none }, true, { kind: "transparent" })).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
+});
+
+it("lets a text beside the photos follow the background, until a person chooses its color", () => {
+  const text = { id: "a", words: "Mia", x: 0.5, y: 0.9, width: 0.5, size: 0.05, angle: 0, font: "montserrat", align: "center", color: INK, backing: { kind: "none" } } as const;
+  const drawnOn = (one: CollageText, background: Background) => {
+    const [{ color, backing }] = textsOf({ ...startingChoices, texts: [one], background }) as [CollageText];
+    return { color, backing: backing.kind };
+  };
+  const [landed] = changeText([text], "a", lookWhereItLands(text, true, solid(WHITE))) as [CollageText];
+  expect(drawnOn(landed, solid(WHITE))).toEqual({ color: INK, backing: "none" });
+  expect(drawnOn(landed, solid([0.1, 0.1, 0.15, 1]))).toEqual({ color: WHITE, backing: "none" });
+  expect(drawnOn(text, solid([0.1, 0.1, 0.15, 1]))).toEqual({ color: INK, backing: "none" }); // One that was kept before stays as it was.
+  const [onPhotos] = changeText([landed], "a", lookWhereItLands(landed, false, solid(WHITE))) as [CollageText];
+  expect(onPhotos).not.toHaveProperty("followsBackground");
+  const { texts } = parseTexts(JSON.parse(JSON.stringify([landed])));
+  expect(texts).toEqual([landed]);
 });
 
 it("names what is wrong with a text once each", () => {
@@ -80,4 +98,18 @@ it("doesn't call letters on a ribbon lost", () => {
   const onWhite = picture(solid(WHITE));
   expect(isLostOnBackground(letters(WHITE), at(100), { ...onWhite, stickers: [ribbon] })).toBe(false);
   expect(isLostOnBackground(letters(WHITE), at(100), { ...onWhite, stickers: [{ ...ribbon, angle: 90 }] })).toBe(true); // It reaches past it.
+});
+
+it("counts every caption that loses its end, also when it is too small to read as well", () => {
+  const collage = { canvas: { width: 1000, height: 1000 } };
+  const caption = (size: number, isCut: boolean) => ({ size, isCut });
+  expect(captionNote([caption(30, false)], collage)).toBe("");
+  expect(captionNote([caption(30, false), caption(30, true)], collage)).toBe("1 caption doesn’t fit and ends in “…”.");
+  expect(captionNote([caption(5, true), caption(5, true), caption(30, true), caption(5, false)], collage)).toBe("3 captions don’t fit and end in “…”. 3 captions are too small to read.");
+});
+
+it("measures captions by the whole picture, also inside of a frame", () => {
+  const inside = { canvas: { width: 500, height: 500 } };
+  expect(captionNote([{ size: 8, isCut: false }], inside)).toBe("");
+  expect(captionNote([{ size: 8, isCut: false }], { ...inside, within: { canvas: { width: 1000, height: 1000 }, x: 250, y: 250, corners: [0, 0] } })).toBe("1 caption is too small to read.");
 });

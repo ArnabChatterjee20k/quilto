@@ -1,5 +1,5 @@
-import { adjustmentAmounts, adjustPixels, coverCrop, isSame, speckSize } from "@quilto/engine";
-import type { Collage, PhotoAdjustments, PhotoCrop } from "@quilto/engine";
+import { adjustmentAmounts, changePhoto, coverCrop, effectOf, isSame, softCopyOf, speckSize } from "@quilto/engine";
+import type { Collage, PhotoAdjustments, PhotoCrop, PhotoMatch, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 
@@ -15,6 +15,9 @@ export interface ShownPart {
   readonly frameHeight: number;
   /** Its own, or those of all photos. */
   readonly adjustments: PhotoAdjustments | undefined;
+  readonly match: PhotoMatch | undefined;
+  /** For a glow. */
+  readonly sample: Thumbnail | undefined;
 }
 
 /** Going past a photo faster than this doesn't decode it. */
@@ -45,7 +48,7 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
     };
     timer = setTimeout(() => sharpen(photoId, part, width, height), SHARPER_AFTER_MS);
     // The small copy is there at once, though too coarse for a face.
-    const image = await renderer.drawApart(width, height, collage, [photoId], Float32Array.of(0, 0, width, height), undefined, [part.crop]);
+    const image = await renderer.drawApart(width, height, collage, [photoId], Float32Array.of(0, 0, width, height), undefined, [part.crop], undefined, undefined, [part.match]);
     if (shown === now && image && sharpId !== photoId) put(image);
   }
 
@@ -60,8 +63,9 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
         const drawing = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
         drawing.drawImage(bitmap, 0, 0);
         const image = drawing.getImageData(0, 0, width, height);
-        const amounts = adjustmentAmounts(part.adjustments);
-        if (amounts) adjustPixels(image.data, width, 0, 0, amounts, { middleX: width / 2, middleY: height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: [1, 0], speckPx: speckSize({ width, height }) });
+        const [amounts, effect] = [adjustmentAmounts(part.adjustments, undefined, part.match), effectOf(part.adjustments, undefined, photoId)];
+        const around = part.sample && { soft: softCopyOf(part.sample), part: [x / part.width, y / part.height, partWidth / part.width, partHeight / part.height] as const };
+        if (amounts || effect) changePhoto(image.data, width, 0, 0, { amounts, effect, around }, { middleX: width / 2, middleY: height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: [1, 0], speckPx: speckSize({ width, height }) });
         put(image);
         sharpId = photoId;
       }

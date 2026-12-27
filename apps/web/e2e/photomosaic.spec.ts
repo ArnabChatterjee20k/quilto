@@ -96,7 +96,7 @@ const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 async function collagePicture(page: Page): Promise<Buffer> {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(400);
-  return page.locator("#collage").screenshot({ animations: "disabled" });
+  return page.locator("#collage").screenshot({ animations: "disabled", style: "#sorting-note { visibility: hidden; }" }); // The line about dark photos lies on it.
 }
 /** How many tiles changed. They are 10 pixels wide, and small copies of an earlier visit can be off by a little. */
 async function changedTiles(page: Page, before: Buffer, after: Buffer): Promise<number> {
@@ -442,6 +442,8 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   const first = await collagePicture(page);
   await add(page, specs(1, 65), 66);
   await isMade(page);
+  // That it is ready can be said right after, and a screen reader may not have read this yet.
+  await expect(page.locator("#status")).toHaveText(/^Added 1 photo(\. The photomosaic is ready)?$/);
   const before = await collagePicture(page);
   expect(await changedTiles(page, first, before)).toBeLessThan(3);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });

@@ -311,6 +311,21 @@ describe("photoReplaced", () => {
     expect(photoReplaced({ ...choices, ownAdjustments }, "b", "new", 1).ownAdjustments).toEqual({ c: noAdjustments });
   });
 
+  it("matches the photos to the middle of all once the one they matched is gone", () => {
+    const matched = { ...choices, matching: { strength: 60, photoId: "b" } };
+    for (const after of [photoReplaced(matched, "b", "new", 1), withoutPhotos(matched, new Set(["b"]))]) expect(after.matching).toEqual({ strength: 60, photoId: null });
+    for (const after of [photoReplaced(matched, "c", "new", 1), withoutPhotos(matched, new Set(["c"]))]) expect(after.matching).toBe(matched.matching);
+  });
+
+  it("takes away the room around photos once fewer are there, or another one is alone there", () => {
+    const layout = { kind: "grid", columns: "auto" } as const, fit = { photos: 2, shape: 1.5, width: 0.8, height: 1 };
+    const two = { ...choices, photoIds: ["a", "b"], lockedPhotoIds: [], largePhotoIds: [], layout: { ...layout, fit } };
+    expect(withoutPhotos(two, new Set(["b"])).layout).toEqual(layout);
+    expect(withoutPhotos({ ...two, photoIds: ["a", "b", "c"] }, new Set(["c"])).layout).toBe(two.layout); // There are as many again.
+    expect(photoReplaced(two, "b", "new", 1).layout).toBe(two.layout);
+    expect(photoReplaced({ ...two, photoIds: ["a"], layout: { ...layout, fit: { ...fit, photos: 1 } } }, "a", "new", 1).layout).toEqual(layout);
+  });
+
   it("doesn't give the new photo the other one's caption, which names somebody else", () => {
     const captions = { b: { words: "Grandma" }, c: { words: "Mia" } };
     expect(photoReplaced({ ...choices, captions }, "b", "new", 1).captions).toEqual({ c: { words: "Mia" } });
@@ -414,6 +429,33 @@ describe("captions", () => {
 });
 
 describe("withoutPhotos", () => {
+  const lettered = (layout: CollageChoices["layout"]): CollageChoices => ({ ...startingChoices, photoIds: [..."abcdef"], layout });
+  const layoutWithout = (from: CollageChoices, gone: string, why?: "lost") => withoutPhotos(from, new Set(gone), why).layout;
+
+  it("keeps the photos of a heart, a number and wide places in a grid where they were, whichever goes", () => {
+    const namesIn = ({ photoIds, layout }: CollageChoices) => (layout.kind === "shape" ? layout.order : (layout as { wide?: readonly number[] }).wide)?.map((i) => photoIds[i]).join("");
+    for (const shape of [{ form: "heart" }, { form: "letters", words: "50" }, { form: "star" }] as const)
+      for (const gone of ["a", "c", "f", "ae"]) for (const why of ["removed", "lost"] as const) {
+        const from = lettered({ kind: "shape", ...shape, order: [5, 3, 4, 0, 2, 1] } as CollageChoices["layout"]);
+        expect(namesIn(withoutPhotos(from, new Set(gone), why)), `${shape.form} without ${gone}`).toBe([..."fdeacb"].filter((id) => !gone.includes(id)).join(""));
+      }
+    for (const [gone, wide] of [["a", "df"], ["e", "df"], ["ab", "df"], ["d", "f"], ["df", undefined]] as const)
+      expect(namesIn(withoutPhotos(lettered({ kind: "grid", columns: "auto", wide: [3, 5] }), new Set(gone))), `without ${gone}`).toBe(wide);
+  });
+
+  it("brings the new rows and hearts when the person removes a photo, and not when one is lost", () => {
+    for (const kind of ["circles", "honeycomb"] as const) {
+      expect(layoutWithout(lettered({ kind }), "a")).toEqual({ kind, isCentered: true });
+      expect(layoutWithout(lettered({ kind }), "a", "lost")).toEqual({ kind });
+      expect(layoutWithout(lettered({ kind }), "x")).toEqual({ kind }); // None of them.
+    }
+    expect(layoutWithout(lettered({ kind: "shape", form: "heart" }), "a")).toEqual({ kind: "shape", form: "heart", isTall: true });
+    expect(layoutWithout(lettered({ kind: "shape", form: "heart" }), "a", "lost")).toEqual({ kind: "shape", form: "heart" });
+    expect(layoutWithout(lettered({ kind: "shape", form: "letters" }), "a")).toEqual({ kind: "shape", form: "letters", isTall: true, isNeat: true });
+    expect(layoutWithout(lettered({ kind: "shape", form: "letters" }), "a", "lost")).toEqual({ kind: "shape", form: "letters" });
+    expect(layoutWithout(lettered({ kind: "shape", form: "star" }), "a")).toEqual({ kind: "shape", form: "star" });
+  });
+
   it("leaves a locked large photo in its place when a large one before it goes", () => {
     const from: CollageChoices = { ...startingChoices, photoIds: [..."abcdefghi"], largePhotoIds: ["a", "b", "c"], lockedPhotoIds: ["b"] };
     const { photoIds, largePhotoIds } = withoutPhotos(from, new Set(["a"]));

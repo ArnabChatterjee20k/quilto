@@ -49,6 +49,7 @@ class Person {
   #staying(): PageThatStays {
     const wouldLose = () => this.wouldLose;
     return {
+      sayNotLoaded: () => false,
       get wouldLose() { return wouldLose(); },
       picturesNow: () => [...this.#isOpen].filter((id) => [this.choices, this.#undo].some((choices) => choices && (choices.photoIds.includes(id) || (choices.background.kind === "image" && choices.background.imageId === id))))
         .map((id) => ({ id, file: this.files.get(id) as unknown as File, ...smallPicture() })),
@@ -77,13 +78,13 @@ class Person {
     return () => {
       if (this.choices.photoIds.length === 0 && !this.#undo?.photoIds.length) return this.#show(late);
       if (late.choices) void this.keeping.startAnew();
-      this.keeping.noteChange(this.choices, false, true);
+      this.keeping.noteChange(this.choices, false, true, false);
     };
   }
 
   #change(choices: CollageChoices): void {
     this.choices = choices;
-    this.keeping.noteChange(choices, false, this.#undo !== undefined);
+    this.keeping.noteChange(choices, false, this.#undo !== undefined, false);
   }
 
   change(choices: Partial<CollageChoices>): void {

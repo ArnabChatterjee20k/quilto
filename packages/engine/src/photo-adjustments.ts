@@ -1,4 +1,8 @@
+import type { Color } from "./background.ts";
 import type { CanvasSize } from "./collage.ts";
+import { withMatch } from "./match-photos.ts";
+import type { PhotoMatch } from "./match-photos.ts";
+import type { PhotoEffectKind } from "./photo-effects.ts";
 
 /** Changes to a photo's colors, each from -100 to 100. Fade, vignette, grain and strength go from 0 to 100, and so does how much skin is kept. 0 leaves it as it is. */
 export interface PhotoAdjustments {
@@ -36,13 +40,18 @@ export interface PhotoAdjustments {
   readonly skinKept: number;
   /** How much of all of the above. 100 is all of it. */
   readonly strength: number;
+  /** What lies over the photo besides its colors, with a strength of its own. An older Quilto shows the photo without it. */
+  readonly effect: PhotoEffectKind | "none";
+  readonly effectStrength: number;
+  /** Chosen for this effect, as many as `effectColorCounts` says. Missing while it has its own. */
+  readonly effectColors?: readonly Color[];
 }
 
 export const adjustmentLimits = { min: -100, max: 100, minOfThoseWithoutLess: 0 } as const;
 
 export const noAdjustments: PhotoAdjustments = {
   brightness: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, warmth: 0, tint: 0, fade: 0,
-  shadowWarmth: 0, shadowTint: 0, highlightWarmth: 0, highlightTint: 0, deepBlues: 0, vignette: 0, grain: 0, skinKept: 0, strength: 100,
+  shadowWarmth: 0, shadowTint: 0, highlightWarmth: 0, highlightTint: 0, deepBlues: 0, vignette: 0, grain: 0, skinKept: 0, strength: 100, effect: "none", effectStrength: 70,
 };
 
 /** Whether it has colors of its own in the shade or in the light. */
@@ -100,10 +109,13 @@ export type AdjustmentAmounts = readonly [
 
 /**
  * Undefined when nothing changes, so that it costs nothing. A photo's own values replace those of the whole collage: give
- * it `noAdjustments` to keep it as it is, and take its own away to go back to the collage's.
+ * it `noAdjustments` to keep it as it is, and take its own away to go back to the collage's. `match` comes on top of both.
  */
-export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: PhotoAdjustments): AdjustmentAmounts | undefined {
-  const from = own ?? collage;
+export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: PhotoAdjustments, match?: PhotoMatch): AdjustmentAmounts | undefined {
+  return withMatch(amountsOf(own ?? collage), match);
+}
+
+function amountsOf(from: PhotoAdjustments | undefined): AdjustmentAmounts | undefined {
   if (!from) return undefined;
   const strength = Math.max(0, Math.min(1, from.strength / 100)) || 0;
   const amount = (value: number, min = -1) => Math.max(min, Math.min(1, value / 100)) * strength || 0; // Not a number: 0.
@@ -308,7 +320,7 @@ function grainRows(width: number, left: number, speckPx: number): (y: number) =>
 const speckAt = (column: number, line: number, seed: number) => hashAt(column + seed * 7919, line) / 32768 - 1;
 
 /** Under half a step either way, the same for all channels, so greys stay grey and whole steps stay as they are. */
-function roundingAt(x: number, y: number): number {
+export function roundingAt(x: number, y: number): number {
   return (hashAt(x, y) / 65536 - 0.5) * 0.98;
 }
 

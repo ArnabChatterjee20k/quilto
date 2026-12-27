@@ -16,6 +16,7 @@ export function fitTestsTo(browserType: BrowserType): void {
         ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), { ...options, ...ofTest })
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
       if (browserType.name() === "webkit") {
+        if (typeof ofTest?.storageState === "object") await context.setStorageState(ofTest.storageState); // It isn't an option of those.
         context.on("page", pressAsOnMac);
         context.on("page", withoutCanceledRequests);
         await context.route(/\.woff2/, withoutCache);
@@ -58,8 +59,10 @@ function withoutCanceledRequests(page: Page): void {
 
 /** WebKit keeps fonts for the next tests too, and then doesn't ask for them again when a test holds them back. */
 async function withoutCache(route: Route): Promise<void> {
-  const response = await route.fetch();
-  await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" } });
+  try {
+    const response = await route.fetch({ maxRetries: 3 });
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" } });
+  } catch {} // The test ended meanwhile. In one that goes on, the font is missing.
 }
 
 /**

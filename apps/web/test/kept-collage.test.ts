@@ -1,12 +1,24 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf } from "@quilto/engine";
-import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
-import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
+import { arrangementOf, collagePresets, frameKinds, glowPresets, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout, drawingFrom, stickerDrawings, surfaceColors, surfaceNames } from "@quilto/engine";
+import type { Background, ChosenPattern, CollageSticker, CollageText, Layout, StickerDrawingId, SurfaceName } from "@quilto/engine";
+import { canvasSizes, cornersChoice, drawnLayout, mostSpacing, sheetOf, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { ownCanvas } from "../src/own-size.ts";
+import type { OwnSize } from "../src/own-size.ts";
+import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { startingFrame } from "../src/collage-frame.ts";
+import type { CollageFrame } from "../src/collage-frame.ts";
+import { collageFrameKinds } from "../src/frame-kinds.ts";
+import type { FrameKind } from "../src/frame-kinds.ts";
+import { isLaterShade, shadeNames, startingLight } from "../src/light-and-shadow.ts";
+import type { ShadeKind } from "../src/light-and-shadow.ts";
+import type { LightAndShadow } from "../src/light-and-shadow.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, GLOW_FORMAT, IN_ROWS_FORMAT, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, LYING_PRINTS_FORMAT, MAGNET_FORMAT, MORE_LIGHT_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, PATTERN_ON_TOP_FORMAT, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, SURFACES_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, KEPT_ROWS_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
+const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const text: CollageText = {
   id: "7d3c", words: "Mia is 7!\nשלום 🎉", x: 0.25, y: 0.5, width: 0.4, size: 0.09, angle: -30, font: "caveat", color: [1, 1, 1, 1], align: "left",
@@ -15,13 +27,17 @@ const text: CollageText = {
 const sticker: CollageSticker = { id: "s1", drawing: "heart", x: 0.8, y: 0.2, size: 0.2, angle: 15, color: [0.9, 0.35, 0.4, 1], isMirrored: true, hasEdge: true };
 const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
-  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
+  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pageId: "", pages: null, fromLook: ["lightAndShadow", "matching"],
+  patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
-  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
+  matching: { strength: 0, photoId: null },
+  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat", size: "large" },
+  collageFrame: null, frameWords: { title: "Lisbon שלום", address: "our-days" },
+  lightAndShadow: null,
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }], stickers: [sticker, { id: "s2", drawing: "arrow", x: 0, y: 1, size: 1.5, angle: -180, color: [0, 0, 0, 1] }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
@@ -100,6 +116,17 @@ describe("readCollage", () => {
     }
   });
 
+  it("writes the sizes of prints and cards in numbers, which an older version reads too, and finds their names again", () => {
+    const names = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
+    for (const size of names) {
+      const written = writtenDown({ ...choices, size });
+      expect(written.size).toEqual({ ...sheetOf(size), unit: "cm" });
+      expect(ownCanvas(written.size as OwnSize)).toEqual(canvasSizes[size]);
+      expect(read({ ...stored, choices: written })).toMatchObject({ choices: { size }, isRepaired: false });
+    }
+    for (const size of ["A4 print", "Square", { width: 10, height: 16, unit: "cm" }] as const) expect(writtenDown({ ...choices, size }).size).toBe(size);
+  });
+
   it("loses only the crop that is broken", () => {
     const fine = { "photo-12": { zoom: 1, y: 0.25 } };
     for (const broken of [null, 3, { zoom: 0.5 }, { zoom: 8.1 }, { zoom: NaN }, { x: 0.5 }, { zoom: 2, x: -0.1 }, { zoom: 2, y: "1" }]) {
@@ -138,6 +165,24 @@ describe("readCollage", () => {
     expect(withHiddenTiles({ ...choices, arrangement: null }, opened).arrangement).toBeNull();
   });
 
+  it("keeps how much the photos match and to which one, and tells an older Quilto only while they do", async () => {
+    const [first] = choices.photoIds;
+    for (const matching of [{ strength: 60, photoId: null }, { strength: 100, photoId: first! }]) {
+      const packed = packCollage({ ...stored, choices: { ...choices, matching } }, false);
+      expect(packed.format).toBe(17);
+      // Whoever knows what came before, but not this, has to say so.
+      const all = { patternOnTop: { shape: "stars" }, lightAndShadow: { kind: "leaves" }, collageFrame: { kind: "wood" }, photoStyle: { frame: { kind: "border", width: 90, color: [1, 1, 1, 1], most: 120 } } };
+      expect(formatFor({ ...choices, ...all, matching } as unknown as CollageChoices)).toBe(17);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { matching } });
+    }
+    expect(formatFor({ ...choices, matching: { strength: 0, photoId: null } })).toBe(KEPT_FORMAT);
+    expect(read({ ...stored, choices: { ...choices, matching: { strength: 60, photoId: "photo-99999" } } }).choices.matching).toEqual({ strength: 60, photoId: null });
+    for (const matching of [null, 5, {}, { strength: 101, photoId: null }, { strength: 60, photoId: 7 }])
+      expect(read({ ...stored, choices: { ...choices, matching } })).toMatchObject({ isRepaired: true, choices: { matching: { strength: 0, photoId: null } } });
+    const { matching: _, ...before } = choices;
+    expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { matching: { strength: 0, photoId: null } } });
+  });
+
   it("tells an older Quilto that it is too old only where that would show other colors", async () => {
     const withColors = (id: string) => ({ ...choices, adjustments: photoFilters.find((filter) => filter.id === id)!.adjustments });
     for (const usable of [choices, withColors("vivid"), withColors("black-and-white")]) {
@@ -155,18 +200,51 @@ describe("readCollage", () => {
       }
     for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("album"))).toBe(VIGNETTE_FORMAT);
+    // An older Quilto opens it and shows the photos without the effect.
+    expect(formatFor({ ...choices, adjustments: { ...noAdjustments, effect: "leaves", effectStrength: 40 } })).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("honey"))).toBe(VIGNETTE_FORMAT); // An older one would leave its colors out on skin.
     // Kept by an older one, which can still open it.
     const { skinKept, ...olds } = withColors("honey").adjustments;
     expect(formatFor({ ...choices, adjustments: olds as never })).toBe(NEW_COLORS_FORMAT);
   });
 
+  it("keeps the colors of an effect, and tells an older Quilto that it is too old for them", async () => {
+    const blue = { ...noAdjustments, effect: "pink-light" as const, effectColors: [[0.2, 0.5, 1, 1]] as const };
+    const inTwo = { ...noAdjustments, effect: "two-colors" as const, effectColors: [[0, 0, 0.3, 1], [1, 0.8, 0.6, 1]] as const };
+    for (const changed of [{ ...choices, adjustments: blue }, { ...choices, ownAdjustments: { "photo-12": inTwo } }] as CollageChoices[]) for (const isWebKit of [false, true]) {
+      const packed = packCollage({ ...stored, choices: changed }, isWebKit);
+      expect(packed.format).toBe(EFFECT_COLORS_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { adjustments: changed.adjustments, ownAdjustments: changed.ownAdjustments } });
+    }
+    // Whoever knows these colors knows everything else.
+    expect(formatFor({ ...choices, adjustments: blue, background: glowPresets[0]!.background, collageFrame: startingFrame("card", photoBackground), matching: { strength: 1, photoId: null } })).toBe(EFFECT_COLORS_FORMAT);
+    // Without a chosen color, nothing is different.
+    const { effectColors: _, ...plain } = blue;
+    expect(formatFor({ ...choices, adjustments: plain })).toBe(KEPT_FORMAT);
+    expect(Object.keys(read({ ...stored, choices: { ...choices, adjustments: plain } }).choices.adjustments)).not.toContain("effectColors");
+    for (const effectColors of ["blue", [], [[2, 0, 0, 1]], [[1, 0]], [[0, 0, null, 1]]]) expect(formatFor({ ...choices, adjustments: { ...blue, effectColors } as never })).toBe(KEPT_FORMAT);
+  });
+
+  it("doesn't open what only another newer version has", () => {
+    expect([9, 14, 16, 18, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32].filter(isTooNew)).toEqual([25, 28, 31]);
+    expect(readCollage({ ...stored, format: 25 }, pictures)).toEqual({ kind: "newer" });
+  });
+
   it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
     for (const kind of frameKinds) for (const isWebKit of [false, true]) {
       const framed = { ...choices, photoStyle: { frame: { kind, width: 9, ...(["border", "double", "framed", "tape"].includes(kind) && { color: [1, 0, 0, 1] }) } } } as CollageChoices;
       const packed = packCollage({ ...stored, choices: framed }, isWebKit);
-      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_FRAMES_FORMAT);
+      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : kind === "magnet" ? MAGNET_FORMAT : NEW_FRAMES_FORMAT);
       expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: framed });
+    }
+  });
+
+  it("tells an older Quilto that it is too old for a border it would draw and keep thinner", async () => {
+    for (const isWebKit of [false, true]) {
+      const wide: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle" }, photoStyle: { frame: { kind: "border", width: 24, color: [1, 0, 0, 1], most: 0.5 } } };
+      const packed = packCollage({ ...stored, choices: wide }, isWebKit);
+      expect(packed.format).toBe(WIDE_BORDER_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { photoStyle: wide.photoStyle } });
     }
   });
 
@@ -179,12 +257,124 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
   });
 
+  it("keeps a pattern on top, says so to an older Quilto, and reads older collages without one", () => {
+    // The number itself: others that came later count on it, and collages are kept with it.
+    expect(formatFor({ ...choices, patternOnTop })).toBe(11);
+    for (const kept of [patternOnTop, { ...patternOnTop, pattern: "hearts", colors: "auto" } as const])
+      expect(readCollage({ ...stored, format: PATTERN_ON_TOP_FORMAT as never, choices: { ...choices, patternOnTop: kept } }, pictures)).toMatchObject({ choices: { patternOnTop: kept } });
+    const { patternOnTop: _none, ...older } = choices;
+    expect(readCollage({ ...stored, choices: older as CollageChoices }, pictures)).toEqual(readCollage(stored, pictures));
+  });
+
+  it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
+    const words = { text: "7", font: "anton" } as const;
+    const changed = {
+      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "bubble", words }], captionLook: { font: "kalam" },
+    } as unknown as CollageChoices;
+    for (const isWebKit of [false, true]) {
+      const unpacked = await unpackCollage(packCollage({ ...stored, choices: changed }, isWebKit));
+      const { choices: kept } = unpacked as KeptCollage;
+      expect(kept.texts.map(({ font }) => font)).toEqual(["caveat", "oswald"]);
+      expect(kept.stickers[0]!.words!.font).toBe("oswald");
+      expect(kept.captionLook!.font).toBe("shantell-sans");
+      expect(read(unpacked)).toMatchObject({ isRepaired: false, choices: { texts: changed.texts, captionLook: { font: "kalam" } } });
+      // One from a newer version has the font that is kept with it.
+      const newer = { ...(unpacked as object), choices: { ...kept, texts: [{ ...kept.texts[0]!, laterFont: "one-from-later" }] } };
+      expect(read(newer)).toMatchObject({ isRepaired: false, choices: { texts: [{ font: "caveat" }] } });
+      expect(read(await unpackCollage(packCollage(unpacked as KeptCollage, isWebKit))).choices.texts).toEqual(changed.texts);
+    }
+  });
+
   it("tells an older Quilto that it is too old for a new pattern, which it would replace with white for good", async () => {
     for (const shape of patternShapes) for (const isWebKit of [false, true]) {
       const patterned: CollageChoices = { ...choices, background: { kind: "pattern", shape, spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } };
       const packed = packCollage({ ...stored, choices: patterned }, isWebKit);
-      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_PATTERNS_FORMAT);
+      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : ["lights", "paws"].includes(shape) ? MORE_PRESETS_FORMAT : ["lattice", "blossoms", "postmarks", "mirrors"].includes(shape) ? MAGNET_FORMAT : NEW_PATTERNS_FORMAT);
       expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
+    }
+  });
+
+  it("keeps a surface, and tells an older Quilto that it is too old for one, which it would replace with white for good", async () => {
+    for (const isWebKit of [false, true]) {
+      const lying: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle" }, background: { kind: "surface", surface: "linen", centimeter: 50, angle: 12, color: [1, 0, 0, 1], grain: 0.2 } };
+      const packed = packCollage({ ...stored, choices: lying }, isWebKit);
+      expect(packed.format).toBe(SURFACES_FORMAT);
+      // A Quilto that knows the other new things but no surface would open it otherwise.
+      expect(formatFor({ ...lying, patternOnTop, lightAndShadow: startingLight("palm") })).toBe(SURFACES_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { background: lying.background } });
+    }
+  });
+
+  it("keeps photos that lie as prints, the small things beside them and the surfaces that came with those, and tells an older Quilto that it is too old for each", async () => {
+    // How the last Quilto before surfaces decides. It is on people's devices, so this must not follow later changes.
+    const isTooNewBefore = (format: number) => format > 26 || [18, 19, 21, 25].includes(format);
+    const firstSurfaces: readonly SurfaceName[] = ["oak", "walnut", "whitewashed", "herringbone", "marble", "black-marble", "concrete", "terrazzo", "denim", "canvas", "velvet", "satin", "knit", "linen", "felt", "tartan"];
+    const thing = { id: "a", drawing: "heart", x: 0.2, y: 0.3, size: 0.2, angle: 4, color: [1, 0, 0, 1], findsPlace: true } as const;
+    const lyingOn = (surface: SurfaceName) => ({ background: { kind: "surface", surface, centimeter: 50, angle: 0, color: surfaceColors[surface], grain: 0 } }) as const;
+    const drawings = (Object.keys(stickerDrawings) as StickerDrawingId[]).filter((id) => stickerDrawings[id].group === "desk");
+    expect(drawings).toHaveLength(5);
+    const news: Partial<CollageChoices>[] = [
+      { layout: { kind: "scatter", prints: true } },
+      { photoStyle: { frame: { kind: "print", width: 13 }, shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } } },
+      { stickers: [{ ...thing, fromPreset: true }] },
+      ...drawings.map((drawing) => ({ stickers: [{ ...thing, drawing }] })),
+      ...surfaceNames.filter((name) => !firstSurfaces.includes(name)).map(lyingOn),
+    ];
+    for (const isWebKit of [false, true]) for (const changes of news) {
+      // Also with a surface that has the lower number.
+      for (const others of [{}, lyingOn("oak")]) {
+        const packed = packCollage({ ...stored, choices: { ...choices, ...others, ...changes } as CollageChoices }, isWebKit);
+        expect(packed.format, JSON.stringify(changes)).toBe(LYING_PRINTS_FORMAT);
+        expect(isTooNewBefore(packed.format)).toBe(true);
+        const { isRepaired, choices: found } = read(await unpackCollage(packed)) as { isRepaired: boolean; choices: CollageChoices };
+        expect(isRepaired).toBe(false);
+        for (const [name, value] of Object.entries(changes)) expect(found[name as keyof CollageChoices]).toEqual(value);
+      }
+    }
+    for (const name of firstSurfaces) {
+      const format = formatFor({ ...choices, ...lyingOn(name), layout: { kind: "scatter" }, stickers: [thing] });
+      expect([format, isTooNewBefore(format)]).toEqual([SURFACES_FORMAT, true]);
+    }
+  });
+
+  it("keeps a glow, and tells an older Quilto that it is too old for one, which it would replace with white for good", async () => {
+    for (const isWebKit of [false, true]) for (const { background } of glowPresets) {
+      const glowing: CollageChoices = { ...choices, background: { ...background, angle: 40, second: [0, 1, 0, 1] } };
+      const packed = packCollage({ ...stored, choices: glowing }, isWebKit);
+      expect(packed.format).toBe(GLOW_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { background: glowing.background } });
+    }
+    // Together with a circle, the higher one counts.
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "circle" }, background: glowPresets[0]!.background })).toBe(GLOW_FORMAT);
+    // An older Quilto can know what came before it, but not the glow.
+    const glowing = { ...choices, background: glowPresets[0]!.background };
+    expect(formatFor({ ...glowing, collageFrame: startingFrame("mac", photoBackground) })).toBe(GLOW_FORMAT);
+    expect(formatFor({ ...glowing, lightAndShadow: startingLight("palm") })).toBe(GLOW_FORMAT);
+    expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
+    expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
+    // Lower numbers can also be from a newer version.
+    for (const format of [25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+  });
+
+  it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
+    for (const isWebKit of [false, true]) for (const strips of ["columns", "film"] as const) for (const columns of ["auto", 3] as const) {
+      const striped: CollageChoices = { ...choices, layout: { kind: "grid", columns, strips } };
+      const packed = packCollage({ ...stored, choices: striped }, isWebKit);
+      expect(packed.format).toBe(MORE_PRESETS_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: striped.layout } });
+    }
+    // Together with a circle, the higher one counts.
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "circle" }, background: { kind: "pattern", shape: "lights", spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } })).toBe(MORE_PRESETS_FORMAT);
+  });
+
+  it("names the pattern on top first, together with what came before it, because a Quilto that knows only the others would drop it", async () => {
+    const lights = { kind: "pattern", shape: "lights", spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } as const;
+    const others: Partial<CollageChoices>[] = [{ background: lights }, { layout: { kind: "grid", columns: 3, strips: "film" } }, { layout: { kind: "shape", form: "arrow", order: [2, 0, 1] } }, { collageFrame: startingFrame("mac", photoBackground) }];
+    for (const other of others) {
+      const both: CollageChoices = { ...choices, ...other, patternOnTop };
+      const packed = packCollage({ ...stored, choices: both }, false);
+      expect(packed.format).toBe(PATTERN_ON_TOP_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { ...other, patternOnTop } });
     }
   });
 
@@ -196,10 +386,178 @@ describe("readCollage", () => {
       expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
     }
     expect(formatFor({ ...choices, layout: null as never })).toBe(KEPT_FORMAT);
+    expect(formatFor({ ...choices, layout: { kind: "shape", shape: "star" } as never, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
+    const lights = { kind: "pattern", shape: "lights", spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } as const;
+    // The first ten presets were there before it, the second ten came after it.
+    expect(formatFor({ ...choices, background: lights, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
+    expect(formatFor({ ...choices, background: { ...lights, shape: "mirrors" }, patternOnTop })).toBe(MAGNET_FORMAT);
+    expect(formatFor({ ...choices, photoStyle: { frame: { kind: "magnet", width: 10 } }, patternOnTop })).toBe(MAGNET_FORMAT);
+  });
+
+  it("keeps a frame around the collage, and tells an older Quilto that it is too old for it", async () => {
+    for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][]) for (const color of [undefined, [1, 0.5, 0, 1] as const]) {
+      const framed: CollageChoices = { ...choices, collageFrame: { ...startingFrame(kind, photoBackground), ...(color && { color, isDark: true }) } };
+      const packed = packCollage({ ...stored, choices: framed }, false);
+      expect(packed.format, kind).toBe((collageFrameKinds[kind] as FrameKind).isLater ? UNUSUAL_FRAMES_FORMAT : COLLAGE_FRAME_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { collageFrame: framed.collageFrame, frameWords: choices.frameWords } });
+    }
+    const withMonth = (month: string) => read({ ...stored, choices: { ...choices, frameWords: { month, title: "Lisbon" } } });
+    expect(withMonth("2028-02")).toMatchObject({ isRepaired: false, choices: { frameWords: { month: "2028-02", title: "Lisbon" } } });
+    for (const month of ["2028-13", "2028-00", "July", "0028-02", "2028-2"]) expect(withMonth(month), month).toMatchObject({ isRepaired: true, choices: { frameWords: { title: "Lisbon" } } });
+    // Together with what has a number of its own, the frame's is written: every version that knows the frame knows the others.
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "arrow", order: [2, 0, 1] }, collageFrame: startingFrame("mac", photoBackground) })).toBe(COLLAGE_FRAME_FORMAT);
+    const wide = { frame: { kind: "border", width: 20, color: [1, 0, 0, 1], edge: 40, most: 0.5 } } as const;
+    expect(formatFor({ ...choices, photoStyle: wide, collageFrame: startingFrame("mac", photoBackground) })).toBe(WIDE_BORDER_FORMAT);
+    const { collageFrame: _, frameWords: _words, ...before } = choices;
+    expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { collageFrame: null, frameWords: {} } });
+  });
+
+  it("keeps soft shadows, and tells an older Quilto that it is too old for them, also with a frame", async () => {
+    for (const kind of Object.keys(shadeNames) as ShadeKind[]) {
+      const lit: CollageChoices = { ...choices, collageFrame: startingFrame("wood", photoBackground), lightAndShadow: { ...startingLight(kind), from: "bottom-left", turn: -12 } };
+      const packed = packCollage({ ...stored, choices: lit }, false);
+      expect(packed.format).toBe(isLaterShade(kind) ? MORE_LIGHT_FORMAT : LIGHT_AND_SHADOW_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { lightAndShadow: lit.lightAndShadow } });
+    }
+    // The Quilto before it knows the frame and the first ten new presets, and its own test says "newer" to 12.
+    expect(LIGHT_AND_SHADOW_FORMAT).toBe(12);
+    const others = { ...choices, background: { kind: "pattern", shape: "lights", colors: [[0, 0, 0, 1], [1, 1, 1, 1]], size: 40, angle: 0 } as unknown as Background, collageFrame: startingFrame("wood", photoBackground) };
+    expect(formatFor({ ...others, lightAndShadow: startingLight("palm") })).toBe(LIGHT_AND_SHADOW_FORMAT);
+    expect(formatFor({ ...others, lightAndShadow: null })).not.toBe(LIGHT_AND_SHADOW_FORMAT);
+    // Light and shadow came first, so whoever knows this frame knows them too.
+    expect(formatFor({ ...others, collageFrame: startingFrame("ticket", { kind: "transparent" }), lightAndShadow: startingLight("palm") })).toBe(UNUSUAL_FRAMES_FORMAT);
+    expect(formatFor({ ...others, collageFrame: startingFrame("card", photoBackground), matching: { strength: 1, photoId: null }, background: glowPresets[0]!.background })).toBe(UNUSUAL_FRAMES_FORMAT);
+    const { lightAndShadow: _, ...before } = choices;
+    expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { lightAndShadow: null } });
+  });
+
+  it("tells a Quilto that knows shapes, but no circle, the same", async () => {
+    const shaped: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle", order: [2, 0, 1] } };
+    const packed = packCollage({ ...stored, choices: shaped }, false);
+    expect(packed.format).toBe(CIRCLE_FORMAT);
+    expect(CIRCLE_FORMAT).toBeGreaterThan(SHAPE_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "heart" } })).toBe(SHAPE_FORMAT);
+  });
+
+  it("tells a Quilto that knows circles, but no arrow, the same", async () => {
+    const shaped: CollageChoices = { ...choices, layout: { kind: "shape", form: "arrow", order: [2, 0, 1] }, photoStyle: { frame: { kind: "border", width: 3, edge: 9, color: [1, 0.5, 0, 1] } } };
+    const packed = packCollage({ ...stored, choices: shaped }, false);
+    expect(packed.format).toBe(ARROW_FORMAT);
+    expect(ARROW_FORMAT).toBeGreaterThan(CIRCLE_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout, photoStyle: shaped.photoStyle } });
+  });
+
+  it("gives letters with accents a format of their own, and only those", () => {
+    const formatOf = (layout: Record<string, unknown>) => formatFor({ layout: { kind: "shape", form: "letters", ...layout } as unknown as CollageChoices["layout"] });
+    for (const words of ["JOSÉ", "É", "ŁÓDŹ", "Œ", "zoë"]) expect(formatOf({ words }), words).toBe(ACCENTS_FORMAT);
+    for (const words of ["JOSE", "A&B♥", "2026", "", undefined, 5, null, "\u0301", "日本"]) expect(formatOf({ words }), `${words}`).toBe(SHAPE_FORMAT);
+    expect(formatOf({ example: "É" })).toBe(ACCENTS_FORMAT);
+    expect(formatOf({ form: "heart", words: "É" })).toBe(SHAPE_FORMAT);
+  });
+
+  it("keeps Hindi and Bengali letters with how they look, in a format of their own", async () => {
+    const drawn = drawingFrom({ columns: 40, lines: 30, distances: Float32Array.from({ length: 1200 }, (_, i) => Math.hypot(i % 40 - 20, Math.floor(i / 40) - 15) - 12) });
+    const written: CollageChoices = { ...choices, layout: { kind: "shape", form: "letters", words: "শ্রী♥", drawn } };
+    const packed = packCollage({ ...stored, choices: written }, false);
+    expect(packed.format).toBe(SCRIPTS_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: written.layout } });
+    const readLayout = (layout: Record<string, unknown>) => read({ ...stored, format: SCRIPTS_FORMAT, choices: { ...choices, layout: { kind: "shape", form: "letters", ...layout } as never } }).choices.layout;
+    // Without a usable drawing, what needs none is left. A drawing that nothing needs goes.
+    for (const broken of [undefined, null, "x", { columns: 7, cells: drawn.cells }, { columns: 40, cells: 5 }]) {
+      expect(readLayout({ words: "A ক", drawn: broken })).toEqual({ kind: "shape", form: "letters", words: "A" });
+      expect(readLayout({ words: "ক", drawn: broken })).toEqual({ kind: "shape", form: "letters" });
+    }
+    expect(readLayout({ words: "AB", drawn })).toEqual({ kind: "shape", form: "letters", words: "AB" });
+    expect(readLayout({ words: `ক<b>${"খ".repeat(90)}`, drawn })).toEqual({ kind: "shape", form: "letters", words: "কBখখ", drawn });
+    expect(formatFor({ layout: { ...written.layout, form: "heart" } as never })).toBe(SHAPE_FORMAT);
+  });
+
+  it("doesn't open what a format that isn't in this version brings", () => {
+    for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
+      const isKnown = ![25, 28, 31, 33].includes(format) && format <= NEWEST_FORMAT;
+      expect(isTooNew(format), `${format}`).toBe(!isKnown);
+      if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
+    }
+  });
+
+  it("keeps the year of New Year, also when it is opened in another year", async () => {
+    const layout = { kind: "shape", form: "letters", example: "2019" } as const;
+    expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout } }, false)))).toMatchObject({ isRepaired: false, choices: { layout } });
+  });
+
+  it("keeps an example so that a Quilto without examples shows it too, instead of its own", async () => {
+    const layout = { kind: "shape", form: "letters", example: "A", order: [2, 0, 1] } as const;
+    const shaped: CollageChoices = { ...choices, layout };
+    expect(await packCollageFile({ ...stored, choices: shaped }, []).text()).toContain(JSON.stringify({ kind: "shape", form: "letters", order: [2, 0, 1], words: "A", isExample: true }));
+    for (const kept of [await unpackCollage(packCollage({ ...stored, choices: shaped }, false)), { ...stored, choices: writtenDown(shaped) }]) {
+      expect(read(kept)).toMatchObject({ isRepaired: false, choices: { layout } });
+      const { isExample, ...older } = (kept as { choices: { layout: Record<string, unknown> } }).choices.layout;
+      expect([isExample, older]).toEqual([true, { kind: "shape", form: "letters", words: "A", order: [2, 0, 1] }]);
+    }
+    // What the person wrote is never an example, and what is no letter is neither.
+    const own = { kind: "shape", form: "letters", words: "MIA", example: "A" } as const;
+    expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout: own } }, false)))).toMatchObject({ choices: { layout: own } });
+    expect(read({ ...stored, choices: { ...choices, layout: { kind: "shape", form: "letters", words: "日", isExample: true } } })).toMatchObject({ choices: { layout: { kind: "shape", form: "letters" } } });
+  });
+
+  it("keeps the way a layout places its photos, new or former", () => {
+    const layouts = [{ kind: "circles", isCentered: true }, { kind: "honeycomb", isCentered: true }, { kind: "grid", columns: "auto", wide: [2, 0] }, { kind: "shape", form: "heart", isTall: true }] as const;
+    for (const layout of layouts) {
+      expect(formatFor({ ...choices, layout, patternOnTop })).toBe(CALM_ROWS_FORMAT);
+      expect(readCollage({ ...stored, format: CALM_ROWS_FORMAT as never, choices: { ...choices, layout } }, pictures)).toMatchObject({ choices: { layout } });
+    }
+    for (const layout of [{ kind: "circles" }, { kind: "honeycomb" }, { kind: "grid", columns: "auto" }, { kind: "shape", form: "heart" }] as const) {
+      expect(formatFor({ ...choices, layout })).toBeLessThan(CALM_ROWS_FORMAT);
+      const read = readCollage({ ...stored, choices: { ...choices, layout } }, pictures);
+      expect((read as { choices: CollageChoices }).choices.layout).toEqual(layout);
+    }
+  });
+
+  it("keeps more light, its colors and its brightness, and leaves what is broken out", () => {
+    const former = { kind: "window", strength: 35, softness: 40, size: 100, from: "top-right", turn: 0 } as const;
+    expect(formatFor({ ...choices, lightAndShadow: former })).toBeLessThan(MORE_LIGHT_FORMAT);
+    for (const more of [{ kind: "water" }, { brightness: 0 }, { lightColor: [1, 0.5, 0, 1] }, { shadowColor: [0, 0, 0, 1] }] as const) {
+      const lightAndShadow = { ...former, ...more } as LightAndShadow;
+      expect(formatFor({ ...choices, lightAndShadow, patternOnTop }), JSON.stringify(more)).toBe(MORE_LIGHT_FORMAT);
+      // Also with letters in rows and on pages, which all share the light: only a version that knows this knows them all.
+      expect(formatFor({ ...choices, lightAndShadow, layout: { kind: "grid", columns: "auto", strips: "rows" }, pages: { before: [], after: [{ ...choices, layout: { kind: "shape", form: "letters", words: "2027", isTall: true } }] } as never })).toBe(MORE_LIGHT_FORMAT);
+      expect(read({ ...stored, format: MORE_LIGHT_FORMAT as never, choices: { ...choices, lightAndShadow } }).choices.lightAndShadow).toEqual(lightAndShadow);
+    }
+    for (const broken of [{ kind: "cane" }, { brightness: 101 }, { brightness: "5" }, { lightColor: [1, 2, 0, 1] }, { shadowColor: [1, 1] }, { lightColor: "red" }])
+      expect(read({ ...stored, choices: { ...choices, lightAndShadow: { ...former, ...broken } } }).choices.lightAndShadow, JSON.stringify(broken)).toBeNull();
+  });
+
+  it("keeps letters and strips in several rows, and says so to an older Quilto", () => {
+    for (const layout of [{ kind: "shape", form: "letters", words: "2027", isTall: true }, { kind: "grid", columns: "auto", strips: "rows" }, { kind: "grid", columns: "auto", strips: "reels" }] as const) {
+      expect(formatFor({ ...choices, layout, patternOnTop })).toBe(IN_ROWS_FORMAT);
+      expect(readCollage({ ...stored, format: IN_ROWS_FORMAT as never, choices: { ...choices, layout } }, pictures)).toMatchObject({ choices: { layout } });
+    }
+    // Where they can't stand in rows, an older one shows the same.
+    for (const words of ["7", "50", "MIA"]) expect(formatFor({ ...choices, layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true } })).toBe(NEAT_LETTERS_FORMAT);
+  });
+
+  it("keeps the space that the rows of a shape were found for", () => {
+    const rowsFor = { x: 35, y: 35.5, width: 1010, height: 1280 }, heart = { kind: "shape", form: "heart", isTall: true } as const;
+    expect(formatFor({ ...choices, layout: { ...heart, rowsFor } })).toBe(KEPT_ROWS_FORMAT);
+    expect(formatFor({ ...choices, layout: heart })).toBeLessThan(KEPT_ROWS_FORMAT);
+    expect(readCollage({ ...stored, format: KEPT_ROWS_FORMAT as never, choices: { ...choices, layout: { ...heart, rowsFor } } }, pictures)).toMatchObject({ choices: { layout: { ...heart, rowsFor } } });
+    for (const broken of [{ ...rowsFor, width: 0 }, { ...rowsFor, y: -1 }, { x: 1 }, "wide", null]) expect(read({ ...stored, choices: { ...choices, layout: { ...heart, rowsFor: broken } } }).choices.layout).toEqual(heart);
+  });
+
+  it("keeps the way letters place their photos, new or former", () => {
+    const former = { kind: "shape", form: "letters", words: "25" } as const, neat = { ...former, isNeat: true } as const;
+    expect(formatFor({ ...choices, layout: neat, patternOnTop })).toBe(NEAT_LETTERS_FORMAT);
+    expect(formatFor({ ...choices, layout: former })).toBeLessThan(NEAT_LETTERS_FORMAT);
+    expect(read({ ...stored, format: NEAT_LETTERS_FORMAT as never, choices: { ...choices, layout: neat } }).choices.layout).toEqual(neat);
+    expect(read({ ...stored, choices: { ...choices, layout: former } }).choices.layout).toEqual(former);
+    expect(read({ ...stored, choices: { ...choices, layout: { ...former, isNeat: "yes" } } }).choices.layout).toEqual(former);
   });
 
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+    // Also one that was given to something else, which can come after the newest of this version.
+    for (const format of [25, 28, 31]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -297,6 +655,11 @@ describe("readCollage", () => {
       honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" }, shape: { kind: "shape", form: "letters", words: "A♥50", order: [2, 0, 1] },
       photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, known: 12, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
     };
+    const fit = { photos: 4, shape: 1.5, width: 0.85, height: 1 };
+    for (const layout of [layouts.grid, layouts.justified, layouts.masonry, layouts.mosaic, layouts.feature, layouts.scatter]) {
+      expect(read({ ...stored, choices: { ...choices, layout: { ...layout, fit } } }).choices.layout).toEqual({ ...layout, fit });
+      for (const broken of [null, 3, {}, { ...fit, width: 0 }, { ...fit, height: 2 }, { ...fit, shape: "wide" }, { ...fit, photos: 1.5 }]) expect(read({ ...stored, choices: { ...choices, layout: { ...layout, fit: broken } } }).choices.layout).toEqual(layout);
+    }
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
@@ -308,6 +671,15 @@ describe("readCollage", () => {
         expect(opened.choices.layout).toEqual(layout);
         expect(opened.isRepaired).toBe(false);
       }
+  });
+
+  it("keeps the layout that an arrangement was started in, and opens without it if it is broken", () => {
+    const plain = choices.arrangement!;
+    const startedIn = { layout: { kind: "scatter" }, gap: "auto", margin: 12, photoIds: ["photo-12", "photo-0"] };
+    const opened = (arrangement: unknown) => read({ ...stored, choices: { ...choices, arrangement } }).choices.arrangement;
+    expect(opened({ ...plain, startedIn })).toEqual({ ...plain, startedIn });
+    for (const broken of [1, null, {}, { ...startedIn, layout: "scatter" }, { ...startedIn, gap: -1 }, { ...startedIn, margin: "12" }, { ...startedIn, photoIds: ["photo-0", "photo-0"] }])
+      expect(opened({ ...plain, startedIn: broken })).toEqual(plain);
   });
 
   it("keeps what an arrangement was made from in another size, and opens without that if it is broken or without end", () => {
@@ -341,11 +713,28 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: { ...choices, captionLook: null } })).toMatchObject({ isRepaired: false, choices: { captionLook: null } });
     expect(read({ ...stored, choices: { ...older, captions: {} } }).choices.captionLook).toEqual(startingChoices.captionLook);
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "beside", font: "caveat" } } }).choices.captionLook).toEqual({ font: "caveat" });
+    expect(read({ ...stored, choices: { ...choices, captionLook: { size: "huge" } } }).choices.captionLook).toEqual({ size: "medium" });
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "photo", font: "__proto__" } } }).choices.captionLook).toEqual({ place: "photo" });
   });
 
+  it("moves no photo in a collage from before faces had room below them, also when it is stored again", () => {
+    const { hasRoomBelowFaces: _, ...older } = choices;
+    const opened = read({ ...stored, choices: older });
+    expect(opened).toMatchObject({ isRepaired: false, choices: { hasRoomBelowFaces: false } });
+    expect(read({ ...stored, choices: opened.choices }).choices.hasRoomBelowFaces).toBe(false);
+    expect(startingChoices.hasRoomBelowFaces).toBe(true);
+  });
+
+  it("opens a collage from before Adjust as it was, and goes back to the first look there", () => {
+    const { usuals: _, ...older } = choices;
+    const { choices: opened, isRepaired } = read({ ...stored, choices: older });
+    expect(isRepaired).toBe(false);
+    expect(opened).toEqual({ ...choices, usuals: startingChoices.usuals });
+    expect(read({ ...stored, choices: { ...choices, usuals: { spaces: "circles", style: "__proto__" } } })).toMatchObject({ isRepaired: false, choices: { usuals: { spaces: "circles", style: startingChoices.usuals.style } } });
+  });
+
   it("replaces only what is broken", () => {
-    const broken: { [Name in keyof CollageChoices]: unknown[] } = {
+    const broken: { [Name in Exclude<keyof CollageChoices, "pageId">]: unknown[] } = { // That one is new after each start.
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
@@ -353,6 +742,7 @@ describe("readCollage", () => {
       largePhotoIds: [null, 3, "photo-3", ["image-1"], ["photo-3", "photo-3"], ["__proto__"]],
       crops: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }, { kind: "feature", at: "corner", size: 101 }, { kind: "feature", at: "corner", size: 0.5 }, { kind: "feature", at: "spread", size: null }, { kind: "feature", at: "spread", size: "40" }],
+      hasRoomBelowFaces: ["true", 1],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],
@@ -364,22 +754,33 @@ describe("readCollage", () => {
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
       photoStyle: [null, 4, { shadow: { strength: 2, softness: 1, distance: 1 } }, { shadow: {} }, { frame: { kind: "gold", width: 4 } }, { frame: { kind: "border", width: 4 } }, { frame: { kind: "print", width: -1 } }],
+      patternOnTop: [
+        "stars", { pattern: "stars" }, { ...patternOnTop, pattern: "scales" }, { ...patternOnTop, colors: ["#ffffff"] }, { ...patternOnTop, colors: ["red", "#ffffff", "#ffffff"] },
+        { ...patternOnTop, strength: 2 }, { ...patternOnTop, size: 0 }, { ...patternOnTop, angle: null },
+      ],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
+      collageFrame: [4, {}, { ...startingFrame("wood", photoBackground), kind: "gold" }, { ...startingFrame("wood", photoBackground), width: 1e6 }, { ...startingFrame("wood", photoBackground), color: [1, 1, 2, 1] }, { ...startingFrame("wood", photoBackground), color: "red" }, { ...startingFrame("mac", photoBackground), isDark: "yes" }],
+      lightAndShadow: [4, {}, { ...startingLight("palm"), kind: "cloud" }, { ...startingLight("palm"), from: "top" }, { ...startingLight("palm"), strength: 101 }, { ...startingLight("palm"), turn: NaN }, { ...startingLight("palm"), size: "100" }],
+      frameWords: [null, 4, ["a"], { title: 4 }, { title: "Lisbon", other: "x" }, { title: "  " }],
       adjustments: [null, 4, "vivid", []],
       ownAdjustments: [null, 4, []],
+      matching: [null, 4, "60", { strength: -1, photoId: null }, { strength: 101, photoId: null }, { strength: 60, photoId: 3 }],
       captions: [null, 4, [], "Grandma"],
       captionLook: [4, [], "under"],
       texts: [null, "Hi", {}, { length: 1 }],
       stickers: [null, "heart", {}, { length: 1 }],
       presetId: [3, {}],
+      fromLook: [null, "matching", {}],
       spacesFrom: [3, {}],
       cornersFrom: [3, {}],
+      usuals: [null, 3, [], {}, { spaces: "circles" }, { spaces: "circles", style: {} }],
+      pages: [4, "all", [], {}, { before: 3, after: [] }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {
         const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, [name]: value } });
         expect(isRepaired, `${name} ${JSON.stringify(value)}`).toBe(true);
-        for (const [other, expected] of Object.entries(choices))
+        for (const [other, expected] of Object.entries({ ...choices, pageId: opened.pageId }))
           if (other !== name) expect(opened[other as keyof CollageChoices], `${other} when ${name} is ${JSON.stringify(value)}`).toEqual(expected);
       }
   });
@@ -500,4 +901,18 @@ describe("pictureIdsOf", () => {
     expect([...pictureIdsOf(startingChoices)]).toEqual([]);
     expect([...pictureIdsOf({ ...choices, photoIds: [] })]).toEqual([]);
   });
+});
+
+it("places the photos of a kept collage where they were before, in every layout", () => {
+  // Written by the version before the presets from Diwali to Velvet. A new way to arrange needs a mark in the layout, never other numbers here.
+  const before = JSON.parse(readFileSync(new URL("places-before.json", import.meta.url), "utf8")) as { layout: Layout; angles: number[] | null; places: number[] }[];
+  expect(new Set(before.map(({ layout }) => layout.kind))).toEqual(new Set(["justified", "masonry", "grid", "mosaic", "feature", "scatter", "honeycomb", "circles", "shape"]));
+  const shapes = [[3, 2], [2, 3], [4, 3], [1, 1], [9, 16]] as const;
+  for (const { layout, angles, places } of before) {
+    const { choices: opened } = read({ ...stored, choices: { ...choices, layout, isFreeform: false, arrangement: null } });
+    const photos = Array.from({ length: 30 }, (_, i) => ({ id: `photo-${i}`, width: shapes[i % 5]![0], height: shapes[i % 5]![1] }));
+    const placed = placeLayout(photos, { canvas: { width: 1080, height: 1920 }, layout: opened.layout, margin: 54, gap: 21.6, cornerRadius: 0, background: opened.background });
+    expect([...placed.placements], JSON.stringify(layout)).toEqual(places);
+    expect(placed.angles ? [...placed.angles] : null, JSON.stringify(layout)).toEqual(angles);
+  }
 });

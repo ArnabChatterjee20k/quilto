@@ -25,6 +25,12 @@ export const fontShapes: Readonly<Record<TextFont, FontShape>> = {
   caveat: { name: "Caveat", weight: 700, fallback: "sans-serif", size: 1.25, lineHeight: 1.18, baseline: 0.32, bolder: 0.03 },
   pacifico: { name: "Pacifico", weight: 400, fallback: "sans-serif", size: 0.98, lineHeight: 1.4, baseline: 0.29, bolder: 0.03 },
   "courier-prime": { name: "Courier Prime", weight: 700, fallback: "monospace", size: 1.08, lineHeight: 1.16, baseline: 0.29, bolder: 0 },
+  "dancing-script": { name: "Dancing Script", weight: 700, fallback: "sans-serif", size: 1.2, lineHeight: 1.2, baseline: 0.32, bolder: 0.03 },
+  kalam: { name: "Kalam", weight: 700, fallback: "sans-serif", size: 0.94, lineHeight: 1.2, baseline: 0.32, bolder: 0 },
+  anton: { name: "Anton", weight: 400, fallback: "sans-serif", size: 0.82, lineHeight: 1.14, baseline: 0.34, bolder: 0 },
+  "bebas-neue": { name: "Bebas Neue", weight: 400, fallback: "sans-serif", size: 1.05, lineHeight: 1.08, baseline: 0.37, bolder: 0 },
+  "abril-fatface": { name: "Abril Fatface", weight: 400, fallback: "sans-serif", size: 1.04, lineHeight: 1.2, baseline: 0.33, bolder: 0 },
+  righteous: { name: "Righteous", weight: 400, fallback: "sans-serif", size: 0.96, lineHeight: 1.16, baseline: 0.32, bolder: 0 },
 };
 
 /** Which letters are in each file of a font, so only the files that a text needs are read. */
@@ -54,6 +60,10 @@ export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">
     return !face || face.status === "loaded" || !Array.from(words).some((letter) => isInRange(letter, unicodeRange));
   }));
 }
+
+/** Whether a file that one of these texts needs could not be read, and nothing asks for it now. */
+export const isFontMissing = (texts: readonly Pick<CollageText, "font" | "words">[]): boolean => texts.some(({ font, words }) => Object.entries(LETTERS).some(([letters, unicodeRange]) =>
+  faces.get(`${font} ${letters}`)?.status === "error" && Array.from(words).some((letter) => isInRange(letter, unicodeRange))));
 
 /** The files that these texts can be drawn with now, or without `texts` all that are here, for `readFontFiles`. */
 export function loadedFontFiles(texts?: readonly Pick<CollageText, "font">[]): readonly string[] {
@@ -99,7 +109,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   const words = new Map<TextFont, string>();
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
-    addFaces(font, ({ status }) => retries && status === "error");
+    addFaces(font, (face) => failedBeforeComeBack(face) || (retries && face.status === "error"));
     for (const face of facesOf(font)) if (face.status !== "loading") askedAfter.set(face, comeBacks);
     // Each file is asked for once more at most for each time the person came back, so this ends.
     for (let isThere = false; !isThere; ) {
@@ -120,7 +130,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
 /** Whether any of these texts has a letter that is drawn from the file. */
 type HasLettersIn = (texts: readonly Pick<CollageText, "font" | "words">[]) => boolean;
 let onFontFile = (_hasLettersIn: HasLettersIn) => {};
-/** `run` is called each time a file has arrived, also when others of its font are missing or still on their way. */
+/** `run` is called each time a file has arrived, also when others of its font are missing or still on their way, and when one has failed, which no text has letters in. */
 export function listenForFontFiles(run: (hasLettersIn: HasLettersIn) => void): void {
   onFontFile = run;
 }
@@ -154,7 +164,7 @@ function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);
     const hasLettersIn: HasLettersIn = (texts) => texts.some((text) => text.font === font && Array.from(text.words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange)));
-    void face.loaded.then(() => onFontFile(hasLettersIn), () => undefined);
+    void face.loaded.then(() => onFontFile(hasLettersIn), () => onFontFile(() => false));
     askedAfter.set(face, comeBacks);
     faces.set(`${font} ${letters}`, face);
   }
