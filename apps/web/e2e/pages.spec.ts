@@ -840,6 +840,18 @@ test("Export and the page strip tell of a face that another size cuts between tw
   await expect(openPage(page)).toHaveText("2");
   await expect(page.locator("#collage")).toBeFocused();
   await expect(page.locator("#edge-note")).toBeVisible();
+  // Whoever asks for it from Export sees it again, also when the page is open already.
+  for (const at of [0, 1]) {
+    await page.getByRole("button", { name: "Dismiss" }).locator("visible=true").click();
+    await expect(page.locator("#edge-note")).toBeHidden();
+    await pagesOf(page).nth(at).click();
+    await page.waitForTimeout(900);
+    await expect(page.locator("#edge-note")).toBeHidden();
+    await page.locator("#export").click();
+    await open.click();
+    await expect(openPage(page)).toHaveText("2");
+    await expect(page.locator("#edge-note")).toBeVisible();
+  }
 });
 
 test("a photo whose face would be cut says so where the button is, before a tap, also when the face is found later", async ({ page }) => {

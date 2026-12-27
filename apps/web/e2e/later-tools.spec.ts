@@ -49,7 +49,14 @@ test("without them, the page says so while such a collage waits, and Try again b
   await page.context().route(LATER, (route) => route.fulfill({ status: 404, body: "" }));
   await page.reload();
   const message = page.locator("#part-missing");
-  await expect(message).toHaveText(/Some other tools couldn’t be loaded\. Check your connection\.\s*Try again/, { timeout: 20_000 });
+  await expect(message).toHaveText(/^\s*The rest of Quilto couldn’t be loaded\. Check your connection\. Your collage is still on this device and opens as soon as the rest is there\.\s*Try again\s*$/, { timeout: 20_000 });
+  await page.waitForTimeout(700); // By now, "Opening your collage…" would be there.
+  await expect(page.locator("#opening")).toBeHidden();
+  for (const [width, height] of [[1280, 800], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(message).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`waits-${width}.png`) });
+  }
   await expect(message.getByRole("button")).toBeInViewport({ ratio: 1 });
   await page.context().unroute(LATER);
   await message.getByRole("button").click();

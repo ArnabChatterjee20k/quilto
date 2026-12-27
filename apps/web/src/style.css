@@ -281,6 +281,11 @@ p:has(+ #before-start:not(:empty)) {
   animation: appear 0.3s 0.5s backwards; /* So one that goes again at once is no flash. A timer would wait for a busy page. */
 }
 
+/* The message about a missing part says more. */
+#opening[data-told] {
+  display: none;
+}
+
 @keyframes appear {
   from {
     opacity: 0;

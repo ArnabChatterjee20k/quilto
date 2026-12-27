@@ -87,6 +87,8 @@ export interface ExportedCollage {
   pages(): readonly PageToExport[];
   /** Counted from 1. */
   openPage(number: number): void;
+  /** One at whose edge a face is cut, with what the page says about it. */
+  openCutPage(number: number): void;
   /** The whole collage as it is on the screen, at once and with what is loaded, so that it fills the canvas. */
   drawFromScreen(context: CanvasRenderingContext2D): void;
   /** The first photos of the collage at these places, without the background, for small pictures. */
@@ -561,7 +563,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (text) writeOnButton(showButton, `Open page ${(firstPageToMend = cutAfter[0]!)}`);
     if (!isComplete && dialog.open) edgesTimer = setTimeout(showEdgesNote, LOOK_AGAIN_MS);
   };
-  element("open-cut-page").addEventListener("click", () => goBackTo(() => collage.openPage(firstPageToMend)));
+  element("open-cut-page").addEventListener("click", () => goBackTo(() => collage.openCutPage(firstPageToMend)));
   /** What has to be known before saving, in the order in which it stands there. */
   const notes = [element("edges-note"), videoWhiteNote, jpegNote, element("print-note"), element("faces-note"), element("text-note"), collageFileNote];
   const goToNoteButton = element<HTMLButtonElement>("go-to-note");

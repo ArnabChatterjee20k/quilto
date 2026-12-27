@@ -24,6 +24,8 @@ export interface PhotosOverEdges {
 export interface EdgeNote {
   /** Call it once nothing moves any more. Each photo is told about once on both of its pages, until its face is whole again. */
   look(): void;
+  /** The person asked for it, also after Dismiss. */
+  tellAgain(): void;
   readonly isShown: boolean;
 }
 
@@ -60,6 +62,10 @@ export function createEdgeNote(photos: PhotosOverEdges, onShown: () => void, kee
 
   return {
     look,
+    tellAgain() {
+      dismissed.clear();
+      look();
+    },
     get isShown() {
       return !note.hidden;
     },

@@ -130,6 +130,88 @@ export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<s
   return swaps;
 }
 
+/** So many rounds of three are looked at for each photo. */
+const MOST_ROUNDS_OF_THREE = 2_000;
+
+export interface PlacesAgain {
+  /** Which photo of `after` goes to each of its places. */
+  readonly photoAt: readonly number[];
+  /** Of those that may move, how many were cut before, and how many are cut now. */
+  readonly wereCut: number;
+  readonly areCut: number;
+}
+
+/**
+ * After photos were removed: each that showed everybody before and doesn't now trades places with the nearest one, if both then show everybody, or else goes
+ * around with two others near it. All others stay.
+ */
+export function* placesShowingAgain(before: PhotosInPlaces, after: PhotosInPlaces, staying: ReadonlySet<string>): Generator<void, PlacesAgain> {
+  const { collage, ids, photos, placements, crops } = after;
+  const photoAt = ids.map((_, i) => i);
+  const cut = yield* cuttingFacesInSteps(after);
+  if (cut.length === 0) return { photoAt, wereCut: 0, areCut: 0 };
+  const known = new Set(ids);
+  const wereCut = new Set((yield* cuttingFacesInSteps(before)).map((i) => before.ids[i]!).filter((id) => known.has(id)));
+  const { isCut } = faceLooker(collage, placements, after.angles);
+  const smallest = SMALLEST * Math.min(collage.canvas.width, collage.canvas.height);
+  const isCutIn = (photo: number, place: number) => isCut(photos[photo]!, crops[photo], place, smallest);
+  const stays = (place: number) => staying.has(ids[photoAt[place]!]!);
+  for (const from of cut) {
+    const photo = photoAt[from]!;
+    if (stays(from) || wereCut.has(ids[photo]!) || !isCutIn(photo, from)) continue; // It can have moved meanwhile.
+    yield;
+    const { x, y } = middleOf(placements, from);
+    const nearest = photoAt.map((_, place) => ({ place, away: distanceTo(placements, place, x, y) })).sort((one, other) => one.away - other.away).map(({ place }) => place).filter((place) => place !== from && !stays(place));
+    const places: number[] = [], followers: number[] = []; // Where it could go, and who could come here.
+    let hasMoved = false;
+    for (const [i, place] of nearest.entries()) {
+      if (i % PHOTOS_AT_ONCE === PHOTOS_AT_ONCE - 1) yield;
+      const [canGo, canCome] = [!isCutIn(photo, place), !isCutIn(photoAt[place]!, from)];
+      if (canGo) places.push(place);
+      if (canCome) followers.push(place);
+      if (!canGo || !canCome) continue;
+      [photoAt[from], photoAt[place]] = [photoAt[place]!, photo];
+      hasMoved = true;
+      break;
+    }
+    if (hasMoved) continue;
+    let looks = 0;
+    search: for (let far = 0; far < places.length + followers.length - 1; far++) {
+      for (let i = Math.max(0, far - followers.length + 1); i <= Math.min(far, places.length - 1); i++) {
+        const [to, last] = [places[i]!, followers[far - i]!];
+        if (++looks > MOST_ROUNDS_OF_THREE) break search;
+        if (looks % PHOTOS_AT_ONCE === 0) yield;
+        if (isCutIn(photoAt[to]!, last)) continue;
+        [photoAt[from], photoAt[last], photoAt[to]] = [photoAt[last]!, photoAt[to]!, photo];
+        break search;
+      }
+    }
+  }
+  yield;
+  const areCut = yield* cuttingFacesInSteps({ ...after, photos: photoAt.map((photo) => photos[photo]!), crops: photoAt.map((photo) => crops[photo]) });
+  return { photoAt, wereCut: [...wereCut].filter((id) => !staying.has(id)).length, areCut: areCut.filter((place) => !stays(place)).length };
+}
+
+const middleOf = (placements: Placements, place: number): Point => ({ x: placements[place * 4]! + placements[place * 4 + 2]! / 2, y: placements[place * 4 + 1]! + placements[place * 4 + 3]! / 2 });
+const distanceTo = (placements: Placements, place: number, x: number, y: number) => Math.hypot(middleOf(placements, place).x - x, middleOf(placements, place).y - y);
+
+/** The photos of `after` in its places, with those in `staying` as near as possible to where they were, and the others in their order around them. */
+export function placesNearBefore(before: PhotosInPlaces, after: PhotosInPlaces, staying: readonly string[]): readonly number[] {
+  const free = new Set(after.ids.keys()), photoAt: number[] = [], placed = new Set<number>();
+  for (const id of staying) {
+    const [was, photo] = [before.ids.indexOf(id), after.ids.indexOf(id)];
+    if (was < 0 || photo < 0) continue;
+    const { x, y } = middleOf(before.placements, was);
+    const nearest = [...free].reduce((nearest, place) => (distanceTo(after.placements, place, x, y) < distanceTo(after.placements, nearest, x, y) ? place : nearest));
+    free.delete(nearest);
+    photoAt[nearest] = photo;
+    placed.add(photo);
+  }
+  const others = [...after.ids.keys()].filter((photo) => !placed.has(photo));
+  for (const place of free) photoAt[place] = others.shift()!;
+  return photoAt;
+}
+
 /** Goes through a search without a pause. */
 export function inOneGo<Found>(search: Generator<void, Found>): Found {
   let step = search.next();
