@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { spread, start as startWithPhotos } from "./spread-pages.ts";
 
@@ -13,8 +13,9 @@ const sheet = (page: Page) => page.locator("#share-dialog ui-dialog-content");
 const copyButton = (page: Page) => page.locator("#copy-link");
 const DAMAGED = "This link is cut off or changed, so its design can’t be opened. Ask for it again.";
 
-let pageErrors: Error[];
-test.beforeEach(async ({ page }) => {
+let pageErrors: Error[], ownBrowser: Browser;
+test.beforeEach(async ({ page, browser }) => {
+  ownBrowser = browser; // The one of a page isn't fitted to the tests.
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
   // Not every browser lets a test read the clipboard.
@@ -36,7 +37,7 @@ async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
 }
 
 /** The first drawing also builds what the graphics need. */
-const DRAWN = { timeout: 30_000 };
+const DRAWN = { timeout: 60_000 };
 /** How many quite different colors a picture has. */
 const colorsIn = (picture: Locator) => picture.evaluate((image: HTMLImageElement) => {
   const context = new OffscreenCanvas(60, 40).getContext("2d")!;
@@ -44,6 +45,23 @@ const colorsIn = (picture: Locator) => picture.evaluate((image: HTMLImageElement
   const { data } = context.getImageData(0, 0, 60, 40);
   return new Set(Array.from({ length: data.length / 4 }, (_, i) => [0, 1, 2].map((part) => data[i * 4 + part]! >> 5).join())).size;
 });
+
+/** Dark letters above the colored photos, each line apart from the next. */
+const linesOfTitle = (picture: Locator) => picture.evaluate((image: HTMLImageElement) => {
+  const context = new OffscreenCanvas(300, 200).getContext("2d")!;
+  context.drawImage(image, 0, 0, 300, 200);
+  const { data } = context.getImageData(0, 0, 300, 200);
+  const rows = Array.from({ length: 200 }, (_, y) => Array.from({ length: 300 }, (_, x) => [...data.subarray((y * 300 + x) * 4, (y * 300 + x) * 4 + 3)]));
+  const above = rows.slice(0, rows.findIndex((row) => row.filter((color) => Math.max(...color) - Math.min(...color) > 60).length > 10));
+  const isWritten = above.map((row) => row.filter((color) => Math.max(...color) < 90).length > 2);
+  return isWritten.filter((is, y) => is && !isWritten[y - 1]).length;
+});
+
+/** The part of an address that a stranger could have written. */
+const hashOf = (page: Page, design: unknown) => page.evaluate(async (design) => {
+  const bytes = await new Response(new Blob([JSON.stringify(design)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+  return `#design=${btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
+}, design);
 
 /** Circles, with a text. */
 async function makeDesign(page: Page): Promise<void> {
@@ -69,8 +87,8 @@ async function designLink(page: Page, withTexts = false): Promise<string> {
 }
 
 /** Another person, who has nothing from before. */
-async function friendWith(page: Page, link: string): Promise<Page> {
-  const friend = await (await page.context().browser()!.newContext()).newPage();
+async function friendWith(link: string): Promise<Page> {
+  const friend = await (await ownBrowser.newContext()).newPage();
   friend.on("pageerror", (error) => pageErrors.push(error));
   await friend.goto(link);
   return friend;
@@ -81,7 +99,7 @@ test("Share copies a link without the texts, asks nobody else, and only a press 
   await page.waitForLoadState("networkidle");
   const requests: string[] = [], address = page.url();
   // Parts of the page itself may still come.
-  page.on("request", (request) => (request.method() !== "GET" || !request.url().startsWith(new URL("assets/", address).href)) && requests.push(`${request.method()} ${request.url()}`));
+  page.on("request", (request) => (request.method() !== "GET" || !/^blob:/.test(request.url()) && !request.url().startsWith(new URL("assets/", address).href)) && requests.push(`${request.method()} ${request.url()}`));
   expect(await copied(page)).toEqual([]);
   const first = await designLink(page);
   expect(first.startsWith(`${address}#design=`)).toBe(true);
@@ -106,7 +124,7 @@ test("Share copies a link without the texts, asks nobody else, and only a press 
 test("whoever opens the link sees that a design waits, and gets it with their photos in one step", async ({ page }) => {
   test.slow();
   await makeDesign(page);
-  const friend = await friendWith(page, await designLink(page, true));
+  const friend = await friendWith(await designLink(page, true));
   await expect(start(friend)).toBeVisible();
   await friend.reload(); // It is still in the address.
   await expect(start(friend)).toBeVisible();
@@ -126,7 +144,7 @@ test("whoever opens the link sees that a design waits, and gets it with their ph
   expect(await withText(friend)).toBe(false);
   await friend.context().close();
 
-  const other = await friendWith(page, (await copied(page))[0]!);
+  const other = await friendWith((await copied(page))[0]!);
   await other.getByRole("button", { name: "Start without it" }).click();
   await expect(other.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   expect(new URL(other.url()).hash).toBe("");
@@ -182,7 +200,7 @@ test("a preset on a table comes with its small things, and with several pages bo
   await expect(page.getByRole("img", { name: "Your photos in this design" })).toBeVisible(DRAWN);
   await page.locator("#use-design").click();
   await expect(things).toHaveText(withThings);
-  const friend = await friendWith(page, link);
+  const friend = await friendWith(link);
   await expect(friend.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
   await friend.context().close();
   await undoTitle(page, "Design from a link");
@@ -193,6 +211,69 @@ test("a preset on a table comes with its small things, and with several pages bo
   await page.evaluate((hash) => (location.hash = hash), hash);
   await expect(question(page)).toBeVisible();
   await expect(page.getByRole("img", { name: "The design, with drawn photos" })).toBeVisible(DRAWN);
+});
+
+test("a design with a title is drawn as the collage has it, waits for all photos, and is there once however often it is opened", async ({ page }) => {
+  test.slow();
+  const shades = Array.from({ length: 12 }, (_, i) => `hsl(${i * 30} 90% 50%)`);
+  await addPhotos(page, ["#c03030", "#30a050"]);
+  await layout(page, "Grid").click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Anna is 30");
+  await page.keyboard.press("Escape");
+  const link = await designLink(page, true), friend = await friendWith(link), waiting = friend.getByRole("img", { name: "The design, with drawn photos" });
+  await expect(waiting).toBeVisible(DRAWN);
+  expect(await linesOfTitle(waiting)).toBe(1); // Its font wasn't there before.
+  await friend.locator("#choose-photos").setInputFiles(await generatePhotos(friend, shades.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color }))));
+  await expect(friend.locator("#keeping")).toHaveText("Kept on this device", { timeout: 40_000 });
+  await expect(friend.locator("#text-summary")).toContainText("Anna is 30");
+
+  // They come back later than the question, as many do on a slow phone.
+  await friend.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch({ maxRetries: 3 }), later = `{
+      const send = self.postMessage.bind(self);
+      self.postMessage = (news, options) => void (news?.thumbnails ? setTimeout(() => send(news, options), 8000) : send(news, options));
+    }`;
+    await route.fulfill({ response: answer, body: `${later}\n${await answer.text()}` });
+  });
+  await friend.goto("about:blank");
+  await friend.goto(link);
+  const offered = friend.getByRole("img", { name: "Your photos in this design" });
+  await expect(offered.and(friend.locator("[src]"))).toBeVisible(DRAWN);
+  expect(await colorsIn(offered)).toBeGreaterThanOrEqual(shades.length); // Not one is missing.
+  expect(await linesOfTitle(offered)).toBe(1);
+  const summary = await friend.locator("#text-summary").textContent();
+  await friend.locator("#use-design").click();
+  await undoTitle(friend, "Design from a link");
+  await expect(friend.locator("#text-summary")).toHaveText(summary!); // Not two texts.
+  await friend.context().close();
+});
+
+test("a word in Hindi that the photos form arrives, drawn where the link is opened", async ({ page }) => {
+  test.slow();
+  const hash = await hashOf(page, { format: 1, withWords: true, words: "मीरा", choices: { layout: { kind: "shape", form: "letters" } } });
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await expect(start(page)).toBeVisible();
+  await expect(page.locator("#design-waits-note")).toBeEmpty();
+  await addPhotos(page, ["#c03030", "#30a050", "#3060d0"]);
+  await expect(page.locator("#shape-words")).toHaveValue("मीरा");
+});
+
+test("the picture of a design stays large enough above a list of collages", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const color of ["#c03030", "#30a050"]) {
+    await addPhotos(page, [color]);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+  }
+  await expect(page.locator("#kept-collages li")).toHaveCount(2);
+  const hash = await hashOf(page, { format: 1, choices: { layout: { kind: "grid", columns: 2 } } });
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  const picture = page.getByRole("img", { name: "The design, with drawn photos" }).and(page.locator("[src]"));
+  await expect(picture).toBeVisible(DRAWN);
+  expect((await picture.boundingBox())!.height).toBeGreaterThanOrEqual(150);
 });
 
 test("a link that is cut off, changed or far too long says so, and nothing else happens", async ({ page }) => {
@@ -207,20 +288,17 @@ test("a link that is cut off, changed or far too long says so, and nothing else 
     await expect(page.locator("#design-text")).toBeHidden();
     await expect(layout(page, "Circles")).toBeChecked();
   }
-  const friend = await friendWith(page, link.slice(0, -12));
-  await expect(friend.locator("#before-start")).toHaveText(DAMAGED);
+  const friend = await friendWith(link.slice(0, -12));
+  await expect(friend.locator("#damaged-design")).toHaveText(DAMAGED);
+  await expect(friend.locator("#sample-photos")).toBeHidden(); // It stands in its place.
   await expect(friend.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   await friend.context().close();
 });
 
 test("nothing that a stranger wrote in a link is run or fetched", async ({ page }) => {
   const markup = "<img src=https://example.com/a.png onerror=document.title=1>";
-  const hash = await page.evaluate(async (markup) => {
-    const text = { id: "t", words: markup, x: 0.5, y: 0.5, width: 0.5, size: 0.05, angle: 0, align: "left", font: "montserrat", color: [1, 1, 1, 1], backing: { kind: "none" } };
-    const design = { format: 1, withWords: true, choices: { layout: { kind: "grid", columns: 2 }, margin: 1e300, texts: [text, { ...text, font: "url(https://example.com/f.woff2)" }], background: { kind: "image", imageId: "https://example.com/b.png", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } } };
-    const bytes = await new Response(new Blob([JSON.stringify(design)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
-    return `#design=${btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
-  }, markup);
+  const text = { id: "t", words: markup, x: 0.5, y: 0.5, width: 0.5, size: 0.05, angle: 0, align: "left", font: "montserrat", color: [1, 1, 1, 1], backing: { kind: "none" } };
+  const hash = await hashOf(page, { format: 1, withWords: true, choices: { layout: { kind: "grid", columns: 2 }, margin: 1e300, texts: [text, { ...text, font: "url(https://example.com/f.woff2)" }], background: { kind: "image", imageId: "https://example.com/b.png", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } } });
   const strange: string[] = [];
   page.on("request", (request) => new URL(request.url()).hostname.endsWith("example.com") && strange.push(request.url()));
   await page.evaluate((hash) => (location.hash = hash), hash);
@@ -283,7 +361,7 @@ for (const width of [320, 390])
       expect(await fits("#share-dialog ui-dialog-content button:visible")).toBe(0);
       const inside = await page.evaluate(() => ["#share-dialog ui-dialog-content", "#send-with-photos"].map((id) => document.querySelector(id)!.getBoundingClientRect().bottom));
       expect(inside[0]! - inside[1]!).toBeGreaterThanOrEqual(12);
-      const friend = await page.context().browser()!.newContext({ viewport: { width, height: 700 } }).then((context) => context.newPage());
+      const friend = await ownBrowser.newContext({ viewport: { width, height: 700 } }).then((context) => context.newPage());
       await friend.goto(link);
       await expect(start(friend)).toBeVisible();
       expect(await friend.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

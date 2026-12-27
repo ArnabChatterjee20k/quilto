@@ -111,7 +111,7 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
     const sameItem = [...list.children].find((item) => (item as HTMLElement).dataset.id === focusedId);
     const buttons = [...(sameItem?.querySelectorAll("button") ?? [])];
     // Or the last button, because Delete and Undo take each other's place.
-    (buttons.find(({ textContent }) => textContent === pressed) ?? buttons.at(-1) ?? document.querySelector<HTMLElement>("#empty button")!).focus({ preventScroll: true });
+    (buttons.find(({ textContent }) => textContent === pressed) ?? buttons.at(-1) ?? document.querySelector<HTMLElement>("#empty .choices button")!).focus({ preventScroll: true });
   }
 
   return { expect, show };

@@ -915,7 +915,8 @@ button.kept-collage:hover {
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) :is(#sample-photos, #waiting-design) {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos,
+  #stage:has(.message:not([hidden])) #waiting-design {
     display: none;
   }
 }
@@ -981,13 +982,27 @@ button.kept-collage:hover {
 }
 
 /* The usual drawing stays until the design is drawn. */
-#empty:has(#waiting-design[src]:not([hidden])) #sample-photos {
+#empty:has(:is(#waiting-design[src], #damaged-design):not([hidden])) #sample-photos {
+  display: none;
+}
+
+:is(#empty, .no-drawing) #damaged-design {
+  flex: none;
+  max-width: 30rem;
+  padding: 18px 22px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--text);
+}
+
+:is(#empty, .no-drawing) #damaged-design[hidden] {
   display: none;
 }
 
 #waiting-design {
   flex: 0 1 300px;
-  min-height: 0;
+  min-height: 160px; /* However long the list of collages below it is. */
   max-width: min(560px, 86vw);
   object-fit: contain;
 }
@@ -1009,8 +1024,22 @@ button.kept-collage:hover {
   object-fit: contain;
 }
 
+/* Until all photos are there. */
 #offered-design:not([src]) {
-  visibility: hidden;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 12%);
+  color: transparent;
+  animation: design-comes 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes design-comes {
+  from { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #offered-design {
+    animation: none;
+  }
 }
 
 :is(#waiting-design, #offered-design)[hidden] {

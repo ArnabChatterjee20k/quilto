@@ -1820,8 +1820,12 @@ function withThingsBeside(page: CollageChoices, collage: Collage, tiles: TilePla
   return [...others, ...placeThings(things, { canvas, ...tiles, taken })];
 }
 
+const ASK_FOR_PHOTOS_MS = 200;
 /** The photos of the collage in this design, or drawn ones on the start page. `side` is the longer one, in CSS pixels. Undefined when it can't be drawn. */
-async function pictureOfDesign(choicesWith: (choices: CollageChoices) => CollageChoices, side: number): Promise<Blob | undefined> {
+async function pictureOfDesign(choicesWith: (choices: CollageChoices) => CollageChoices, side: number, isWanted: () => boolean): Promise<Blob | undefined> {
+  // After a reload they come back one after the other.
+  while (isWanted() && library.photosOf(editing.choices.photoIds).some(({ id }) => !library.hasThumbnail(id))) await new Promise((resolve) => setTimeout(resolve, ASK_FOR_PHOTOS_MS));
+  if (!isWanted()) return undefined;
   const { choices } = editing, own = library.photosOf(choices.photoIds);
   const examples = own.length > 0 ? [] : (await import("./example-photos.ts")).examplePhotos();
   const photos = own.length > 0 ? own : examples;
@@ -1894,7 +1898,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && (!isShown(focused) || getComputedStyle(focused).visibility === "hidden")) || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty .choices button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {

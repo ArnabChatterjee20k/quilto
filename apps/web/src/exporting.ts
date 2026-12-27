@@ -1063,7 +1063,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   /** The start screen has no Export button. */
   function focusNext(): void {
-    (isShown(button) ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
+    (isShown(button) ? button : document.querySelector<HTMLElement>("#empty .choices button")!).focus();
   }
 
   function showResult(outcome: Outcome): void {
