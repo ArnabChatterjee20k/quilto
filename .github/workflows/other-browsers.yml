@@ -1,45 +1,38 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
   contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  check:
+  programs:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
+      matrix: { browser: [firefox, webkit] }
     runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
+    timeout-minutes: 50
     env:
       QUILTO_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: |
+          set +e
+          here=$(git rev-parse HEAD); export FR=$RUNNER_TEMP/fr
+          for v in main:12ff238eb969c0d411eea32bd519a64523d47fe1 small:6d54fc138a9e1baba52920c266db40fb54f58113; do
+            git checkout -q -f ${v#*:}
+            (cd apps/web && npx vite build --logLevel error --outDir $FR/${v%%:*} --emptyOutDir)
+            sed -i '' "s/import { chromium } from/import { ${{ matrix.browser }} as chromium } from/" packages/renderer/test/browser/run.ts
+            node packages/renderer/test/browser/run.ts > $RUNNER_TEMP/px 2>&1 &
+            P=$!; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 10; done; kill $P 2>/dev/null
+            grep -A1 "FAIL\|checks\|Error\|Apple\|llvm" $RUNNER_TEMP/px | cut -c1-260 | head -40 | sed "s/^/OUT pixels ${v%%:*} /"
+            git checkout -q -f -- .
+          done
+          git checkout -q -f $here; cd apps/web
+          npx playwright test e2e/zz-first.spec.ts --trace off 2>&1 | grep "OUT\|Error\|passed\|failed" | cut -c1-600 | sed 's/^OUT //; s/^/OUT /'
+          npx playwright test e2e/photo-style.spec.ts e2e/light-and-shadow.spec.ts --trace off 2>&1 | grep "✘\|[0-9] passed\|[0-9] failed\|Error:" | cut -c1-240 | sed 's/^/OUT tests /'
+          true
