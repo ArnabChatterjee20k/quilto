@@ -62,7 +62,7 @@ const LOCKED_PHOTOS = 100;
 const PHOTOS_ON_PAGES = 60;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
-  <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
+  <script>for (const type of ["wheel", "keydown"]) document.querySelector("canvas").addEventListener(type, () => requestAnimationFrame(() => {}))</script>`;
 
 interface FrameRecord {
   /** The browser's time for the frame, the same for everything that runs in it. */

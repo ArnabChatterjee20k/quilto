@@ -833,7 +833,7 @@ test("one press takes the layout that shows everybody, and locked photos are nam
   await expect(page.locator("#status")).toContainText("Photo 2 of 12");
   await page.locator("#photo-toolbar").getByRole("button", { name: "Lock" }).click();
   await page.keyboard.press("Escape");
-  await expect(note(page)).toContainText("3 photos don’t show everybody. 1 of them is locked. All 3 are whole in Rows.");
+  await expect(note(page)).toContainText("3 photos don’t show everybody. 1 of them is locked. All 3 are whole in Rows.", FACE_WAIT);
   await note(page).getByRole("button", { name: "Use Rows" }).click();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Rows layout");
   await expect(note(page)).toBeHidden();
@@ -846,7 +846,7 @@ test("one press takes the layout that shows everybody, and locked photos are nam
 test("the first press on Use Rows counts after a new sticker too", async ({ page }) => {
   await start(page, "Beehive");
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
-  await expect(note(page).getByRole("button", { name: "Use Rows" })).toBeVisible();
+  await expect(note(page).getByRole("button", { name: "Use Rows" })).toBeVisible(FACE_WAIT);
   await page.locator("#sticker-section > summary").click();
   await page.getByRole("button", { name: "Add star", exact: true }).click();
   await page.locator("[data-text=done]").click();
