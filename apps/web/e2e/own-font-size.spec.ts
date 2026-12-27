@@ -389,7 +389,7 @@ test("with letters twice as large on a small phone, the way to the border of pho
     await openFrames(page, "Each photo");
     await page.locator("#frame").getByRole("radio", { name: "Print" }).tap();
     await page.locator("#to-border").tap();
-    await expect(page.locator("#frame-width-row input")).toBeFocused();
+    await expect(page.locator("#frame-width-row [type=range]")).toBeFocused();
     await page.waitForTimeout(500); // Time for what scrolls after the section has opened.
     await expect(page.locator("#frame-width-row")).toBeInViewport({ ratio: 0.99 });
   });
