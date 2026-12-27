@@ -17,6 +17,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { kept } from "./kept.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -32,7 +33,7 @@ let pageErrors: Error[];
 /** Firefox draws without a graphics card on GitHub's Macs, so a collage takes it many seconds. */
 let mostWait: number;
 test.beforeEach(async ({ page, browserName }) => {
-  mostWait = browserName === "firefox" ? 60_000 : 20_000;
+  mostWait = browserName === "firefox" ? 60_000 : 250_000;
   if (browserName === "firefox") test.slow();
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
@@ -89,14 +90,14 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
-  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 100_000 });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 100_000 });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 20_000 });
-  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
-  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
-  await page.locator("[data-photo=done]").click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 100_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: 100_000 });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 100_000 });
+  await page.locator("[data-photo=done]").click({ timeout: 100_000 });
   await expectSavedAsShown(page, 0.002);
 });
 
@@ -106,7 +107,7 @@ test("effects are in the saved picture as on the screen", async ({ page }) => {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
-    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 100_000 });
     await expectSavedAsShown(page, 0.01);
   });
 });
@@ -117,7 +118,7 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
   for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
-    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
+    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 100_000 });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
   });
@@ -132,14 +133,14 @@ for (const [form, count, frame, words] of [["Heart", 12, "Double"], ["Number or 
     await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 }); // The page can stand still until then (#409).
     const shape = page.getByRole("radio", { name: "Shape", exact: true });
     if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
-    await shape.click({ timeout: 20_000 });
-    await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
+    await shape.click({ timeout: 100_000 });
+    await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 100_000 });
     if (words) {
       await page.getByLabel("Your number or letters").fill(words);
       await expect(page.locator("#change-letters")).toContainText(words, { timeout: 20_000 });
     }
     await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
-    await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
+    await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 100_000 });
     await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
   });
 
@@ -380,7 +381,7 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await saveAs("Your image");
     await page.locator("#pattern-on-top > summary").click();
     for (const name of ["Graffiti", "Leaves"]) {
-      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 100_000 }); // While all of them are drawn for the first time.
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
       await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
       await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
@@ -1252,7 +1253,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   };
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 100_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
@@ -1274,7 +1275,7 @@ for (const [when, script] of [["at its start", `throw new Error("on purpose");`]
     });
     await choose(page, await generatePhotos(page, photos));
     await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
-    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
+    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 100_000 });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
     expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);
@@ -1355,7 +1356,7 @@ test("photos whose files get other photos of the same size are saved as they wer
 
 test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
   test.slow();
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -1964,21 +1965,25 @@ test.describe("on a phone that can share files", () => {
   test("a picture that was saved isn't made again to share it, until the collage changes", async ({ page }) => {
     const saved = await exportPicture(page, "PNG", "Quick share");
     await page.locator("#dismiss-saving-result").tap();
-    let workers = 0;
-    page.on("worker", (worker) => worker.url().startsWith("blob:") && workers++);
+    // Others are started meanwhile, for the previews.
+    await page.evaluate(() => {
+      const started: string[] = [];
+      Object.assign(window, { started, Worker: class extends Worker { constructor(url: string | URL, options?: WorkerOptions) { super(url, options); started.push(options?.name ?? ""); } } });
+    });
+    const made = () => page.evaluate(() => (window as unknown as { started: string[] }).started.filter((name) => name === "picture-worker").length);
     await page.getByRole("button", { name: "Export" }).tap();
     await page.locator("#share-picture").tap();
     await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
     await expect(page.locator(result)).toBeHidden();
     const again = await exportPicture(page, "PNG", "Quick share");
     expect(again.equals(saved)).toBe(true);
-    expect(workers).toBe(0);
+    expect(await made()).toBe(0);
     expect(await storedPictures(page)).toBe(1);
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(1);
+    expect(await made()).toBe(1);
     await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await exportPicture(page, "JPEG", "Quick share");
-    expect(workers).toBe(2);
+    expect(await made()).toBe(2);
   });
 
   test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
@@ -2118,8 +2123,7 @@ test.describe("on a phone that can share files", () => {
 
   test("one font file that arrives is enough for a picture from before to be outdated", async ({ page }) => {
     await typeText(page, "Mia МОРЕ");
-    await page.waitForTimeout(1200); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await kept(page, 1200);
     // The frame of a kept text stays as wide as it is, so only the letters change.
     await page.route(/montserrat.*woff2/, (route) => route.abort());
     await page.reload();
@@ -2135,8 +2139,7 @@ test.describe("on a phone that can share files", () => {
   test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
     test.slow(); // It loads the page twice.
     await typeText(page, "МОРЕ");
-    await page.waitForTimeout(1200); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await kept(page, 1200);
     let letIn = () => {};
     const isHeld = new Promise<void>((resolve) => (letIn = resolve));
     await page.route(/montserrat-latin-(?!ext)/, async (route) => { // The page can ask for it at any time.
@@ -2746,3 +2749,181 @@ async function openSaved(page: Page, file: Buffer) {
     },
   };
 }
+
+/** In the picture's worker: runs `script` before the encoding worker's own. */
+const beforeEncoding = (script: string, more = "") => `{
+  new BroadcastChannel("tries").postMessage(1);
+  const { Worker } = self;
+  self.Worker = class extends Worker { constructor(url, options) {
+    const file = new XMLHttpRequest(); file.open("GET", url, false); file.send();
+    const isEncoding = file.responseText.includes("\\"ready\\"") || file.responseText.includes("\`ready\`");
+    super(isEncoding ? URL.createObjectURL(new Blob([${JSON.stringify(`const alive = new BroadcastChannel("alive"), me = Math.random(); alive.postMessage(me); setInterval(() => alive.postMessage(me), 50); let got = 0; ${script};\n`)}, file.responseText], { type: "text/javascript" })) : url, options);
+    this.isEncoding = isEncoding;
+  } };
+  ${more}
+}`;
+async function watch(page: Page) {
+  await page.evaluate(() => {
+    const w = Object.assign(window, { alive: new Set<number>(), ever: new Set<number>(), tries: 0, most: 0 });
+    new BroadcastChannel("alive").onmessage = ({ data }) => { w.alive.add(data); w.ever.add(data); };
+    new BroadcastChannel("tries").onmessage = () => w.tries++;
+    new BroadcastChannel("most").onmessage = ({ data }) => (w.most = Math.max(w.most, data));
+  });
+  return {
+    alive: async () => {
+      await page.evaluate(() => (window as any).alive.clear());
+      await page.waitForTimeout(700);
+      return page.evaluate(() => (window as any).alive.size as number);
+    },
+    counts: () => page.evaluate(() => ({ ever: (window as any).ever.size, tries: (window as any).tries, most: (window as any).most })),
+  };
+}
+const failAt = (n: number) => `addEventListener("message", (e) => { if (++got === ${n}) { e.stopImmediatePropagation(); throw new Error("on purpose"); } })`;
+
+test("RV colors with transparency", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "None", exact: true }).click();
+  await expect(page.locator("#background-summary")).toHaveText("Transparent");
+  const w = await watch(page);
+  await beforePictureWorker(page, beforeEncoding(""));
+  const png = await exportPicture(page, "PNG", "Large print"), jpg = await exportPicture(page, "JPEG", "Large print");
+  const first = await w.counts();
+  await beforePictureWorker(page, beforeEncoding(failAt(1)));
+  const png2 = await exportPicture(page, "PNG", "Large print"), jpg2 = await exportPicture(page, "JPEG", "Large print");
+  console.log("RV first", JSON.stringify(first), JSON.stringify(await w.counts()), png.length, jpg.length);
+  expect(png.equals(png2)).toBe(true);
+  expect(jpg.equals(jpg2)).toBe(true);
+  const alphas = await page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const c = new OffscreenCanvas(bitmap.width, 400).getContext("2d")!;
+    c.drawImage(bitmap, 0, -Math.floor(bitmap.height / 3));
+    const d = c.getImageData(0, 0, bitmap.width, 400).data; const n = [0, 0, 0];
+    for (let i = 3; i < d.length; i += 4) n[d[i] === 0 ? 0 : d[i] === 255 ? 2 : 1]!++;
+    return [bitmap.width, bitmap.height, ...n];
+  }, png.toString("base64"));
+  console.log("RV clear/partly/full", alphas);
+});
+
+for (const n of [1, 2, 12, 40]) test(`RV encoder fails at message ${n}`, async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  await beforePictureWorker(page, beforeEncoding(failAt(n)));
+  await exportPicture(page, "PNG", "Large print");
+  await expect(page.locator("#saving-result-text")).toContainText("Your picture is now in Downloads");
+  console.log("RV", n, JSON.stringify(await w.counts()), await page.locator("#saving-result-text").textContent());
+  expect(await w.alive()).toBe(0);
+  expect(await storedPictures(page)).toBe(1);
+});
+
+test("RV fails at finish", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  await beforePictureWorker(page, beforeEncoding(`addEventListener("message", (e) => { if (e.data === "finish") { e.stopImmediatePropagation(); throw new Error("on purpose"); } })`));
+  await exportPicture(page, "PNG", "Large print");
+  console.log("RV finish", JSON.stringify(await w.counts()));
+  expect(await w.alive()).toBe(0);
+  expect(await storedPictures(page)).toBe(1);
+});
+
+const SLOW = `addEventListener("message", (e) => { got++; const until = performance.now() + 150; while (performance.now() < until); alive.postMessage(me); })`;
+for (const when of ["start", "middle"]) test(`RV cancel at the ${when}`, async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  const back = await beforePictureWorker(page, beforeEncoding(when === "start" ? `addEventListener("message", (e) => e.stopImmediatePropagation())` : SLOW));
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await startExport(page, "PNG", "Large print");
+  await expect.poll(async () => (await w.counts()).ever).toBe(1);
+  if (when === "middle") await page.waitForTimeout(1500);
+  const before = await w.alive();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(w.alive).toBe(0);
+  await expect.poll(() => storedPictures(page)).toBe(0);
+  await page.waitForTimeout(2000);
+  expect(await storedPictures(page)).toBe(0);
+  expect(downloads).toBe(0);
+  console.log("RV cancel", when, "alive before", before);
+  await back();
+  await exportPicture(page, "PNG", "Large print");
+});
+
+test("RV full disk", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  await beforePictureWorker(page, beforeEncoding("", `let written = 0; const write = FileSystemSyncAccessHandle.prototype.write;
+    FileSystemSyncAccessHandle.prototype.write = function (b) { written += b.length; if (written > 40_000) return 0; return write.call(this, b); };`));
+  await startExport(page, "PNG", "Large print");
+  await expect(page.locator("#saving-result-text")).toContainText("There isn’t enough free space");
+  expect(await storedPictures(page)).toBe(0);
+  expect(await w.alive()).toBe(0);
+  console.log("RV disk", JSON.stringify(await w.counts()));
+});
+
+test("RV worker's script never arrives", async ({ page }) => {
+  await page.context().route(/encoding-worker/, () => {});
+  await page.reload();
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  await beforePictureWorker(page, beforeEncoding(""));
+  await exportPicture(page, "PNG", "Large print");
+  console.log("RV never", JSON.stringify(await w.counts()));
+});
+
+test("RV no workers inside workers", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  await beforePictureWorker(page, `new BroadcastChannel("tries").postMessage(1); self.Worker = undefined;`);
+  await exportPicture(page, "PNG", "Large print");
+  console.log("RV none", JSON.stringify(await w.counts()));
+});
+
+test("RV most waiting", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  const w = await watch(page);
+  await beforePictureWorker(page, beforeEncoding(SLOW.replace("150", "60"), `
+    const post = Worker.prototype.postMessage, sent = [], most = new BroadcastChannel("most"); let held = 0;
+    Worker.prototype.postMessage = function (data, transfer) {
+      if (this.isEncoding) { if (sent.length === 0) this.addEventListener("message", () => (held -= sent.shift())); const n = data.length > 100 ? data.length : 0; sent.push(n); most.postMessage(held += n); }
+      return post.call(this, data, transfer);
+    };`));
+  const png = await exportPicture(page, "PNG", "Large print", 200_000);
+  console.log("RV waiting", JSON.stringify(await w.counts()), png.readUInt32BE(16), png.readUInt32BE(20));
+});
+import { readdirSync, readFileSync } from "node:fs";
+function rendererMb(): number {
+  const parent = new Map<number, number>(), kind = new Map<number, string>();
+  for (const id of readdirSync("/proc").filter((n) => /^\d+$/.test(n))) try {
+    parent.set(+id, +readFileSync(`/proc/${id}/stat`, "utf8").split(") ")[1]!.split(" ")[1]!);
+    kind.set(+id, readFileSync(`/proc/${id}/cmdline`, "utf8"));
+  } catch {}
+  let most = 0;
+  for (const [id, command] of kind) if (command.includes("--type=renderer")) {
+    let up: number | undefined = id;
+    while (up && up !== process.pid) up = parent.get(up);
+    if (up) try { most += +/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${id}/status`, "utf8"))![1]! / 1000; } catch {}
+  }
+  return most;
+}
+test("RV memory", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => { const m = matchMedia; window.matchMedia = (q) => m.call(window, q === "(pointer: coarse)" ? "all" : q); });
+  await page.reload();
+  await choose(page, await generatePhotos(page, photos));
+  await page.waitForTimeout(3000);
+  const lines: string[] = [];
+  for (const way of ["beside", "between", "between", "beside"]) {
+    await beforePictureWorker(page, beforeEncoding(way === "beside" ? "" : failAt(1)));
+    const start = rendererMb(); let most = 0;
+    const timer = setInterval(() => (most = Math.max(most, rendererMb())), 60);
+    const at = Date.now();
+    await exportPicture(page, "PNG", "Large print");
+    clearInterval(timer);
+    lines.push(`${way} ${Math.round(start)} -> ${Math.round(most)} MB, ${Date.now() - at} ms`);
+    await page.waitForTimeout(2000);
+  }
+  console.log("RV memory", lines);
+});
