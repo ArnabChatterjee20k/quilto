@@ -68,4 +68,9 @@ function shorterShaders(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [website(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });
+export default defineConfig({
+  plugins: [website(), shorterShaders()],
+  worker: { plugins: () => [shorterShaders()] },
+  // What the page starts with is one file, however many later ones use a part of it: with gzip, one is smaller than several, and it takes a single request.
+  build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: "index", tags: ["$initial"] }] } } } },
+});
