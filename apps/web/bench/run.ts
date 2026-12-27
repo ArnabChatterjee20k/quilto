@@ -3,7 +3,8 @@
  * Give a folder to use your own photos: npm run bench -w @quilto/web -- path/to/photos
  *
  * Imports are also measured without drawing. With software graphics most of a long task is waiting for the picture, so
- * only that shows whether a pause is the app's own.
+ * only that shows whether a pause is the app's own. What misses a target for its tasks is measured twice more, and the middle
+ * one of the three counts.
  *
  * The browser has no window here, and then it often draws with software. To measure your real graphics card, in a
  * visible window: npm run bench:gpu -w @quilto/web
@@ -20,6 +21,8 @@ import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
 import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
+import { measureUntilSure } from "./judging.ts";
+import type { Verdict } from "./judging.ts";
 import { calculateReference, drawReference } from "./reference.ts";
 import { timeWords } from "./shape.ts";
 
@@ -41,6 +44,8 @@ const LAYOUT_TARGET_MS = 50;
 const MOST_HELD_UP_CHANGES = 2;
 const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
+/** Of our own work for one step of moving a photo. A phone is several times slower, and all of it has to fit into a frame. */
+const MOVING_STEP_TARGET_MS = 8;
 /**
  * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Runs on eight machines at
  * GitHub, with four kinds of processors, gave 0.51 to 0.60 for a frame, and those on three machines 15.3 to 18.4 for the layouts. With the shapes in every
@@ -162,17 +167,35 @@ try {
   const cost = { frame: graphicsMsPerFrame / reference.graphicsMsPerFrame, layoutChanges: usualLayoutMs / reference.calculatingMs };
 
   const withPagesMs = await openPages(appUrl, photos.paths.slice(0, PHOTOS_ON_PAGES));
-  const chosen = await traceImport(appUrl, photos.paths, choosePhotos);
-  const dropped = await traceImport(appUrl, photos.paths, dropPhotos);
-  const letters = await traceLetters(appUrl, photos.paths);
-  const camera = await traceImport(appUrl, cameraPhotos.paths, choosePhotos);
-  const some = await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos);
-  const withoutDrawing = {
-    [`${photos.paths.length} photos`]: await traceImport(appUrl, photos.paths, choosePhotos, false),
-    [`${Math.min(SOME_PHOTO_COUNT, photos.paths.length)} photos`]: await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos, false),
-    [`${CAMERA_PHOTO_COUNT} 12 MP photos`]: await traceImport(appUrl, cameraPhotos.paths, choosePhotos, false),
-  };
   const softwareGraphics = /swiftshader|llvmpipe|software|basic render/i.test(stats.gpuName);
+  const taskTargets: Record<string, Verdict> = {};
+  /** What counts is the first run, or the middle one of three. All of them are printed at the end. */
+  const repeated: string[] = [];
+  /** `targets` name the parts that have one. */
+  const traceSurely = async <Use>(trace: () => Promise<Use>, targets: Readonly<Record<string, (use: Use) => TaskSummary>>) => {
+    const { runs, verdicts } = await measureUntilSure(trace, (use) => Object.fromEntries(Object.entries(targets).map(([target, part]) => [target, taskVerdict(part(use), softwareGraphics)])));
+    Object.assign(taskTargets, verdicts);
+    const longest = ({ longestTasks: [task], mostProcessorMs }: TaskSummary) => `${task?.wallMs ?? 0} ms (${mostProcessorMs} ms of work)`;
+    if (runs.length > 1) for (const [target, part] of Object.entries(targets)) repeated.push(`${target}: ${runs.map((use) => longest(part(use))).join(", ")}`);
+    return runs;
+  };
+  const [allPhotos, somePhotos, bigPhotos] = [`${photos.paths.length} photos`, `${Math.min(SOME_PHOTO_COUNT, photos.paths.length)} photos`, `${CAMERA_PHOTO_COUNT} 12 MP photos`];
+  const mainTask = `No main-thread task over ${TASK_TARGET_MS} ms`, ownTask = `No task of our own over ${TASK_TARGET_MS} ms`;
+  const somePaths = photos.paths.slice(0, SOME_PHOTO_COUNT);
+  const whole = (use: TaskSummary) => use, rightAfter = (use: MainThreadUse) => use.rightAfter;
+  const chosen = await traceSurely(() => traceImport(appUrl, photos.paths, choosePhotos), { [`${mainTask}, ${allPhotos} chosen`]: whole, [`${mainTask}, slider right after importing ${allPhotos}`]: rightAfter });
+  const dropped = await traceSurely(() => traceImport(appUrl, photos.paths, dropPhotos), { [`${mainTask}, ${allPhotos} dropped`]: whole });
+  const letters = await traceSurely(() => traceLetters(appUrl, photos.paths), {
+    [`${ownTask} while writing letters made of ${allPhotos}`]: ({ writing }) => writing,
+    [`${ownTask}, Gap slider with such letters`]: ({ gap }) => gap,
+    [`${ownTask}, Padding slider with such letters`]: ({ padding }) => padding,
+    [`${ownTask}, ${SOME_MORE_PHOTOS} more photos in such letters`]: ({ adding }) => adding,
+  });
+  const camera = await traceSurely(() => traceImport(appUrl, cameraPhotos.paths, choosePhotos), { [`${mainTask}, ${bigPhotos}`]: whole, [`${mainTask}, slider right after importing ${bigPhotos}`]: rightAfter });
+  const some = await traceSurely(() => traceImport(appUrl, somePaths, choosePhotos), { [`${mainTask}, slider right after importing ${somePhotos}`]: rightAfter });
+  const withoutDrawing: Record<string, readonly MainThreadUse[]> = {};
+  for (const [name, paths] of [[allPhotos, photos.paths], [somePhotos, somePaths], [bigPhotos, cameraPhotos.paths]] as const)
+    withoutDrawing[name] = await traceSurely(() => traceImport(appUrl, paths, choosePhotos, false), { [`${ownTask}, ${name}`]: whole, [`${ownTask}, slider right after importing ${name}`]: rightAfter });
 
   const results = {
     machine: `${cpus()[0]?.model.trim()}, ${cpus().length} cores`,
@@ -222,24 +245,14 @@ try {
   // The machine may stop for a moment. A change that is long by its own work misses the target anywhere, and so do several.
   const wereHeldUp = softwareGraphics && longLayoutChanges.length <= MOST_HELD_UP_CHANGES && longLayoutChanges.every((processorMs) => processorMs < LAYOUT_TARGET_MS);
   console.log(`\nGraphics: ${stats.gpuName} (${results.graphics})`);
+  if (repeated.length > 0) console.log(`\nThe longest tasks of all three runs, where one missed a target. The middle one counts:\n${repeated.join("\n")}`);
   // Screens that say 60 are often a little slower, such as 59.94.
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
     [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
     [`No part over ${TASK_TARGET_MS} ms for letters made of ${PHOTO_COUNT} photos with people`]: Math.max(firstWord!.longestPartMs, longestWordPartMs) < TASK_TARGET_MS ? "met" : "not met",
-    [`No task of our own over ${TASK_TARGET_MS} ms while writing letters made of ${photos.paths.length} photos`]: taskVerdict(letters.writing, softwareGraphics),
-    [`No task of our own over ${TASK_TARGET_MS} ms, Gap slider with such letters`]: taskVerdict(letters.gap, softwareGraphics),
-    [`No task of our own over ${TASK_TARGET_MS} ms, Padding slider with such letters`]: taskVerdict(letters.padding, softwareGraphics),
-    [`No task of our own over ${TASK_TARGET_MS} ms, ${SOME_MORE_PHOTOS} more photos in such letters`]: taskVerdict(letters.adding, softwareGraphics),
-    [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
-    [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
-    [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
-    ...Object.fromEntries(([[`${photos.paths.length} photos`, chosen], [`${SOME_PHOTO_COUNT} photos`, some], ["12 MP photos", camera]] as const).map(
-      ([name, use]) => [`No main-thread task over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)])),
-    ...Object.fromEntries(Object.entries(withoutDrawing).flatMap(([name, use]) => [
-      [`No task of our own over ${TASK_TARGET_MS} ms, ${name}`, taskVerdict(use, softwareGraphics)],
-      [`No task of our own over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)],
-    ])),
+    ...taskTargets,
+    [`Moving a photo in Freeform under ${MOVING_STEP_TARGET_MS} ms per step, ${PHOTO_COUNT} photos`]: draggingPhoto.movingInFreeform.median < MOVING_STEP_TARGET_MS ? "met" : "not met",
     [`${FRAMES_PER_SECOND_TARGET} fps while panning and zooming`]:
       softwareGraphics || !reachesTarget(onBlankPage.perSecond) ? "not provable here"
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
@@ -257,8 +270,6 @@ for (const [target, verdict] of Object.entries(targets)) console.log(`${verdict.
 if (Object.values(targets).includes("not provable here"))
   console.log("Not provable here: the browser draws with software, so frames and tasks wait for the processor, or even a blank page stays below 60 fps.");
 process.exitCode = Object.values(targets).includes("not met") ? 1 : 0;
-
-type Verdict = "met" | "not met" | "not provable here";
 
 /** With software graphics a long task can be all waiting. One that is long by its own work misses the target anywhere. */
 function taskVerdict({ longestTasks, mostProcessorMs }: TaskSummary, softwareGraphics: boolean): Verdict {

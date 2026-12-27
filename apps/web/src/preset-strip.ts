@@ -59,6 +59,8 @@ export interface PresetStrip {
   drawAllAgain(): void;
   /** Photos have moved in their frames, to show faces. */
   noteFaces(): void;
+  /** Somebody has looked whether people are cut off. What there is to say about the chosen look comes after that, or once the note about them is gone. */
+  notePeopleFound(): void;
   /** These choices with the photos where choosing a preset would put them now. */
   placedWell(choices: CollageChoices): CollageChoices;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
@@ -374,8 +376,8 @@ export function createPresetStrip(
     isMarkNew = false;
     // Under a pointer it stays where it is, so that a double click is one on the same preset.
     if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
-    const few = choices.keepLayout ? undefined : noteForFew(editing.choices, choices.photoIds.length);
-    if (few) sayBeside(few);
+    hint = !choices.keepLayout && hintForFew() ? "due" : undefined;
+    isHintReady = false;
     return true;
   }
   joinDrags(strip, "Preset");
@@ -492,7 +494,30 @@ export function createPresetStrip(
   }
   function hideNote(): void {
     note.hidden = true;
+    if (hint === "shown") hint = undefined;
   }
+
+  /** How many photos the chosen look is best with. It is due until it can be said, and waits while a note with buttons is in its place. */
+  let hint: "due" | "shown" | undefined;
+  /** It is known by now whether the new look needs a note about people. */
+  let isHintReady = false;
+  const hintForFew = () => noteForFew(editing.choices, editing.choices.photoIds.length);
+  const notesWithButtons = [...note.parentElement!.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar])")];
+  function sayHint(): void {
+    const says = hintForFew();
+    if (hint !== "due" || notesWithButtons.some(isShown)) return;
+    hint = undefined;
+    if (!says) return; // There are more photos by now, or they form something else.
+    sayBeside(says);
+    hint = "shown";
+  }
+  const notesComeAndGo = new MutationObserver(() => {
+    if (hint === "shown" && notesWithButtons.some(isShown)) {
+      hideNote();
+      hint = "due";
+    } else if (isHintReady) sayHint();
+  });
+  for (const other of notesWithButtons) notesComeAndGo.observe(other, { attributeFilter: ["hidden"] });
 
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
   keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
@@ -500,7 +525,7 @@ export function createPresetStrip(
   turnWheelSideways(groups);
 
   function show(choices: CollageChoices): void {
-    if (choices !== shown && !isOnlyLaid(choices, shown)) hideNote();
+    if (choices !== shown && !isOnlyLaid(choices, shown) && !(hint === "shown" && hintForFew() === note.textContent)) hideNote(); // Found faces can move photos while it is there.
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
     if (keepsOthers && groups.value === FOR_YOU) showSuggested(FOR_YOU); // The six stay, but not all reasons.
@@ -741,6 +766,10 @@ export function createPresetStrip(
       choose(id, undefined);
     },
     noteFaces: () => show(editing.choices),
+    notePeopleFound() {
+      isHintReady = true;
+      sayHint();
+    },
     placedWell,
     drawAllAgain,
     noteBackgroundPicture() {

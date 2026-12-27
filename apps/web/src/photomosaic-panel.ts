@@ -5,6 +5,7 @@ import { photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { cutByShape, formedPhotoId } from "./photomosaics.ts";
+import { setText } from "./set-text.ts";
 import { showWithin, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
@@ -165,7 +166,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       const mosaic = photomosaicIn(choices);
       panel.hidden = mosaic === undefined;
       failure.hidden = !mosaic || photoIds.length === 0 || !(state === "failed" || state === "not loaded");
-      failure.querySelector("span")!.textContent = state === "not loaded" ? `${PHOTOMOSAIC_NOT_LOADED}.` : "The photomosaic couldn’t be made.";
+      setText(failure.querySelector("span")!, state === "not loaded" ? `${PHOTOMOSAIC_NOT_LOADED}.` : "The photomosaic couldn’t be made.");
       if (photoIds.length === 0) preview.hidden = true;
       preview.previousElementSibling!.toggleAttribute("hidden", !preview.hidden);
       if (!mosaic || photoIds.length === 0) return (saidFor = undefined);

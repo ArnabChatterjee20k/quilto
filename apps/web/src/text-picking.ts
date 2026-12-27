@@ -26,6 +26,7 @@ import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
+import { textsApart } from "./texts-apart.ts";
 import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
 import { lookWhereItLands, readableOnPhotos } from "./unreadable-texts.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
@@ -648,7 +649,7 @@ export function createTextPicking(
 
   function letStickersFollow(): void {
     const besideIds = textsBesidePhotos();
-    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isOnBackground) ? { ...whenDone(), besideIds } : undefined;
+    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isOnBackground) || needsRoomInSize() ? { ...whenDone(), besideIds } : undefined;
     if (!unfinished) return;
     followedIn = lastStep();
     requestFrame();
@@ -675,7 +676,8 @@ export function createTextPicking(
       if (stickers !== step.stickers) editing.finishStep({ stickers });
       return "text";
     }
-    const texts = textsToRead(step.besideIds ?? new Set());
+    const read = textsToRead(step.besideIds ?? new Set());
+    const texts = needsRoomInSize() ? textsApart({ ...editing.choices, texts: read }, beforeStep(), { ...shown.takenAreas, isBesidePhotos: shown.isBesidePhotos }, shown.inOtherSizes.noteFound) : read;
     if (texts !== editing.choices.texts) editing.finishStep({ texts });
     if (step.stickers.length === 0) return undefined;
     const stickers = step.isAdded ? step.stickers : stickersInPlace(step.stickers); // An added one is in the best place that can be seen.
@@ -683,11 +685,16 @@ export function createTextPicking(
     return "stickers";
   }
 
+  function beforeStep(): CollageChoices {
+    const { gesture, undoSteps, current } = editing.history;
+    return gesture?.state ?? undoSteps.at(-1)?.state ?? current;
+  }
+
+  const needsRoomInSize = () => editing.choices.texts.length > 1 && !isSame(beforeStep().size, editing.choices.size);
+
   /** In another size the texts are in other places already, while the photos are still in their old ones. */
   function textsBesidePhotos(): ReadonlySet<string> {
-    const { gesture, undoSteps, current } = editing.history;
-    const { size } = gesture?.state ?? undoSteps.at(-1)?.state ?? current;
-    if (!isSame(size, editing.choices.size)) return new Set();
+    if (!isSame(beforeStep().size, editing.choices.size)) return new Set();
     return new Set(editing.choices.texts.filter((text) => !text.titleAt && isBeside(text)).map(({ id }) => id));
   }
 
