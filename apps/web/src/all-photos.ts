@@ -216,7 +216,15 @@ export function createAllPhotos(
     if (orderNote.children[1]!.textContent !== middle) [start, middle].forEach((text, i) => (orderNote.children[i]!.textContent = text!));
     noteWhatIsThere();
     groups = sorting && groupsWith(new Set(allInOrder.map(({ id }) => id)), sorting.groups);
+    const wereBest = bestIdsNow;
     bestIdsNow = new Set(groups?.flatMap(({ kind, photoIds }) => (kind === "alike" ? [photoIds.find((id) => bestIds.has(id)) ?? photoIds[0]!] : [])));
+    if (groups) {
+      // Its tick was meant for one that has a better one beside it.
+      for (const id of bestIdsNow) if (!bestIds.has(id) && !wereBest.has(id)) ticked.delete(id);
+      // What isn't in a group any more can't be seen, so it must not go with the others. Its tick comes back with its group.
+      const inGroups = new Set(groups.flatMap(({ photoIds }) => photoIds));
+      for (const id of ticked) if (!inGroups.has(id) && ticked.delete(id)) tickedBefore.add(id);
+    }
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
     const isNoneListed = groups ? groups.length === 0 : onlyIds !== undefined && !allInOrder.some(isListed);
     // The person looked through the ticked ones, so it doesn't go on with others.
@@ -633,6 +641,7 @@ export function createAllPhotos(
       if (isTicking) ticked.add(id);
       else ticked.delete(id);
     }
+    if (isTicking && group.kind === "alike") for (const id of group.photoIds) if (bestIdsNow.has(id)) ticked.delete(id);
     range = lastTicked = undefined;
     noteTicked(`${isTicking ? "Ticked" : "Not ticked"}: ${photoCountText(tickable.length)} of this group. ${photoCountText(ticked.size)} ticked`);
   }

@@ -273,6 +273,33 @@ test("once the best one is gone, one of those left stays out of the group's butt
   await expect(count(page)).toHaveText("2 photos");
   await page.getByRole("button", { name: "Tick all but the best" }).click();
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  // Also when the best one is back, with its tick.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(count(page)).toHaveText("3 photos");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.getByRole("button", { name: "Tick all but the best" }).click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.keyboard.press("Home");
+  await expect(status(page)).toHaveText(/the best of 3 alike(?!.*ticked)/);
+});
+
+for (const alike of [2, 3]) test(`of ${alike} alike photos one stays when the best one is removed in the large view`, async ({ page }) => {
+  const files = await photosToSort(page);
+  await add(page, [...files.filter(({ name }) => name.startsWith("beach")).slice(0, alike), ...files.filter(({ name }) => name === "night.jpg")]);
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName(alike === 2 ? "Remove 1 photo" : "Remove 2 photos");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-look")).toBeVisible();
+  await page.keyboard.press("Delete");
+  await expect(count(page)).toHaveText(`${alike} photos`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Tick all, very dark" }).click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName(alike === 2 ? "Remove 1 photo" : "Remove 2 photos");
+  await page.locator("#remove-ticked").click();
+  await expect(count(page)).toHaveText("1 photo");
 });
 
 test("after an arrow key on a group's button, Space ticks the photo that was read out", async ({ page }) => {
