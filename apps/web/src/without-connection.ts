@@ -13,8 +13,9 @@ export async function keepForLater(): Promise<void> {
     await registration.update(); // Each version has its own.
     const worker = registration.installing ?? registration.waiting ?? registration.active;
     if (!worker) return;
-    // From then on it sees each file that the page asks for. Those before are told.
-    if (worker.state !== "activated") await new Promise<void>((resolve) => worker.addEventListener("statechange", () => worker.state === "activated" && resolve()));
+    // From then on it sees each file that the page asks for. Those before are told. While a page of an earlier version is open, the worker of that one sees them.
+    const isReady = () => worker.state === "activated" || (worker.state === "installed" && registration.active !== null);
+    if (!isReady()) await new Promise<void>((resolve) => worker.addEventListener("statechange", () => isReady() && resolve()));
     const loaded = performance.getEntriesByType("resource").map(({ name }) => name);
     worker.postMessage((isRoomForPhotos ? { needsRoom: true } : { loaded }) satisfies KeepRequest);
   } catch {
@@ -27,5 +28,7 @@ export function makeRoomForPhotos(): void {
   if (isRoomForPhotos) return;
   isRoomForPhotos = true;
   if (!("serviceWorker" in navigator)) return;
-  void navigator.serviceWorker.getRegistration().then((registration) => registration?.active?.postMessage({ needsRoom: true } satisfies KeepRequest), () => {});
+  void navigator.serviceWorker.getRegistration().then((registration) => {
+    for (const worker of [registration?.active, registration?.waiting]) worker?.postMessage({ needsRoom: true } satisfies KeepRequest);
+  }, () => {});
 }
