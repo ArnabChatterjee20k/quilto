@@ -8,8 +8,6 @@ import { showBothFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { pagesOf, spread, start } from "./spread-pages.ts";
 
-test.beforeEach(({ page }) => page.addInitScript(() => delete window.showDirectoryPicker)); // Nobody can answer it here.
-
 /** A size in pixels that is drawn soon. */
 async function chooseSmallSize(page: Page): Promise<void> {
   await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#size-section")!.open = true));
@@ -107,7 +105,8 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
 
   await exportButton(page).click();
   await expect(page.getByRole("radio", { name: "All 3 pages" })).toBeChecked();
-  await expect(page.locator("#export-pages-note")).toHaveText("Save puts the pictures in one ZIP file.");
+  await expect(page.locator("#export-pages-note")).toHaveText("All pictures go to Downloads in one ZIP file.");
+  await expect(page.locator("#save-picture")).toHaveText("Save all 3 pages");
   for (const name of ["JPEG", "PNG"]) await page.locator("#export-format").getByRole("radio", { name }).click(); // The photomosaic would be a JPEG by itself, because it has so many pixels.
   const zip = await saved(page);
   await expect(result(page)).toHaveText("Your 3 pictures are now in Downloads, in one ZIP file");
@@ -138,7 +137,8 @@ test("a PDF has one page for each, and an empty one is left out", async ({ page 
   await page.locator("#add-page").click();
   await pagesOf(page).nth(0).click();
   await exportButton(page).click();
-  await expect(page.locator("#export-pages-note")).toHaveText("Page 2 has no photos and is left out. Save puts the pictures in one ZIP file.");
+  await expect(page.locator("#export-pages-note")).toHaveText("Page 2 has no photos and is left out. All pictures go to Downloads in one ZIP file.");
+  await expect(page.locator("#save-picture")).toHaveText("Save 2 pages");
   await page.locator("#export-format").getByRole("radio", { name: "PDF" }).click();
   await expect(page.locator("#export-pages-note")).toHaveText("Page 2 has no photos and is left out.");
   const pdf = await saved(page);
@@ -152,23 +152,46 @@ test("on a phone all pages are shared together, in their order", async ({ browse
   test.slow();
   const page = await (await browser.newContext({ hasTouch: true, isMobile: true })).newPage();
   await page.addInitScript(() => {
-    delete window.showDirectoryPicker;
     navigator.canShare = () => true;
     navigator.share = async ({ files = [] } = {}) => void (document.title = files.map(({ name, size }) => `${name.replace(/ .*\./, ".")} ${size > 1000}`).join(", "));
   });
   await start(page, [2, 3, 2], { width: 390, height: 780 });
   await spread(page, 3);
   await exportButton(page).tap();
-  await expect(page.locator("#share-picture")).toHaveClass(/primary/);
+  await expect(page.locator("#save-picture")).toHaveText("Save all 3 pages");
+  await expect(page.locator("#export-pages-note")).toHaveText("You pick where all pictures go, such as your photos.");
+  await expect(page.locator("#share-picture")).toBeHidden(); // It would do the same.
   await openRow(page, "export-file");
   await page.locator("#export-scale").getByRole("radio", { name: "Quick share" }).tap();
-  await page.locator("#share-picture").tap();
-  await expect(page.locator("#saving-text")).toContainText(/Preparing your collage, page \d of 3/);
-  await expect(result(page)).toHaveText("Your 3 pictures are ready to share", { timeout: 60_000 });
+  await page.evaluate(() => Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false } })); // As after a few seconds.
+  await page.locator("#save-picture").tap();
+  await expect(result(page)).toHaveText("Your 3 pages are ready", { timeout: 60_000 });
   await pagesOf(page).nth(2).tap(); // Looking at another page changes nothing.
-  await expect(result(page)).toHaveText("Your 3 pictures are ready to share");
-  await page.locator("#share-saved").tap();
+  await expect(result(page)).toHaveText("Your 3 pages are ready");
+  await page.locator("#share-saved").filter({ hasText: "Save them" }).tap();
   await expect(page).toHaveTitle("1.jpg true, 2.jpg true, 3.jpg true");
+  await expect(result(page)).toBeHidden();
+
+  // While the press is fresh, the device asks at once.
+  await page.evaluate(() => {
+    document.title = "";
+    Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: true } });
+  });
+  await exportButton(page).tap();
+  await openRow(page, "export-file");
+  await page.locator("#export-format").getByRole("radio", { name: "PNG" }).tap();
+  await page.locator("#save-picture").tap();
+  await expect(page).toHaveTitle("1.png true, 2.png true, 3.png true", { timeout: 60_000 });
+  await expect(result(page)).toBeHidden();
+
+  // A ZIP is there too, and is what Save does the next time.
+  await exportButton(page).tap();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "As one ZIP file" }).tap()]);
+  expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  await page.locator("#dismiss-saving-result").tap();
+  await exportButton(page).tap();
+  await expect(page.locator("#export-pages-note")).toHaveText("All pictures go to Downloads in one ZIP file.");
+  await expect(page.locator("#save-another-way")).toHaveText("Pick where…");
   await page.context().close();
 });
 
@@ -188,16 +211,18 @@ test("in a browser that can write into a folder, the pictures go there and repla
   await spread(page, 2);
   const save = async () => {
     await exportButton(page).click();
-    await expect(page.locator("#save-picture")).toHaveText("Save 2 images…");
+    await expect(page.locator("#save-picture")).toHaveText("Save all 2 pages…"); // The folder was used last.
     await page.locator("#save-picture").click();
   };
   const isDone = async () => {
     await expect(page.locator("#saving-result")).toBeVisible();
     await expect(result(page)).toHaveText("Your 2 pictures are now in Trip");
   };
-  await save();
+  await exportButton(page).click();
+  await expect(page.locator("#save-picture")).toHaveText("Save all 2 pages");
+  await page.getByRole("button", { name: "Into a folder…" }).click();
   await expect(page.locator("#export-dialog ui-dialog-content")).toBeVisible(); // Nothing was picked, so the dialog is as it was.
-  await page.locator("#save-picture").click();
+  await page.getByRole("button", { name: "Into a folder…" }).click();
   await isDone();
   await page.locator("#dismiss-saving-result").click();
   await save();
@@ -317,12 +342,88 @@ const countDrawn = (page: Page) => page.addInitScript(() => {
       super(url, options);
       if (options?.name === "picture-worker") document.documentElement.dataset.drawn = `${++drawn}`;
     }
+    override postMessage(message: { format?: string; picture?: unknown }, other?: unknown) {
+      if (message.picture && message.format) document.documentElement.dataset.formats = `${document.documentElement.dataset.formats ?? ""}${message.format} `;
+      super.postMessage(message, other as Transferable[]);
+    }
   };
 });
 const drawnCount = (page: Page) => page.evaluate(() => Number(document.documentElement.dataset.drawn ?? 0));
 
+test("on a phone, all pages are drawn while Export is open, so that one press is enough", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const page = await (await browser.newContext({ hasTouch: true, isMobile: true })).newPage();
+  await countDrawn(page);
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async ({ files = [] } = {}) => void (document.title = files.map(({ name, size }) => `${name.replace(/ .*\./, ".")} ${size > 1000}`).join(", "));
+  });
+  await start(page, [2, 3, 2], { width: 390, height: 780 });
+  await spread(page, 3);
+  const areDrawn = (count: number) => expect.poll(() => drawnCount(page), { timeout: 90_000 }).toBe(count);
+
+  // Closed soon, nothing begins. Closed later, nothing goes on.
+  await exportButton(page).tap();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(1500);
+  expect(await drawnCount(page)).toBe(0);
+  await exportButton(page).tap();
+  await areDrawn(1);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(3000);
+  expect(await drawnCount(page)).toBe(1);
+
+  // With another file type it begins again. A press in the middle goes on from there.
+  await exportButton(page).tap();
+  await areDrawn(2);
+  await openRow(page, "export-file");
+  await page.locator("#export-format").getByRole("radio", { name: "JPEG" }).tap();
+  const jpegs = () => page.evaluate(() => document.documentElement.dataset.formats?.match(/jpeg/g)?.length ?? 0);
+  await expect.poll(jpegs, { intervals: [50], timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+  await page.locator("#save-picture").tap();
+  await expect.poll(async () => (await page.title()) === "1.jpg true, 2.jpg true, 3.jpg true" || await page.locator("#share-saved").isVisible(), { timeout: 90_000 }).toBe(true);
+  expect(await jpegs()).toBe(3);
+
+  // Once they are the same, nothing is drawn. After a change, all are, and the press has only to hand them over.
+  if (await page.locator("#share-saved").isVisible()) await page.locator("#share-saved").tap();
+  await exportButton(page).tap();
+  await page.waitForTimeout(2000);
+  expect(await jpegs()).toBe(3);
+  await openRow(page, "export-file");
+  await page.locator("#export-scale").getByRole("radio", { name: "Quick share" }).tap();
+  await expect.poll(jpegs, { timeout: 90_000 }).toBe(6);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")).length), { timeout: 60_000 }).toBe(0); // The last one is ready.
+  await page.evaluate(() => (document.title = ""));
+  await page.locator("#save-picture").tap();
+  await expect(page).toHaveTitle("1.jpg true, 2.jpg true, 3.jpg true", { timeout: 5000 });
+  await expect(result(page)).toBeHidden();
+  expect(await jpegs()).toBe(6);
+  await page.context().close();
+});
+
+test("a phone that closed the page while pages were drawn ahead doesn't do it again, and says nothing", async ({ browser }) => {
+  test.slow();
+  const page = await (await browser.newContext({ hasTouch: true, isMobile: true })).newPage();
+  await countDrawn(page);
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    if (sessionStorage.hasDied) return;
+    sessionStorage.hasDied = "yes";
+    localStorage.setItem("saving-1-1", JSON.stringify({ kind: "pages ahead", hasDied: true }));
+  });
+  await start(page, [2, 2], { width: 390, height: 780 });
+  await spread(page, 2);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("export-choices"))).toContain("died");
+  await expect(page.locator("#saving-result")).toBeHidden();
+  await exportButton(page).tap();
+  await page.waitForTimeout(3000);
+  expect(await drawnCount(page)).toBe(0);
+  await page.context().close();
+});
+
 /** The second picture can't be written into it while `data-folder` is "fails" or "is slow". */
 const pickTrip = (page: Page) => page.addInitScript(() => {
+  localStorage.setItem("export-choices", JSON.stringify({ way: "folder" }));
   window.showDirectoryPicker = async () => {
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("Trip", { create: true });
     const getFileHandle = folder.getFileHandle.bind(folder);
