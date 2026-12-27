@@ -51,6 +51,8 @@ export interface CollageChoices {
   readonly lockedPhotoIds: readonly string[];
   /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
   readonly crops: Readonly<Record<string, PhotoCrop>>;
+  /** The person was told that photos don't show everybody, and that is fine. Until they choose another layout or other photos. */
+  readonly isMissingFine: boolean;
   /** Photos show some room below faces. Not in collages from before there was this, so that none of their photos moves. */
   readonly hasRoomBelowFaces: boolean;
   /**
@@ -257,7 +259,7 @@ export function sizeName(size: ChosenSize): string {
 
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
-  "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
+  "photoIds", "isMissingFine", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
   "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
@@ -278,6 +280,7 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   crops: {},
+  isMissingFine: false,
   hasRoomBelowFaces: true,
   placesTaken: {},
   replacedShapes: {},
@@ -578,7 +581,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     layout = { ...layout, order: withoutGaps(before, goneIds, locked).map((id) => withSpaces.photoIds.indexOf(id)) };
   }
   return {
-    ...withSpaces, layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds, layout.kind === "shape"),
+    ...withSpaces, isMissingFine: choices.isMissingFine && (why === "lost" || left.length === photoIds.length), layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds, layout.kind === "shape"),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
@@ -625,6 +628,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
   const { arrangement, background, layout } = choices;
   return {
     ...choices,
+    isMissingFine: false,
     photoIds: choices.photoIds.map(after),
     lockedPhotoIds: choices.lockedPhotoIds.map(after),
     crops: entriesWithout(choices.crops, new Set([goneId])),

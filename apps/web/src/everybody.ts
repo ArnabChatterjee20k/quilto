@@ -25,6 +25,8 @@ export type ShowEverybody = (choices: CollageChoices, mostMs?: number) => Collag
 const otherLayouts: readonly Layout[] = [{ kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 }, { kind: "grid", columns: "auto" }];
 /** Looking for a better layout stops after about so much work. */
 const MOST_LAYOUTS_MS = 300;
+/** Looking for swaps out of sight stops after about so much work. */
+const MOST_SWAPS_MS = 200;
 /** Between two parts of about this length, the page is free for something else. */
 const PART_MS = 12;
 
@@ -42,13 +44,18 @@ const MOST_FITS = 200;
 /** More than there are in so few photos. */
 const MOST_PEOPLE = 10_000;
 
-/** What a layout changes so that everybody is shown. */
-type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
+/** What shows more people. */
+export interface BetterPlaces {
+  /** Also another layout, if other places in the one there is don't help. */
+  readonly changed: Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds"> & Partial<Pick<CollageChoices, "layout" | "arrangement">>;
+  /** So many photos still don't show everybody. */
+  readonly leftCount: number;
+}
 
 /** Whether both have every photo in the same place, with the same part of it, also in another layout. Texts matter only for the room they take. */
 export function arePlacedAlike(one: CollageChoices, other: CollageChoices): boolean {
   if (one === other) return true;
-  const placed = ({ texts, stickers, background, adjustments, ownAdjustments, matching, patternOnTop, lightAndShadow, presetId, fromLook, keepLayout, keepBackground, keepsLayoutForFreeform, ...choices }: CollageChoices) => choices;
+  const placed = ({ texts, stickers, background, adjustments, ownAdjustments, matching, patternOnTop, lightAndShadow, presetId, fromLook, isMissingFine, keepLayout, keepBackground, keepsLayoutForFreeform, ...choices }: CollageChoices) => choices;
   return isSame(placed(one), placed(other)) && isSame(titlesIn(one)?.room, titlesIn(other)?.room);
 }
 
@@ -64,8 +71,8 @@ export interface ShowingEverybody {
   fittedToSpace(choices: CollageChoices, before: CollageChoices): CollageChoices;
   /** The same as `fitted` together with `showEverybody`. With other places those can be other swaps, or none. So when a face shows less after them than it would without the room, there is none. */
   fittedForEverybody(choices: CollageChoices, mostMs?: number): CollageChoices;
-  /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
-  layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
+  /** Swaps after which more photos show everybody. Only if there are none, another layout, the first that shows everybody or else the one that shows most. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
+  betterPlaces(choices: CollageChoices, isWanted: () => boolean): Promise<BetterPlaces | undefined>;
 }
 
 export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, library: PhotoLibrary, cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined): ShowingEverybody {
@@ -137,17 +144,28 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   /** `workedMs` tells how long it has worked, without the pauses. */
-  function* searchLayouts(choices: CollageChoices, workedMs: () => number): Generator<void, LayoutForEverybody | undefined> {
+  function* searchPlaces(choices: CollageChoices, workedMs: () => number): Generator<void, BetterPlaces | undefined> {
+    const cutIn = (choices: CollageChoices) => photosCuttingFaces(placedIn(choices, choices.isFreeform ? choices.arrangement ?? freeform.arrangement : undefined)).length;
+    const swapped = yield* searchSwaps(choices, () => workedMs() < MOST_SWAPS_MS);
+    if (swapped !== choices) {
+      const { photoIds, placesTaken, largePhotoIds, arrangement, isFreeform } = swapped;
+      return { changed: { photoIds, placesTaken, largePhotoIds, ...(isFreeform && { arrangement }) }, leftCount: cutIn(swapped) };
+    }
+    if (choices.isFreeform) return undefined;
+    const [before, startedMs] = [cutIn(choices), workedMs()];
+    let best: BetterPlaces | undefined;
     for (const layout of otherLayouts) {
       if (layout.kind === choices.layout.kind) continue;
       yield;
-      if (workedMs() > MOST_LAYOUTS_MS) return undefined;
+      if (workedMs() - startedMs > MOST_LAYOUTS_MS) return best;
       const end = workedMs() + USUAL_MS;
       const next = yield* searchSwaps({ ...choices, layout }, () => workedMs() < end);
       const { photoIds, placesTaken, largePhotoIds } = next;
-      if (photosCuttingFaces(placedIn(next, undefined)).length === 0) return { layout, photoIds, placesTaken, largePhotoIds };
+      const leftCount = cutIn(next);
+      if (leftCount < (best?.leftCount ?? before)) best = { changed: { layout, photoIds, placesTaken, largePhotoIds }, leftCount };
+      if (leftCount === 0) return best;
     }
-    return undefined;
+    return best;
   }
 
   const everybody: ShowingEverybody = {
@@ -206,10 +224,9 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
         return took < mostMs && took + longestMs < Math.max(mostMs, MOST_HOLDING_MS);
       }));
     },
-    async layoutForEverybody(choices, isWanted) {
-      if (choices.isFreeform) return undefined;
+    async betterPlaces(choices, isWanted) {
       let [before, startedAt] = [0, performance.now()];
-      const search = searchLayouts(choices, () => before + performance.now() - startedAt);
+      const search = searchPlaces(choices, () => before + performance.now() - startedAt);
       while (true) {
         const step = search.next();
         if (step.done) return step.value;

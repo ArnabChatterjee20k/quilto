@@ -31,10 +31,10 @@ import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SHOW_EVERYBODY } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
-import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
+import type { EverybodyNote } from "./everybody-note.ts";
 import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import type { PictureScale } from "./exporting.ts";
 import { isFirstCollage } from "./first-collage.ts";
@@ -736,7 +736,7 @@ const matchedPhotos = createMatchedPhotos(library, () => {
   exporting.noteChange();
   requestFrame();
 });
-const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const { showEverybody, betterPlaces, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, matchedPhotos.matchOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, {
     startPhotomosaic: settings.startPhotomosaic, spreadOverPages: () => pageSpreading.spread(), isSpreadingOffered: () => pageSpreading.isOffering, openVideo: () => exporting.openVideo(),
     canMakeVideo: async (choices) => (await sectionsReady).canMakeVideo(wholeCanvas(collageFrom(choices, choices.photoIds.length))),
@@ -1145,7 +1145,7 @@ function findCutPhotos(): readonly string[] {
   const cut = new Set(photosCuttingFaces({ collage: collageNow(), photos: ids.map((id) => byId.get(id)!), placements, angles, crops: ids.map((id) => cropOf(id)) }).map((index) => ids[index]!));
   return editing.choices.photoIds.filter((id) => cut.has(id));
 }
-const everybodyNote = createEverybodyNote({
+const everybodyNote = later<EverybodyNote>(({ createEverybodyNote }) => createEverybodyNote({
   find: findCutPhotos,
   get choices() {
     return editing.choices;
@@ -1161,32 +1161,34 @@ const everybodyNote = createEverybodyNote({
     // A hidden face is worse than one that is cut off, and photos that go change all places.
     return coveringNote.isShown || sortingNote.goesFirst;
   },
-  showEverybody() {
+  async findBetter() {
     const { choices } = editing;
-    const next = showEverybody(choices);
-    if (next === choices) return;
-    editing.change(SHOW_EVERYBODY, next);
-    textPicking.letStickersFollow();
-    placeAll();
-    finishStep(); // Already now, so that the note knows the choices as they stay.
-    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
-    requestFrame();
-  },
-  async betterLayout() {
-    const { choices } = editing;
-    const layout = await layoutForEverybody(choices, () => arePlacedAlike(choices, editing.choices));
-    const name = layout && layoutNames[layout.layout.kind];
-    return layout && { name: name!, use() {
-      editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
+    const better = await betterPlaces(choices, () => arePlacedAlike(choices, editing.choices));
+    if (!better) return undefined;
+    const { changed, leftCount } = better, { layout } = changed;
+    if (layout) {
+      const name = layoutNames[layout.kind]!;
+      return { layoutName: name, leftCount, use() {
+        editing.change(`${name} layout`, { ...changed, isFreeform: false, arrangement: freeform.kept });
+        textPicking.letStickersFollow();
+      } };
+    }
+    return { layoutName: undefined, leftCount, use() {
+      editing.change(SHOW_EVERYBODY, changed);
       textPicking.letStickersFollow();
+      placeAll();
+      finishStep(); // Already now, so that the note knows the choices as they stay.
+      sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+      requestFrame();
     } };
   },
+  dismiss: () => editing.correctTexts((text) => text, (_, choices) => (choices.pageId === editing.choices.pageId ? { ...choices, isMissingFine: true } : choices)), // In every step, so that Undo doesn't ask again.
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
   lookAtThem: () => photoRounds.showCut(),
 }, () => {
   photoRounds.follow();
   presetStrip.notePeopleFound();
-}, keepFocus, announce);
+}, keepFocus, announce), { photoIds: [], better: undefined, isWanted: false, noteNewLook() {}, follow() {}, letOtherGoFirst() {}, look() {}, useBetter() {} }, ["noteNewLook", "follow"]);
 const coveringNote = createCoveringNote({
   find: () => textPicking.stickersOnFaces(),
   get choices() {
@@ -1219,13 +1221,15 @@ const photoRounds = later<{ showCut(): void; showSmall(): void; follow(): void }
     next: "Next photo",
     find: () => everybodyNote.photoIds, // Looking at faces would take too long in each step of a drag.
     solve: {
-      text: "Show everybody",
+      get text() {
+        return everybodyNote.better ?? "";
+      },
       get isPossible() {
-        return !everybodyNote.isAsGoodAsItGets;
+        return everybodyNote.better !== undefined;
       },
       run() {
         picking.unpick(); // So that all can be seen, and what the note says.
-        everybodyNote.showEverybody();
+        everybodyNote.useBetter();
       },
     },
   });
@@ -1727,7 +1731,7 @@ function addPhotos(files: readonly File[]): void {
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
   const isFirst = editing.choices.photoIds.length === 0;
-  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept, isMissingFine: false });
   if (isFirst) {
     presetStrip.useWaitingLook();
     notePlaced();

@@ -122,18 +122,18 @@ export function createSettings(
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
     const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
-    editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
+    editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept, isMissingFine: false });
     onLayout();
   });
   const startPhotomosaic = () => {
-    editing.change(`${layouts.photomosaic.name} layout`, { layout: photomosaicPanel.layoutToStart(), isFreeform: false, arrangement: freeform.kept });
+    editing.change(`${layouts.photomosaic.name} layout`, { layout: photomosaicPanel.layoutToStart(), isFreeform: false, arrangement: freeform.kept, isMissingFine: false });
     onLayout();
   };
   // Strips are a grid too, so it is marked already and sends no change.
   const leaveStrips = () => {
     const { layout, isFreeform } = editing.choices;
     if (isFreeform || layout.kind !== "grid" || !layout.strips) return;
-    editing.change("Grid layout", { layout: layouts.grid.withCount("auto") });
+    editing.change("Grid layout", { layout: layouts.grid.withCount("auto"), isMissingFine: false });
     onLayout();
   };
   const grid = layout.querySelector<HTMLElement>("[value=grid]")!;
