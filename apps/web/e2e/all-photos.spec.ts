@@ -433,7 +433,7 @@ for (const width of [1440, 1200, 1000, 760, 390, 320])
     if (zoom) expect(box.x + box.width).toBeLessThan(zoom.x);
   });
 
-for (const width of [320, 360, 390, 1440])
+for (const width of [320, 350, 360, 375, 390, 1440])
   test(`${width} pixels wide, the way back, Remove and Done are in sight for a photo from the list, also with Make large`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await addPhotos(page, 12);
@@ -458,6 +458,18 @@ for (const width of [320, 360, 390, 1440])
         const [height, letters] = await swap.evaluate((button) => [button.getBoundingClientRect().height, parseFloat(getComputedStyle(button).fontSize)] as const);
         expect(height).toBeGreaterThanOrEqual(43.99);
         expect(letters).toBeGreaterThanOrEqual(13);
+        // Each word stands in the middle of its button.
+        const rooms = await toolbar.locator("button:visible").evaluateAll((all) => all.filter((button) => button.innerText.trim()).map((button) => {
+          const words = document.createRange();
+          words.selectNodeContents(button);
+          const [outer, inner] = [button.getBoundingClientRect(), words.getBoundingClientRect()];
+          return { word: button.innerText.trim(), left: inner.left - outer.left, right: outer.right - inner.right };
+        }));
+        expect(rooms.length).toBeGreaterThan(4);
+        for (const { word, left, right } of rooms) {
+          expect(Math.min(left, right), word).toBeGreaterThanOrEqual(0);
+          expect(Math.abs(left - right), word).toBeLessThan(1);
+        }
         await swap.click();
         for (const state of ["swapping", "at rest"]) {
           expect(await toolbar.evaluate((bar) => bar.scrollWidth - bar.clientWidth), state).toBe(0);

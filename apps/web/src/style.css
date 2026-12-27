@@ -5667,7 +5667,7 @@ body[data-keyboard] {
 
 /* From the list of all photos, there is one button more beside those. */
 #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
-  @container (width < 89.375rem) {
+  @container (37.5rem <= width < 89.375rem) {
     column-gap: 0;
 
     & button {
