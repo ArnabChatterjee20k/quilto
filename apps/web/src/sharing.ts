@@ -1,3 +1,4 @@
+import "./sections.ts"; // As in designs.ts.
 import "@ui-sdk/web/dialog";
 import { designLink, hasWords, LONGEST_LINK } from "./design-link.ts";
 import type { Editing } from "./editing.ts";

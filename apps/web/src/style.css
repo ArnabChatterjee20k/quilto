@@ -983,8 +983,8 @@ button.kept-collage:hover {
   width: 100%;
 }
 
-/* The usual drawing stays until the design is drawn. */
-#empty:has(:is(#waiting-design[src], #damaged-design):not([hidden])) #sample-photos {
+/* The place of the design's picture is there from the start, instead of the usual drawing. */
+#empty:has(:is(#waiting-design, #damaged-design):not([hidden])) #sample-photos {
   display: none;
 }
 
@@ -1011,7 +1011,6 @@ button.kept-collage:hover {
 
 #waiting-design:not([src]) {
   width: 100%;
-  visibility: hidden;
 }
 
 /* The first button stays in sight below it. */
@@ -1025,11 +1024,6 @@ button.kept-collage:hover {
   }
 }
 
-/* Beside the list of collages there is no drawing, so it keeps its place. */
-#empty:not(:has(#kept-collages:not([hidden]))) #waiting-design:not([src]) {
-  display: none;
-}
-
 #offered-design {
   flex: none;
   width: 100%;
@@ -1037,8 +1031,8 @@ button.kept-collage:hover {
   object-fit: contain;
 }
 
-/* Until all photos are there. */
-#offered-design:not([src]) {
+/* Until it is drawn. */
+:is(#waiting-design, #offered-design):not([src]) {
   border-radius: 8px;
   background: rgb(255 255 255 / 12%);
   color: transparent;
@@ -1050,12 +1044,27 @@ button.kept-collage:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #offered-design {
+  :is(#waiting-design, #offered-design):not([src]) {
     animation: none;
   }
 }
 
 :is(#waiting-design, #offered-design)[hidden] {
+  display: none;
+}
+
+:is(#empty, .no-drawing, ui-dialog-content) .not-drawn {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin: 0;
+  color: #b9b7b3;
+}
+
+:is(#empty, .no-drawing, ui-dialog-content) .not-drawn[hidden] {
   display: none;
 }
 
@@ -3080,12 +3089,18 @@ ui-checkbox svg {
 }
 
 #open-look,
+#more-in-groups,
 #edit-look {
   flex: none;
   align-self: center;
   min-height: 44px;
   padding: 6px 14px;
   font-size: 0.875rem;
+}
+
+/* On a phone held sideways the row is hardly higher than this, and stays as high as for the other groups. */
+#more-in-groups {
+  margin-block: -4px;
 }
 
 #edit-look {
@@ -3306,6 +3321,7 @@ summary {
 /* The arrow on everything that opens. It points up while that is open. */
 summary::after,
 #show-size::after,
+.more-fonts::after,
 #show-frame-color i::after {
   flex: none;
   box-sizing: border-box;
@@ -3320,6 +3336,7 @@ summary::after,
 }
 
 details[open] > summary::after,
+.more-fonts[aria-expanded="true"]::after,
 #show-frame-color[aria-expanded="true"] i::after {
   transform: translateY(2px) rotate(225deg);
 }
@@ -4726,15 +4743,42 @@ body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
 }
 
 #text-font,
+#caption-font,
 #sticker-font {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-:is(#text-font, #sticker-font) ui-segmented-control-item {
+:is(#text-font, #caption-font, #sticker-font) ui-segmented-control-item {
   justify-content: center;
   height: 48px;
   padding: 0;
   line-height: 1;
+}
+
+/* Like the settings that few people need. */
+button.more-fonts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -14px; /* Its words start where the others do. */
+  color: var(--accent-text);
+  font-weight: 500;
+  text-align: start;
+}
+
+.more-fonts > :nth-child(2) {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#sticker-font[hidden] + .more-fonts {
+  display: none;
 }
 
 #text-colors label:has([type="color"]) i {

@@ -1,18 +1,17 @@
-import "@ui-sdk/web/dialog";
-import { changesFromDesign, isDesignLink, lostOf, openDesignLink } from "./design-link.ts";
+import type { WordDrawing } from "@quilto/engine";
+import { changesFromDesign, lostOf, openDesignLink } from "./design-link.ts";
 import type { Design } from "./design-link.ts";
+import { isDesignLink } from "./design-address.ts";
+import type { DrawDesign } from "./design-picture.ts";
 import { canvasOf, photoIdsOfAllPages } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { setText } from "./set-text.ts";
 import { fitOnScreen } from "./text-fitting.ts";
-import { drawingOf } from "./word-drawings.ts";
 
 const lists = new Intl.ListFormat("en");
 const DAMAGED = "This link is cut off or changed, so its design can’t be opened. Ask for it again.";
 
-/** Draws the photos of the collage once all of them are there, or examples when there are none, with these choices. `side` is the longer one, in CSS pixels. */
-type DrawDesign = (choicesWith: (choices: CollageChoices) => CollageChoices, side: number, isWanted: () => boolean) => Promise<Blob | undefined>;
 /** As wide as they are at most: see the style sheet. */
 const [WAITING_SIDE, OFFERED_SIDE] = [560, 408];
 
@@ -26,7 +25,7 @@ export interface DesignOpening {
  * Somebody opened a link with a design in it. On the start page it waits for photos, and the address keeps it until then, also when the page is loaded again.
  * For a collage that is there it is offered. Both show a picture of it, made here. `placedWell` finds the places that suit the photos.
  */
-export function createDesignOpening(editing: Editing, isReady: Promise<void>, placedWell: (choices: CollageChoices) => CollageChoices, draw: DrawDesign, announce: (text: string) => void): DesignOpening {
+export function createDesignOpening(editing: Editing, isReady: Promise<void>, placedWell: (choices: CollageChoices) => CollageChoices, draw: DrawDesign, announce: (text: string) => void, drawingOf: (words: string) => Promise<WordDrawing | undefined>): DesignOpening {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("design-dialog");
   const usual = element("start-usual"), shared = element("start-with-design");
@@ -44,18 +43,24 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     editing.change("Design from a link", placedWell(withDesign(design)(editing.choices)));
   }
 
-  /** `isWanted` tells whether it is still for the same design. Without a picture, its place goes. */
+  /** `isWanted` tells whether it is still for the same design. A drawing that fails says so in its place. */
   async function showPicture(image: HTMLImageElement, design: Design, side: number, isWanted: () => boolean): Promise<void> {
+    const failed = image.nextElementSibling as HTMLElement;
     URL.revokeObjectURL(image.src);
     image.removeAttribute("src");
-    image.hidden = false;
+    [image.hidden, failed.hidden] = [false, true];
     const { width, height } = canvasOf(design.size);
     image.style.aspectRatio = `${width} / ${height}`; // Its place is there before it.
     const hasPhotos = editing.choices.photoIds.length > 0;
-    const file = await draw((choices) => (hasPhotos ? placedWell : (same: CollageChoices) => same)(withDesign(design)(choices)), side, isWanted).catch(() => undefined);
+    const file = await draw((choices) => (hasPhotos ? placedWell : (same: CollageChoices) => same)(withDesign(design)(choices)), side, isWanted).catch((error: unknown) => void console.error(error));
     if (!isWanted()) return;
-    image.hidden = file === undefined;
-    if (file) image.src = URL.createObjectURL(file);
+    if (file) return void (image.src = URL.createObjectURL(file));
+    [image.hidden, failed.hidden] = [true, false];
+    failed.querySelector("button")!.onclick = () => {
+      void showPicture(image, design, side, isWanted);
+      (image.closest<HTMLElement>("ui-dialog-content") ?? element("start-without-design")).focus(); // The button goes.
+    };
+    announce(failed.querySelector("span")!.textContent!);
   }
 
   function wait(design: Design | undefined): void {
@@ -64,7 +69,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     [usual.hidden, shared.hidden] = [design !== undefined, design === undefined];
     const image = element<HTMLImageElement>("waiting-design");
     if (design) void showPicture(image, design, WAITING_SIDE, () => waiting === design);
-    else image.hidden = true;
+    else image.hidden = (image.nextElementSibling as HTMLElement).hidden = true;
   }
 
   const lostText = (design: Design) => {
@@ -77,6 +82,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     if (!isDesignLink(location.hash)) return;
     const [link] = await Promise.all([openDesignLink(location.hash, drawingOf), isReady]);
     const isEmpty = photoIdsOfAllPages(editing.choices).length === 0; // Not only an empty page.
+    if (!isEmpty || link.kind === "damaged") wait(undefined); // The start page had told of one.
     if (link.kind === "damaged") {
       forgetAddress();
       if (isEmpty) {
@@ -102,21 +108,22 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     element("design-title").textContent = title;
     element("design-text").textContent = text;
     element("use-design").hidden = !isOffer;
+    element("use-design").textContent = "Use it";
     element("leave-design").textContent = isOffer ? "Not now" : "OK";
     const image = element<HTMLImageElement>("offered-design");
-    image.hidden = true;
+    image.hidden = (image.nextElementSibling as HTMLElement).hidden = true;
     image.alt = editing.choices.photoIds.length > 0 ? "Your photos in this design" : "The design, with drawn photos";
     dialog.open = true;
     const design = offered;
     if (isOffer) void showPicture(image, design!, OFFERED_SIDE, () => dialog.open === true && offered === design);
   }
-  element("leave-design").addEventListener("click", () => (dialog.open = false));
   element("use-design").addEventListener("click", () => {
     dialog.open = false;
     if (!offered) return;
     use(offered);
     announce("Your collage has the design now. Undo brings back how it was.");
   });
+  element<HTMLButtonElement>("start-without-design").disabled = false;
   element("start-without-design").addEventListener("click", () => {
     wait(undefined);
     forgetAddress();

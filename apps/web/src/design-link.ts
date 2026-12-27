@@ -1,3 +1,4 @@
+import { DESIGN_START } from "./design-address.ts";
 import { charactersIn, isSame, needsDrawing, stickerLimits, textLimits } from "@quilto/engine";
 import type { CollageSticker, CollageText, ShapeLayout, WordDrawing } from "@quilto/engine";
 import { isTooDeep } from "./collage-file.ts";
@@ -11,7 +12,6 @@ import type { SavedLook } from "./saved-looks.ts";
 export const LONGEST_LINK = 8000;
 /** What a link can unpack to is far more than any design has. Unpacking stops here. */
 const MOST_BYTES = 200_000;
-const START = "#design=";
 
 /** Everything about how a collage looks, without its photos. */
 export interface Design {
@@ -33,7 +33,6 @@ export function hasWords({ texts, stickers, frameWords, layout }: CollageChoices
   return texts.length > 0 || stickers.some(({ words }) => words) || Object.keys(frameWords).length > 0 || (layout.kind === "shape" && Boolean(layout.words));
 }
 
-export const isDesignLink = (hash: string) => hash.startsWith(START);
 
 /** The part of the address after the page's own. */
 export async function designLink(choices: CollageChoices, withWords: boolean): Promise<string> {
@@ -48,14 +47,14 @@ export async function designLink(choices: CollageChoices, withWords: boolean): P
   const text = JSON.stringify({
     format: formatFor(written), choices: inShort(written), ...(withWords && { withWords }), ...(words && { words }), ...(withWords && Object.keys(frameWords).length > 0 && { frameWords }),
   });
-  return START + asLetters(await through(new Blob([text]), new CompressionStream("deflate-raw"), Infinity));
+  return DESIGN_START + asLetters(await through(new Blob([text]), new CompressionStream("deflate-raw"), Infinity));
 }
 
 /** Checks a link as strictly as a file from a stranger. Never throws. Nothing of it is run or fetched. `drawWord` is for letters that only a font can draw: a link has no room for how they look. */
 export async function openDesignLink(hash: string, drawWord: (words: string) => Promise<WordDrawing | undefined> = async () => undefined): Promise<OpenedLink> {
   try {
     if (hash.length > LONGEST_LINK) return { kind: "damaged" };
-    const bytes = await through(new Blob([fromLetters(hash.slice(START.length))]), new DecompressionStream("deflate-raw"), MOST_BYTES);
+    const bytes = await through(new Blob([fromLetters(hash.slice(DESIGN_START.length))]), new DecompressionStream("deflate-raw"), MOST_BYTES);
     if (isTooDeep(bytes)) return { kind: "damaged" };
     const value: unknown = JSON.parse(new TextDecoder().decode(bytes)), words = wordInShape(value);
     const read = readDesign(value, words !== undefined && needsDrawing(words) ? await drawWord(words).catch(() => undefined) : undefined);

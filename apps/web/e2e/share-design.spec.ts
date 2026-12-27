@@ -434,3 +434,68 @@ test("with Share in it, the whole header fits at every width", async ({ page }) 
     await expect.poll(edges, `${width} x ${height}`).toEqual({ past: false, narrow: false, high: false, squashed: false, covered: [] });
   }
 });
+
+test("only a link with a design loads what reads it, and the start page tells of it and has room for its picture meanwhile", async ({ page, baseURL }) => {
+  test.slow();
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  await page.goto("/");
+  await expect(page.locator("#start-usual h1")).toBeVisible();
+  await addPhotos(page, ["#c55", "#5a5"]);
+  const link = await designLink(page);
+  expect(asked.filter((url) => /designs|example-photos/.test(url))).toEqual([]);
+
+  const friend = await friendWith("about:blank");
+  let answer = () => {};
+  const isWanted = new Promise<void>((resolve) => (answer = resolve));
+  await friend.route(/assets\/designs-/, async (route) => {
+    await isWanted;
+    await route.continue();
+  });
+  await friend.goto(new URL(link).href.replace(new URL(link).origin, new URL(baseURL!).origin));
+  await expect(friend.getByRole("heading", { name: "Somebody shared a design with you" })).toBeVisible();
+  await expect(friend.locator("#start-usual h1")).toBeHidden();
+  await expect(friend.locator("#sample-photos")).toBeHidden();
+  const place = await friend.locator("#waiting-design").boundingBox();
+  expect(place!.height).toBeGreaterThan(150);
+  answer();
+  await expect(designPicture(friend, "The design, with drawn photos")).toBeVisible(DRAWN);
+  expect((await friend.locator("#waiting-design").boundingBox())!.height).toBeCloseTo(place!.height, -1);
+});
+
+test("when the code for a design can't be loaded, the page says so and tries again", async ({ page }) => {
+  test.slow();
+  await makeDesign(page);
+  const link = await designLink(page), friend = await friendWith("about:blank");
+  await friend.route(/assets\/designs-/, (route) => route.abort());
+  await friend.goto(link);
+  await expect(question(friend)).toContainText("The design couldn’t be loaded");
+  await friend.getByRole("button", { name: "Not now" }).click();
+  await expect(friend.locator("#start-usual h1")).toBeVisible();
+  await friend.reload();
+  await expect(question(friend)).toContainText("Check your connection");
+  await friend.unroute(/assets\/designs-/);
+  await friend.getByRole("button", { name: "Try again" }).click();
+  await expect(designPicture(friend, "The design, with drawn photos")).toBeVisible(DRAWN);
+});
+
+test("a picture of the design that can't be drawn says so, and Try again draws it", async ({ page }) => {
+  test.slow();
+  await makeDesign(page);
+  const link = await designLink(page), friend = await friendWith("about:blank");
+  await friend.addInitScript(() => {
+    const { toBlob } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.toBlob = function (done, ...rest) {
+      if ((window as unknown as { canDraw?: boolean }).canDraw) toBlob.call(this, done, ...rest);
+      else done(null);
+    };
+  });
+  await friend.goto(link);
+  const failed = friend.locator("#empty .not-drawn");
+  await expect(failed).toContainText("The picture of the design couldn’t be drawn.", DRAWN);
+  await expect(friend.locator("#waiting-design")).toBeHidden();
+  await friend.evaluate(() => Object.assign(window, { canDraw: true }));
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(failed).toBeHidden();
+  await expect(designPicture(friend, "The design, with drawn photos")).toBeVisible(DRAWN);
+});

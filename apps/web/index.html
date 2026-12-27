@@ -130,6 +130,7 @@
         <ui-dialog-content aria-describedby="design-text" hidden>
           <ui-dialog-title id="design-title"></ui-dialog-title>
           <img id="offered-design" alt="" hidden />
+          <p class="not-drawn" hidden><span>The picture of the design couldn’t be drawn.</span> <button type="button">Try again</button></p>
           <p id="design-text"></p>
           <div class="dialog-buttons">
             <button type="button" id="leave-design" class="quiet"></button>
@@ -396,6 +397,7 @@
         <div id="sample-photos" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <p id="damaged-design" hidden></p>
         <img id="waiting-design" alt="The design, with drawn photos" hidden />
+        <p class="not-drawn" hidden><span>The picture of the design couldn’t be drawn.</span> <button type="button">Try again</button></p>
         <div>
           <div id="start-usual">
             <h1>Make a collage from your photos</h1>
@@ -405,7 +407,7 @@
             <h1>Somebody shared a design with you</h1>
             <p>Choose photos to see them in it. They never leave your device, and nobody else sees them.</p>
             <p id="design-waits-note"></p>
-            <button type="button" id="start-without-design" class="quiet accent">Start without it</button>
+            <button type="button" id="start-without-design" class="quiet accent" disabled>Start without it</button>
           </div>
           <p id="before-start"></p>
         </div>

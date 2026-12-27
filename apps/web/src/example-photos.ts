@@ -7,7 +7,7 @@ export interface ExamplePhoto extends Photo {
 
 type Draw = (width: number, height: number) => void;
 
-/** The drawings of the start page as photos, for a design that has none. Loaded only when somebody opens a link to one. */
+/** The drawings of the start page as photos, for a design that has none. */
 export function examplePhotos(): readonly ExamplePhoto[] {
   const canvas = new OffscreenCanvas(1, 1), context = canvas.getContext("2d", { willReadFrequently: true })!;
   const sky = (top: string, bottom: string): Draw => (width, height) => {
