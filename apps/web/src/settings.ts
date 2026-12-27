@@ -160,9 +160,13 @@ export function createSettings(
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags, framesSection);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
+  const cutRow = keepRowsCut(document.querySelector("aside")!);
   // Last, when the panels have filled their sections, so it moves only once.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => section.open && showFromTop(section)));
-  keepRowsCut(document.querySelector("aside")!);
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => {
+    if (!section.open) return;
+    cutRow();
+    showFromTop(section);
+  }));
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
