@@ -7,6 +7,13 @@ import { resizeWindow } from "./window-size.ts";
 const headings = (page: Page) => page.locator("aside > details > summary");
 
 test.beforeEach(async ({ page }) => {
+  // A browser can hide something for the new window a moment before it tells the page. A field that is hidden loses the focus.
+  await page.addInitScript(() => {
+    const listen = MediaQueryList.prototype.addEventListener;
+    MediaQueryList.prototype.addEventListener = function (this: MediaQueryList, type: string, act: any) {
+      listen.call(this, type, (event) => setTimeout(() => act.call(this, event), 60));
+    };
+  });
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, width: i % 2 ? 1200 : 800, height: i % 2 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
@@ -172,12 +179,6 @@ for (const [name, open, field, first, more] of [
     await words.click();
     await words.selectText();
     await page.keyboard.type(first);
-    // Something that asks for the layout before the page hears of the new window. A field that is hidden then loses the focus.
-    await page.evaluate(() => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => port2.postMessage(document.body.offsetHeight);
-      port2.postMessage(0);
-    });
     await resizeWindow(page, half);
     await expect(words).toBeFocused();
     await page.keyboard.type(more);
