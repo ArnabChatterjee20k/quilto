@@ -263,7 +263,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     for (let i = 1; i < 8; i++) expectNear(means[i]! - means[i - 1]!, (means[7]! - means[0]!) / 7, 0.3, `step ${i}`);
   },
 
-  async "a slider uploads no photo and stays one draw, and the colors return after a lost context"() {
+  async "a slider uploads no photo and stays two draws, one of them for the shadows, and the colors return after a lost context"() {
     const stage = openStage(200, 150);
     for (const id of ids(20)) await stage.set(id, photo(16, 16, () => GREEN));
     const placements = grid(20, 5, 34, 30, 4);
@@ -271,7 +271,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     const before = show(stage, { adjustments: STRONG, photoStyle }, placements);
     const calls = countCalls(stage.gl, ["texImage2D", "texSubImage2D", "texSubImage3D", "texStorage2D", "texStorage3D", "createTexture", "drawArraysInstanced"]);
     for (let i = 1; i <= 5; i++) show(stage, { adjustments: change({ brightness: i * 10 }), photoStyle }, placements);
-    expectEqual(calls.drawArraysInstanced, 5, "draws");
+    expectEqual(calls.drawArraysInstanced, 10, "draws");
     for (const name of Object.keys(calls)) if (name !== "drawArraysInstanced") expectEqual(calls[name], 0, name);
     expectSame(show(stage, { adjustments: STRONG, photoStyle }, placements), before);
     await loseAndRestore(stage);
@@ -299,7 +299,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
       expectSame(show(stage, { photoStyle }, placements), plain);
       expectSame(show(stage, { photoStyle, adjustments: STRONG }, placements), changed);
       show(stage, { photoStyle: photoStyle.shadow ? {} : { shadow: { strength: 0.4, softness: 8, distance: 3 } }, adjustments: STRONG }, placements);
-      expectEqual(calls.linkProgram, 1, "programs after a change with and without a style");
+      expectEqual(calls.linkProgram, photoStyle.shadow ? 1 : 2, "programs after a change with and without a style"); // The one for shadows comes with the styles.
     }
   },
 

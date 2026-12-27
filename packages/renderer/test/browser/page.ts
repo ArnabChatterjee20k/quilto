@@ -1417,7 +1417,7 @@ const checks: Record<string, () => Promise<void>> = {
     const drawApart = () => stage.renderer.drawApart(40, 30, collageOf(40, 30, look), ["a"], new Float32Array([4, 4, 20, 20]));
     const asked = turnsOf(stage.gl);
     const [first, second] = [(await drawApart())!, (await drawApart())!];
-    expectEqual(asked().join(), "background,background,photos,background photos,background photos", "drawn before each wait");
+    expectEqual(asked().join(), "background,background,photos,background photos photos,background photos photos", "drawn before each wait");
     expectSame(new Uint8Array(first.data), new Uint8Array(second.data));
   },
 
