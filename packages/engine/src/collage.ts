@@ -122,6 +122,8 @@ export interface FeatureLayout {
  */
 export interface ScatterLayout {
   readonly kind: "scatter";
+  /** Whole prints on something, instead: each in its photo's own shape, with room around them. */
+  readonly prints?: true;
   readonly fit?: Fit;
 }
 

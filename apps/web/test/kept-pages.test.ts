@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawingFrom, noAdjustments } from "@quilto/engine";
+import { drawingFrom, noAdjustments, surfaceColors } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { INK } from "../src/background-choices.ts";
 import { photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -77,6 +77,32 @@ describe("a kept collage with several pages", () => {
       [{ kind: "grid", columns: "auto", strips: "rows" }, IN_ROWS_FORMAT],
     ] as const) for (const open of [0, 1, 2]) expect(formatFor(withPageOpen({ ...three(), layout } as unknown as CollageChoices, open)), `${format}, page ${open} open`).toBe(format);
     for (const pages of [{ before: "many", after: null }, { before: [null], after: [{ layout: "none" }] }]) expect(formatFor({ ...three(), pages } as never)).toBe(PAGES_FORMAT);
+  });
+
+  it("tells a Quilto with pages but without surfaces that it is too old for a surface, for prints and for small things on any page, and keeps them all", async () => {
+    // How that one decides. It is on people's devices, so this must not follow later changes.
+    const isTooNewBefore = (format: number) => format > 30 || [19, 25, 28, 29].includes(format);
+    const on = (surface: "oak" | "sand") => ({ background: { kind: "surface", surface, centimeter: 50, angle: 0, color: surfaceColors[surface], grain: 0 } }) as const;
+    const thing = { id: "a", drawing: "heart", x: 0.2, y: 0.3, size: 0.2, angle: 4, color: [1, 0, 0, 1], findsPlace: true } as const;
+    const news: readonly (readonly [Partial<CollageChoices>, number])[] = [
+      [on("oak"), SURFACES_FORMAT],
+      [{ ...on("oak"), layout: { kind: "grid", columns: "auto", strips: "rows" } }, SURFACES_FORMAT],
+      [on("sand"), LYING_PRINTS_FORMAT],
+      [{ photoStyle: { shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } } }, LYING_PRINTS_FORMAT],
+      [{ layout: { kind: "scatter", prints: true } }, LYING_PRINTS_FORMAT],
+      [{ stickers: [{ ...thing, fromPreset: true }] }, LYING_PRINTS_FORMAT],
+      [{ ...on("oak"), stickers: [{ ...thing, drawing: "pencil" }] }, LYING_PRINTS_FORMAT],
+    ];
+    for (const [changes, format] of news) for (const open of [0, 1, 2]) {
+      const choices = withPageOpen({ ...three(), ...changes }, open);
+      const packed = packCollage(keptAs(choices), false);
+      expect(packed.format, `${JSON.stringify(changes)}, page ${open + 1} open`).toBe(format);
+      expect(isTooNewBefore(packed.format)).toBe(true);
+      const opened = read(await unpackCollage(packed));
+      expect(opened).toMatchObject({ isRepaired: false });
+      expect(choicesOfPage(opened.choices, 1)).toMatchObject(changes);
+    }
+    for (const stickers of ["many", [null], [{ drawing: "unknown" }]]) expect(formatFor({ ...three(), pages: { before: [{ stickers }], after: [] } } as never)).toBe(PAGES_FORMAT);
   });
 
   // A Quilto that knows these letters but no pages would keep only the open page. All that know pages know the letters.

@@ -277,6 +277,24 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   expect(edit.x - button.x - button.width).toBeLessThanOrEqual(16); // As far as the edges of both reach.
 });
 
+test("what is pressed right after the letters were typed gets the click, though the row gets shorter", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await look(page, "Paper number").click();
+  await page.locator("#change-letters").click();
+  await page.getByLabel("Your number or letters").fill("A");
+  await page.locator("#preset-group").selectOption("Mine");
+  await page.locator("#presets").evaluate((row) => (row.scrollLeft = row.scrollWidth)); // As far as it goes now is too far then.
+  const { x, y, width, height } = (await page.locator("#save-look").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect(page.locator("#own-look-name")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#change-letters")).toBeVisible();
+  await expect(page.locator("#edit-look")).toBeVisible();
+});
+
 test("the chosen look isn't under a button after a phone is turned", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await look(page, "Paper number").click();

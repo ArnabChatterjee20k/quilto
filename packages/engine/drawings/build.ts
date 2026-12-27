@@ -1,9 +1,12 @@
 // Writes the stickers' shapes for the app, in two files, and the drawings of patterns in a third. Usage: npm run build:stickers
 import { writeFile } from "node:fs/promises";
-import { laterDrawings } from "./later-stickers.ts";
+import { deskDrawings } from "./desk-stickers.ts";
+import { laterDrawings as laterOnes } from "./later-stickers.ts";
 import { patternDrawings } from "./patterns.ts";
 import { drawings } from "./stickers.ts";
 import type { StickerDrawing, StickerPart } from "../src/sticker-drawing.ts";
+
+const laterDrawings = { ...laterOnes, ...deskDrawings };
 
 /** What the app starts with: all of the first drawings, and of the later ones what is needed to list them. */
 export function shapesFile(): string {

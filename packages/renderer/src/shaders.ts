@@ -1,4 +1,4 @@
-import { frameRims, magnetColors, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { frameRims, LYING, magnetColors, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -6,7 +6,7 @@ import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
 // STYLED adds shadows and frames, ADJUSTED changes the colors of photos, TINTED brings them closer to a photomosaic's,
-// and EFFECTS lays light, dust or paper over them.
+// and EFFECTS lays light, dust or paper over them. SHAPED cuts all photos together, into letters or a heart.
 // Without them nothing of that is in the shader, so plain photos cost what they always did.
 
 /** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
@@ -25,6 +25,7 @@ export interface ShaderParts {
   readonly isTinted: boolean;
   /** Only together with the three others. */
   readonly hasEffects: boolean;
+  readonly isShaped: boolean;
 }
 
 const chunkCases = (lookUp: (chunk: number) => string) => Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: ${lookUp(i)}`).join("\n");
@@ -56,6 +57,7 @@ layout(location = 7) in vec3 styling; // the shadow's deviation and distance, an
 flat out vec4 photoAreaPx; // center from the tile's center, and half its size
 flat out float photoRadiusPx;
 uniform float shadowReach; // in deviations
+uniform highp int isLying;
 flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the photo
 #endif
 #ifdef ADJUSTED
@@ -189,7 +191,7 @@ void main() {
   halfSizePx = photoAreaPx.zw;
   // A ring from the shadow's last trace to inside the photo's edge. Both follow the turned tile.
   vec2 down = shadowPx.y * vec2(turn.y, turn.x);
-  float reachPx = shadowPx.x * shadowReach + 1.0;
+  float reachPx = isLying == 1 ? shadowPx.x * shadowReach * float(${LYING.softer}) + shadowPx.y * float(${LYING.farther}) + 1.0 : shadowPx.x * shadowReach + 1.0;
   int aroundIndex = (gl_VertexID >> 1) & 3;
   vec2 around = vec2(aroundIndex == 1 || aroundIndex == 2, aroundIndex >= 2) * 2.0 - 1.0;
   vec2 outer = around * (halfSizePx + reachPx) + max(around * down, 0.0) * around;
@@ -202,8 +204,9 @@ void main() {
 }`;
 }
 
-export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects }: ShaderParts): string {
+export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped }: ShaderParts): string {
   return `#version 300 es
+${isShaped ? "#define SHAPED" : ""}
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
@@ -235,6 +238,7 @@ flat in vec4 photoAreaPx;
 flat in float photoRadiusPx;
 flat in vec2 shadowPx;
 uniform float shadowStrength;
+uniform highp int isLying; // as a print on a table
 uniform bool hasFrame;
 uniform vec4 frameColor; // premultiplied
 uniform vec4 secondColor; // premultiplied
@@ -243,6 +247,7 @@ uniform bool isPaper; // it also lies under the photo
 uniform bool leavesOutPhotos;
 #endif
 uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
+#ifdef SHAPED
 uniform float edgeAlongShape; // the wider edge of a frame there, on the canvas
 uniform int shapeFigureCount; // above 0 these figures cut all photos together
 uniform vec4 shapeFigures[${MOST_LETTERS}]; // how far to the right and down it is the nearest, and its first part and the one after its last
@@ -250,6 +255,7 @@ uniform vec4 shapeParts[${MOST_SHAPE_PARTS * 2}];
 uniform int shapeKinds[${MOST_SHAPE_PARTS}];
 uniform highp sampler2D shapeMap; // or instead of parts, how far each cell of this box is outside, in cells
 uniform vec4 shapeMapArea; // the box on the canvas. Without a width there is no map
+#endif
 out vec4 color;
 
 /** How far outside a hexagon around 0 a point is. It stands on a corner and touches all sides of its box. Negative inside. */
@@ -262,6 +268,7 @@ float outsideHexagon(vec2 point, vec2 halfSize) {
 ${hasEffects ? `${EFFECT_OF_PHOTO}${SOFT_PLACE}
 vec3 nearColor; // around this place in the photo, blurred. Only for the glow` : ""}
 
+#ifdef SHAPED
 /** How far outside of a side a point is. */
 float outsideSide(vec2 point, vec2 from, vec2 to) {
   vec2 along = to - from;
@@ -301,6 +308,7 @@ float outsideShape(vec2 point) {
   }
   return min(least, group);
 }
+#endif
 
 // A call puts the whole function into the shader once more. Graphics drivers take long to compile the many textures, so
 // this one and photoColor are only called in one place.
@@ -494,6 +502,13 @@ vec4 tapeAt(vec2 point, float edgePx) {
   return secondColor * 0.86 * clamp(0.5 - max(past.x, past.y), 0.0, 1.0);
 }
 
+/** How high a print is at a place, from 0 to 1. One of its lower corners curls up. */
+float raisedAt(vec2 point) {
+  vec2 part = point / max(halfSizePx, 1e-3);
+  float toCorner = max(0.0, 0.5 * (part.y + (tileTurn.y > 0.0 ? part.x : -part.x)) - 0.3) / 0.7;
+  return min(toCorner * toCorner, 1.0) * min(abs(tileTurn.y) * 12.0, 1.0);
+}
+
 /** A round magnet on the paper's upper edge, with a rim, a shine and a little shadow below. */
 vec4 magnetAt(vec2 point, float edgePx) {
   if (shadowPx.y < -1.5) return vec4(0);
@@ -510,14 +525,19 @@ vec4 magnetAt(vec2 point, float edgePx) {
 }
 
 /** The photo in its frame. The point is outsidePx outside the frame's edge and outsidePhotoPx outside the photo's. */
-vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
+vec4 framedColor(vec4 photo, vec2 point, float outsidePx, float outsidePhotoPx) {
   float inPhoto = clamp(0.5 - outsidePhotoPx, 0.0, 1.0);
   vec4 frame = frameColor;
   if (isPaper) {
     // A thin, slightly darker rim, so white paper can be told from a white background.
     float rimPx = (halfSizePx.x - photoAreaPx.z) * 0.06;
     float inRim = clamp(outsidePx + rimPx + 0.5, 0.0, 1.0) - clamp(outsidePx + 0.5, 0.0, 1.0);
-    if (frameShape != ${FRAME_SHAPES.framed}) frame.rgb *= 1.0 - 0.16 * inRim;
+    if (isLying == 1) {
+      // The lamp shines on the edges at the upper left. Those on the other side are dark, and the raised corner leans away from it.
+      vec2 past = abs(point) - halfSizePx, side = past.x > past.y ? vec2(sign(point.x), 0) : vec2(0, sign(point.y));
+      float away = dot(mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x) * side, vec2(0.66, 0.75));
+      frame.rgb *= (1.0 - (away > 0.0 ? 0.3 : 0.05) * inRim) * (1.0 - 0.12 * raisedAt(point));
+    } else if (frameShape != ${FRAME_SHAPES.framed}) frame.rgb *= 1.0 - 0.16 * inRim;
   }
   float edgePx = halfSizePx.x - photoAreaPx.z;
   if (frameShape == ${FRAME_SHAPES.double}) {
@@ -558,12 +578,17 @@ void drawPhoto() {
     outsidePx = outsideHexagon(tilePointPx, halfSizePx);
     coverage = clamp(hexagonReach - outsidePx, 0.0, 1.0);
   }
+#ifdef SHAPED
   float outsideShapePx = -1e6;
   if (shapeFigureCount > 0) {
     outsideShapePx = outsideShape((pointPx - canvasStartPx) / viewPx.x) * viewPx.x;
     outsidePx = max(outsidePx, outsideShapePx);
     coverage = min(coverage, clamp(0.5 - outsideShapePx, 0.0, 1.0));
   }
+  bool isWhole = hexagonReach == 0.0 && shapeFigureCount == 0;
+#else
+  bool isWhole = hexagonReach == 0.0;
+#endif
 #ifdef STYLED
   if (frameShape >= ${FRAME_SHAPES.stamp}) {
     outsidePx = outsideCutPaper(tilePointPx, outsidePx, radiusPx, shadowPx.x >= 0.0 ? photoRadiusPx : halfSizePx.x - photoAreaPx.z);
@@ -574,23 +599,32 @@ void drawPhoto() {
     if (hasSoftEdges == 0 && !inCorner && outsidePx >= 0.0) coverage = 0.0;
     // Whole under the smoothed edge: the photo covers its share of that pixel, and less would leave a light line.
     if (coverage == 1.0) discard;
-    vec2 shadowPointPx = (pointPx - vec2(0, shadowPx.y)) * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
-    color = vec4(0, 0, 0, shadowStrength * shadowAt(shadowPointPx, halfSizePx, radiusPx, shadowPx.x));
+    // The soft one, and for a print the close one where it touches. A corner that curls up is farther from what it shades.
+    float raised = isLying == 1 ? raisedAt(tilePointPx) : 0.0, light = 1.0;
+    for (int part = 0; part <= isLying; part++) {
+      vec2 way = isLying == 0 ? vec2(0, shadowPx.y) : vec2(0.62, 1.0) * shadowPx.y * (part == 0 ? 1.0 + ${(LYING.farther / 1.177 - 1).toFixed(3)} * raised : 0.14);
+      float deviation = part == 0 ? shadowPx.x * (1.0 + ${(LYING.softer - 1).toFixed(2)} * raised) : length(vec2(shadowPx.x * 0.13, 0.29));
+      float strength = part == 0 ? shadowStrength : min(shadowStrength * 1.25, 1.0) * (1.0 - 0.85 * raised);
+      light *= 1.0 - strength * shadowAt((pointPx - way) * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x), halfSizePx, radiusPx, deviation);
+    }
+    color = vec4(0, 0, 0, 1.0 - light);
     return;
   }
   float outsidePhotoPx = hasFrame ? outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx) : 0.0;
   // Without a frame only the strip under a photo is paper. Everywhere else the photo ends where the tile does, and smoothing that edge twice would show the paper there.
   bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
   if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
+#ifdef SHAPED
   // Where the shape cuts a photo, its frame goes along the cut.
   if (hasFrame) {
     float edgePx = min(edgeAlongShape * viewPx.x, 2.0 * min(halfSizePx.x, halfSizePx.y) * ${MOST_ALONG_SHAPE});
     outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + max(halfSizePx.x - photoAreaPx.z, edgePx));
   }
-  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
+#endif
+  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : isWhole || coverage > 0.0;
 #else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
-  bool showsPhoto = (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
+  bool showsPhoto = isWhole || coverage > 0.0;
 #endif
   vec4 photo = vec4(0);
 #ifdef EFFECTS
@@ -619,7 +653,7 @@ void drawPhoto() {
     if (frameShape == ${FRAME_SHAPES.tape}) outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
     coverage = min(coverage, clamp(0.5 - outsidePx, 0.0, 1.0));
   }
-  if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
+  if (hasFrame) photo = framedColor(photo, tilePointPx, outsidePx, outsidePhotoPx);
   if (frameShape == ${FRAME_SHAPES.film} || frameShape == ${FRAME_SHAPES.filmWithCaption}) coverage *= filmAt(tilePointPx);
 #endif
   color = photo * coverage;
