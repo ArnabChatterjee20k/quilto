@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 
 const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
@@ -224,8 +225,9 @@ test("a filter, a light and a frame that the person chose stay with each preset 
   await page.locator("#photo-looks").getByRole("radio").nth(2).click();
   await light.locator("xpath=ancestor::summary").click();
   await page.locator("#light-kind").getByRole("radio").nth(1).click();
-  await frame.locator("xpath=ancestor::summary").click();
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border" }).click();
+  await expect(frame).toHaveText("White border");
   const all = async () => [await filter.textContent(), await light.textContent(), await frame.textContent()];
   const own = await all();
   expect(own.join()).not.toMatch(/Original|None/);
