@@ -23,7 +23,7 @@ import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { changingLookOf, hasChosenColor, isBareByChoice, isOnBackground, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
-import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withEdgeFor, withoutStrip } from "./title-strip.ts";
+import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withHelpOnPattern, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { textsApart } from "./texts-apart.ts";
@@ -296,15 +296,18 @@ export function createTextPicking(
 
   function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
     const { texts, background } = editing.choices;
-    /** The edge comes with "Nothing", so that no text gets one from being moved or typed in. */
-    const withEdges = (texts: readonly CollageText[]) => ("backing" in changes ? texts.map((text) => (text.id === textId ? withEdgeFor(text, background) : text)) : texts);
+    /** Not by being moved or typed in: a kept text looks as it did until its look or the background changes. */
+    const withHelp = (texts: readonly CollageText[]) => texts.map((text) => {
+      const before = storedText(textId);
+      return text.id === textId && ("backing" in changes || (text.withShadow && !before?.withShadow)) ? withHelpOnPattern(text, background) : text;
+    });
     if (!draft || textId !== draft.id) {
-      if (textId !== undefined) changeTexts(label, withEdges(changeText(texts, textId, { ...drawnShape(textId), ...withLook(textOf(textId), changes) })));
+      if (textId !== undefined) changeTexts(label, withHelp(changeText(texts, textId, { ...drawnShape(textId), ...withLook(textOf(textId), changes) })));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
       changeTexts(label, addText(texts, text));
-    } else draft = withEdges(changeText([draft], draft.id, withLook(seen(draft), changes)))[0];
+    } else draft = withHelp(changeText([draft], draft.id, withLook(seen(draft), changes)))[0];
     requestFrame();
   }
 
@@ -581,7 +584,7 @@ export function createTextPicking(
     photos.unpick();
     const id = crypto.randomUUID();
     const details = kind === "text" ? detailsUnderPhotos(id) : undefined;
-    if (kind === "title") draft = { ...startingTitle, id, font: offered?.font ?? texts.at(-1)?.font ?? startingTitle.font };
+    if (kind === "title") draft = withHelpOnPattern({ ...startingTitle, id, font: offered?.font ?? texts.at(-1)?.font ?? startingTitle.font }, editing.choices.background);
     else if (details) draft = details;
     else {
       const last = textsOf(editing.choices).at(-1);
@@ -606,11 +609,11 @@ export function createTextPicking(
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
-    const { font, color, backing, followsBackground, withShadow, hasUsualColor, softEdge } = title;
+    const { font, color, backing, followsBackground, withShadow, hasUsualColor, clearOfPattern } = title;
     const { followsBackground: _, withShadow: __, ...start } = startingTitle;
     const details: CollageText = {
       ...start, id, titleAt: "bottom", size: DETAILS_SIZE, font, color,
-      ...(followsBackground !== undefined && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), ...(softEdge && { softEdge }), ...(withShadow ? { withShadow } : { backing }),
+      ...(followsBackground !== undefined && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), ...(clearOfPattern && { clearOfPattern }), ...(withShadow ? { withShadow } : { backing }),
     };
     // As high as in the usual font, so a title in a taller one, as presets offer them, leads to the same place.
     const leftWith = (details: CollageText) => leftForPhotos([title, withPlaceholder(details)].map((text) => ({ ...text, font: startingTitle.font })), shown.canvas, shown.margin);
