@@ -559,7 +559,8 @@ for (const vendor of ["Apple Computer, Inc.", "Google Inc."])
     expect(wasAsked.slice(0, -1)).not.toContain(false); // The last one can be just after it was kept.
   });
 
-test("leaving asks from the moment photos are chosen until they are kept, also when the storage says late that there were none", async ({ page }) => {
+test("leaving asks from the moment photos are chosen until they are kept, also when the storage says late that there were none", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "it holds back what a worker says, and there a frame keeps the photos");
   await page.addInitScript(() => {
     // "There are no photos", from before they were chosen, arrives right after the page has sent them, and what follows it later still.
     const { postMessage } = Worker.prototype;
@@ -2702,6 +2703,7 @@ test("photos that were silent only for a while are not lost while the tab is in 
 
 test("photos whose files are silent from the start hold up nothing, are named, and come once the files answer", async ({ page }) => {
   await page.addInitScript(() => {
+    if (window !== top) return; // WebKit keeps photos from a frame. Elsewhere a worker does, which this doesn't reach either.
     const { slice } = Blob.prototype;
     const isSilent = (file: Blob) => file instanceof File && /^photo-[0-3]/.test(file.name) && !("isDriveBack" in window);
     Blob.prototype.slice = function (start, end, type) {
@@ -2757,6 +2759,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
 test("while no photo has arrived nothing can be saved, and in Freeform late ones leave the others where they are", async ({ page }) => {
   test.slow();
   await page.addInitScript(() => {
+    if (window !== top) return; // As above.
     const { slice } = Blob.prototype;
     const arrived = Object.assign(window, { arrived: [] as string[] }).arrived;
     Blob.prototype.slice = function (start, end, type) {

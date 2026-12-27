@@ -144,7 +144,7 @@ test("once the start page is there, photos can be added without a connection", a
   await page.goto("/");
   await loaded;
   const photos = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 200, color: "#3060c0" })));
-  await page.context().route("**/*", (route) => route.abort());
+  await page.context().setOffline(true);
   await page.locator("#choose-photos").setInputFiles(photos);
   await expect(page.locator("#photo-count")).toHaveText("12 photos");
   await expect(page.locator("#import-progress")).toBeHidden();
