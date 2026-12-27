@@ -9,7 +9,8 @@ import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
-import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
+import { spreadByDate, withPageAdded, withPageMoved, withoutPage, withPhotoOnPage } from "../src/page-changes.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, withPageOpen } from "../src/pages.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
 const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * 86_400_000;

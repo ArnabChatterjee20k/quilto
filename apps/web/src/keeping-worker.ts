@@ -72,7 +72,7 @@ export type KeepingNews =
   /** The database answers. Reading can still take a moment. */
   | { readonly isReading: true }
   /** There is a collage to open. */
-  | { readonly isComing: true }
+  | { readonly isComing: true; readonly hasPages: boolean }
   /** Before `opened`, some at a time. */
   | { readonly pictures: readonly OpenedPicture[] }
   | { readonly opened: OpenedCollage }
@@ -642,7 +642,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   await removeOrphans().catch(noteProblem); // The next visit tries again.
   const found = { collageId, isReload: collageId === wantedId, hasNewer: collages.some(({ isNewer }) => isNewer), otherCount: collages.filter(({ id, isNewer }) => id !== collageId && !isNewer).length, hasFailed: false };
   if (!mine) return { ...found, missing: [], isRepaired: false };
-  tell({ isComing: true });
+  tell({ isComing: true, hasPages: hasPages(mine.value) });
 
   const isNoted = (await stored<IDBValidKey | undefined>("pictures", (pictures) => pictures.getKey([UNNEEDED, collageId]))) !== undefined;
   const pictureIds = (await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(collageId)))).map(([, id]) => id);
@@ -742,6 +742,9 @@ interface StoredCollage {
   readonly changedAt: number;
   readonly sameSince: number | undefined;
 }
+
+/** Whether it has several pages, before anything of it is read. It can be broken. */
+const hasPages = (value: unknown): boolean => Boolean((value as { readonly choices?: { readonly pages?: unknown } } | undefined)?.choices?.pages);
 
 /** Undefined when it is gone. */
 async function lookAt(id: string): Promise<StoredCollage | undefined> {

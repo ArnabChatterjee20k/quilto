@@ -1,3 +1,4 @@
+import { areToolsReady, toolsReady } from "./later-tools.ts";
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, SUGGESTED_AT_ONCE, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
@@ -7,7 +8,7 @@ import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { hasHadNone } from "./first-collage.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
-import { edgesOf, photoIdsOnPage, withoutEdges } from "./over-cut.ts";
+import { edgesOf, photoIdsOnPage, withoutEdges } from "./page-edges.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -338,8 +339,9 @@ export function createPresetStrip(
   const noteAlsoInAll = () => (alsoInAll = onlyInGroup.find(({ id }) => id === shown.presetId)?.id);
   function showIdeas(isChosen = groups.value === FOR_YOU): void {
     const isReady = isChosen && suggestions.suggested !== undefined;
-    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && !ideaCommands.isSpreadingOffered(), year: true })[kind]) : [], isReady && roundCount() > 1);
+    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && !ideaCommands.isSpreadingOffered(), year: true })[kind]) : [], isReady && roundCount() > 1, areToolsReady);
   }
+  void toolsReady.then(() => showIdeas());
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
     for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) {

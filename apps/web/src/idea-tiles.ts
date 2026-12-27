@@ -5,7 +5,7 @@ export interface IdeaTiles {
   /** For the end of the row. */
   readonly all: readonly HTMLButtonElement[];
   /** These ideas, and More ideas while there are others. None at all is an empty list. */
-  show(ideas: readonly Idea[], hasMore: boolean): void;
+  show(ideas: readonly Idea[], hasMore: boolean, canSpread: boolean): void;
 }
 
 const wordsOf = (idea: Idea) => (idea.kind === "pages" ? `Spread over ${idea.count} pages` : { photomosaic: "One picture made of all", video: "A short video", year: "As a number" }[idea.kind]);
@@ -33,12 +33,13 @@ export function createIdeaTiles(choose: (idea: Idea) => void, showMore: () => vo
 
   return {
     all: [...tiles, more].map(({ tile }) => tile),
-    show(ideas, hasMore) {
+    show(ideas, hasMore, canSpread) {
       const focused = [...tiles, more].find(({ tile }) => tile === document.activeElement)?.tile;
       tiles.forEach(({ tile, picture, words }, i) => {
         const idea = (shown[i] = ideas[i]);
         tile.hidden = !idea;
         if (!idea) return;
+        tile.disabled = idea.kind === "pages" && !canSpread;
         tile.dataset["kind"] = idea.kind;
         picture.textContent = idea.kind === "year" ? `${idea.year}` : "";
         words.textContent = wordsOf(idea);

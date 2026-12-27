@@ -12,3 +12,6 @@ export function usableTitleHeight(height: number, innerHeight: number, taken = 0
 export function usableMargin(margin: number, canvasWidth: number, canvasHeight: number): number {
   return margin > 0 ? Math.min(margin, Math.min(canvasWidth, canvasHeight) * 0.45) : 0;
 }
+
+/** How much of each page a photo takes that goes over a cut. With one at each side, there is still room between them. */
+export const overCutLimits = { min: 0.2, max: 0.4 };

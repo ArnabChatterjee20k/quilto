@@ -16,8 +16,8 @@ import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts"
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { coloredText, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
-import { sideRoomOf } from "./over-cut.ts";
-import type { Edges } from "./over-cut.ts";
+import { sideRoomOf } from "./page-edges.ts";
+import type { Edges } from "./page-edges.ts";
 
 export interface PhotoCaption {
   readonly words: string;

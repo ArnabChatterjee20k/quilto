@@ -1,4 +1,4 @@
-import { captionOnPage } from "./over-cut.ts";
+import { captionOnPage } from "./page-edges.ts";
 import {
   captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, cornerRadiusOf, frameMaterial, hexagonCorners, isInOutline, outlineOf, tilesOverlap, visiblePhotoStyle,
 } from "@quilto/engine";

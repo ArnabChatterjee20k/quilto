@@ -29,7 +29,8 @@ import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture, layOverPhotos } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
-import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
+import { createCollageFileChoosing, isCollageFile } from "./collage-file-choosing.ts";
+import type { CollageOpening } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
@@ -50,8 +51,9 @@ import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import type { AllPhotos } from "./all-photos.ts";
 import type { Exporting } from "./exporting.ts";
+import { areToolsReady, askForTools, laterTool, tools, tryToolsNow } from "./later-tools.ts";
 import { later, loadSections, sections, sectionsReady, trySectionsNow } from "./later-sections.ts";
-import type { SectionsState } from "./later-sections.ts";
+import type { LaterState } from "./later-file.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
@@ -62,9 +64,9 @@ import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } fr
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
-import { createPageSpreading } from "./page-spreading.ts";
-import { createPageStrip, KEEP_ON_PAGE } from "./page-strip.ts";
-import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage, withoutPhotoOver, withPageAdded } from "./pages.ts";
+import type { PageSpreading } from "./page-spreading.ts";
+import type { PageStrip } from "./page-strip.ts";
+import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage } from "./pages.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import { createMatchedPhotos } from "./photo-matching.ts";
@@ -78,8 +80,9 @@ import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
-import { adjustmentsOnPage, captionOnPage, edgesOf, isFaceCut, isJoined, pageOfCutFace, photoIdsOnPage, shareFor } from "./over-cut.ts";
-import type { KnownPhotos, PhotoAtEdge } from "./over-cut.ts";
+import type { KnownPhotos } from "./over-cut.ts";
+import { adjustmentsOnPage, captionOnPage, edgesOf, isJoined, photoIdsOnPage } from "./page-edges.ts";
+import type { PhotoAtEdge } from "./page-edges.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
@@ -596,7 +599,7 @@ function openPage(index: number): void {
 
 function addPage(): void {
   settlePicked();
-  editing.change("Add page", withPageAdded(choicesToLeave(), placesToKeep(editing.choices)));
+  editing.change("Add page", tools().withPageAdded(choicesToLeave(), placesToKeep(editing.choices)));
   keepFocus(showScreen);
   announce(`Page ${openPageIndex(editing.choices) + 1} was added. It has no photos yet.`);
 }
@@ -738,14 +741,14 @@ const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, f
 /** With the places of photos that nobody has moved in Freeform yet, so that they stay when another page opens. */
 const choicesToLeave = () => (editing.choices.isFreeform ? { ...editing.choices, arrangement: freeform.kept } : editing.choices);
 const knownPhotos: KnownPhotos = { photoOf: (id) => library.photosOf([id])[0], facesOf: (id) => library.facesOf(id) };
-const pageStrip = createPageStrip(editing, choicesToLeave, {
+const pageStrip = laterTool<PageStrip>(({ createPageStrip }) => createPageStrip(editing, choicesToLeave, {
   draw: pictureOfPage,
   isReady: ({ photoIds }) => !library.isBringingBack && library.photosOf(photoIds).every(({ id }) => library.hasThumbnail(id)),
   shareOf(photoId) {
     const { width, height } = photoOf(photoId)!;
-    return shareFor(width / height, editing.choices);
+    return tools().shareFor(width / height, editing.choices);
   },
-  pageOfCutFace: (photoId) => pageOfCutFace(photoId, editing.choices, knownPhotos),
+  pageOfCutFace: (photoId) => tools().pageOfCutFace(photoId, editing.choices, knownPhotos),
   looksOf: ({ photoIds, matching }) => [...photoIds.map(library.facesOf), ...(matching.strength > 0 ? photoIds.map((id) => JSON.stringify(matchedPhotos.matchOf(id))) : [])],
   get shape() {
     const { width, height } = wholeCanvas(collageNow());
@@ -754,9 +757,10 @@ const pageStrip = createPageStrip(editing, choicesToLeave, {
   get isInUse() {
     return isPressed || library.isImporting || layoutChanged || cropsChanged;
   },
-}, openPage, addPage, announce);
+}, openPage, addPage, announce), { show() {}, noteLooks() {}, showPicked() {} }, ["show", "showPicked"]);
 const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
-const pageSpreading = createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), announce);
+const pageSpreading = laterTool<PageSpreading>(({ createPageSpreading }) => createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), announce),
+  { show() {}, offer() {}, spread() {}, isOffering: false, offered: undefined }, ["show", "offer"]);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("filters"),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -1000,7 +1004,7 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
 void sectionsReady.then(() => (element<HTMLButtonElement>("show-all-photos").disabled = false));
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
-const pagePictures = later<PagePictures>(({ createPagePictures }) => createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) }), { prepare: () => { throw new Error("Export can’t be open yet"); } });
+const pagePictures = laterTool<PagePictures>(({ createPagePictures }) => createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) }), { prepare: () => { throw new Error("Export can’t be open yet"); } });
 /** No photo on it can be shown. */
 const isPageEmpty = ({ photoIds }: Pick<CollageChoices, "photoIds">) => library.photosOf(photoIds).length === 0;
 /** An empty page is left out as long as another one has photos. */
@@ -1222,15 +1226,15 @@ const coveringNote = createCoveringNote({
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
-const edgeNote = later<EdgeNote>(({ createEdgeNote }) => createEdgeNote({
+const edgeNote = laterTool<EdgeNote>(({ createEdgeNote }) => createEdgeNote({
   find() {
     const { choices } = editing;
     const { left, right } = edgesOf(choices);
-    const [open, isOn] = [openPageIndex(choices), (edge: PhotoAtEdge) => ({ photoId: edge.photoId, isFaceCut: isFaceCut(edge, choices, knownPhotos) })];
+      const [open, isOn] = [openPageIndex(choices), (edge: PhotoAtEdge) => ({ photoId: edge.photoId, isFaceCut: tools().isFaceCut(edge, choices, knownPhotos) })];
     return [...(right ? [{ ...isOn(right), page: open + 1, isOpenPage: true }] : []), ...(left ? [{ ...isOn(left), page: open, isOpenPage: false }] : [])];
   },
   keepOnItsPage({ page }) {
-    editing.change(KEEP_ON_PAGE, withoutPhotoOver(editing.choices, page - 1));
+    editing.change(tools().KEEP_ON_PAGE, tools().withoutPhotoOver(editing.choices, page - 1));
     announce("The photo is on its page only");
   },
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { look() {}, isShown: false }, ["look"]);
@@ -1367,14 +1371,25 @@ const partMissing = element("part-missing");
 const [partMissingText, partMissingButton] = [partMissing.querySelector("span")!, partMissing.querySelector("button")!];
 /** Only loading the page again helps. */
 let needsLoading = false;
+let missingText = "";
+/** What comes after the start and isn't there yet, although it was asked for. */
+const missingParts = new Map<string, readonly string[]>();
+const inWords = new Intl.ListFormat("en");
 function sayPartMissing(text: string): void {
-  partMissingText.textContent = `Export and All photos ${text}`;
+  missingText = text;
+  const names = inWords.format([...missingParts.values()].flat());
+  partMissingText.textContent = `${names[0]!.toUpperCase()}${names.slice(1)} ${text}`;
   partMissingButton.textContent = needsLoading ? "Load again" : "Try again";
   if (partMissing.hidden) announce(partMissingText.textContent);
   partMissing.hidden = false;
 }
-function noteSections(state: SectionsState): void {
-  if (state === "ready") return void (partMissing.hidden || keepFocus(() => (partMissing.hidden = true)));
+function notePart(part: string, names: readonly string[], state: LaterState): void {
+  if (state === "ready") {
+    missingParts.delete(part);
+    if (partMissing.hidden) return;
+    return missingParts.size > 0 ? sayPartMissing(missingText) : keepFocus(() => (partMissing.hidden = true));
+  }
+  missingParts.set(part, names);
   if (needsLoading) return;
   if (state === "slow") return void (partMissing.hidden && sayPartMissing("are still loading."));
   needsLoading = state === "failed" || window.takeCollageFile !== undefined; // The desktop app has them on this device.
@@ -1386,7 +1401,13 @@ function noteSections(state: SectionsState): void {
     sayPartMissing("are missing until the page is loaded again.");
   });
 }
-partMissingButton.addEventListener("click", () => (needsLoading ? element("load-again").click() : trySectionsNow()));
+function noteSections(state: LaterState): void {
+  notePart("sections", ["Export", "All photos"], state);
+}
+function noteTools(state: LaterState): void {
+  notePart("pages", ["some other tools"], state);
+}
+partMissingButton.addEventListener("click", () => (needsLoading ? element("load-again").click() : (trySectionsNow(), tryToolsNow())));
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
@@ -1500,12 +1521,14 @@ readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 loadSections(comeBack, noteSections);
+void sectionsReady.then(() => askForTools(noteTools));
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
-const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
+const collageOpening = laterTool<CollageOpening>(({ createCollageOpening }) => createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
   return leave(then);
-}, goTo, announce, async (file) => {
+}, goTo, announce), { async open() {}, async openGiven() {} });
+const openCollageFile = createCollageFileChoosing(() => askForTools(noteTools).then(() => collageOpening), async (file) => {
   if (!isLookFile(file)) return false;
   await comeBack;
   if (editing.choices.photoIds.length > 0) return false; // Its own button is beside the presets.
@@ -1524,6 +1547,7 @@ async function bringBack(): Promise<void> {
       if (!hasSaidOpening()) announce(OPENING);
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   }, openLate, {
+    readyFor: ({ pages }) => (pages && !areToolsReady ? askForTools(noteTools) : undefined),
     sayNotLoaded() {
       clearTimeout(timer);
       return sayNotLoaded();
@@ -1750,6 +1774,7 @@ function addPhotos(files: readonly File[]): void {
     presetStrip.useWaitingLook();
     notePlaced();
   }
+  askForTools(noteTools);
   if (!presetStrip.isForYouComing) pageSpreading.offer(); // Now, so that the collage doesn't move once all are there.
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.

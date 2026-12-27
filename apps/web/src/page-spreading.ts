@@ -4,7 +4,8 @@ import { photoIdsOfAllPages } from "./collage-choices.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { choicesOfPage, pageCount, pagesToFill, spreadByDate, withoutPage, withPagesFilled, openPageIndex } from "./pages.ts";
+import { pagesToFill, spreadByDate, withoutPage, withPagesFilled } from "./page-changes.ts";
+import { choicesOfPage, openPageIndex, pageCount } from "./pages.ts";
 import type { PhotoDates } from "./photo-dates.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 
@@ -135,6 +136,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     show(editing.choices);
   });
   onOpenOrClose(section, () => section.open && show(editing.choices));
+  slider.disabled = spreadButton.disabled = false;
   spreadButton.addEventListener("click", () => void spread(countNow()));
   fillButton.addEventListener("click", () => void fill());
   joinButton.addEventListener("click", () => void spread(1));
