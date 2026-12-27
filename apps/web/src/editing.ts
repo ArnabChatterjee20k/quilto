@@ -315,10 +315,10 @@ export const SWAP_PHOTOS = "Swap photos";
 
 /** The photos that the person swapped, as far as it can be undone. Shuffle and presets swap some too, which nobody chose. */
 export function photosSwappedByHand({ current, undoSteps }: Pick<EditHistory<CollageChoices>, "current" | "undoSteps">): Set<string> {
-  return new Set(undoSteps.flatMap(({ label, state: { photoIds } }, i) => {
+  return new Set(undoSteps.flatMap(({ label, state }, i) => {
     if (label !== SWAP_PHOTOS) return [];
-    const after = (undoSteps[i + 1]?.state ?? current).photoIds;
-    return photoIds.filter((id, place) => after[place] !== id);
+    const after = photoIdsOfAllPages(undoSteps[i + 1]?.state ?? current); // Another page can be open by then.
+    return photoIdsOfAllPages(state).filter((id, place) => after[place] !== id);
   }));
 }
 
