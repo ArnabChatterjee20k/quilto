@@ -23,6 +23,7 @@ import { problemOf } from "./picture-problem.ts";
 import { collageFileName, pictureName, videoName } from "./picture-name.ts";
 import type { PageOfPicture } from "./picture-name.ts";
 import { pdfFile } from "./pdf-file.ts";
+import { keepExportChoices, readExportChoices } from "./export-choices.ts";
 import { captionNote, textNote, printNote, purposeOf, shortPurposeOf, zoomNote } from "./print-note.ts";
 import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
 import { joined } from "./joined-file.ts";
@@ -287,10 +288,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawFromScreen, collage.drawSmall);
   const isForVideo = () => !kind.hidden && kind.value === "video";
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
-  /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
-  const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
-  /** The file type that the person picked last, for all sizes. Until then a picture for messages, or with many pixels and not for paper, is a JPEG. */
-  let chosenFormat: FileFormat | undefined;
+  /**
+   * What the person picked for a print and for other sizes, which comes back when it makes sense again, and the file type for all sizes. Until
+   * one is picked, a picture for messages, or with many pixels and not for paper, is a JPEG. Kept for the next visit too.
+   */
+  const chosen: { print: PictureScale; other: PictureScale; format: FileFormat | undefined } = { print: "full-quality", other: "full-quality", format: undefined };
+  readExportChoices(chosen, { print: scaleOrder.print, other: scaleOrder.other, format: ["png", "jpeg", "pdf"] });
   const drawnFormat = (): PictureFormat => (format.value === "png" ? "png" : "jpeg");
   const chosenPages = (): ChosenPages => (pagesChoice.hidden || pagesChoice.value === "this" ? "this" : "all");
   const pagesFor = (which: ChosenPages) => collage.pages().filter(({ isOpen, isEmpty }) => (which === "all" ? !isEmpty : isOpen));
@@ -375,7 +378,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const useFormatForScale = () => {
     const picture = kindOfSize() === "print" ? undefined : collage.picture();
     const pixels = picture ? pixelsIn(pictureSize(picture.collage, scaleOf(picture, scale.value as PictureScale))) : 0;
-    format.value = chosenFormat ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
+    format.value = chosen.format ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
     showForFormat();
   };
   const showForFormat = () => {
@@ -458,9 +461,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const text = `${size.width} × ${size.height}`, bytes = sizeText(roughSize(pixelsIn(size), drawnFormat()));
       item.lastElementChild!.textContent = isPerPage && openPage().isEmpty ? `${text} or larger, from about ${bytes}` : `${isPerPage ? "This page " : ""}${text}, about ${bytes}${chosenPages() === "all" && !isPerPage ? " each" : ""}`;
     }
-    const chosen = scale.value as PictureScale;
-    element("export-file-name").textContent = `${{ png: "PNG", jpeg: "JPEG", pdf: "PDF" }[format.value as FileFormat]}, ${shortPurposeOf(collage.size, chosen, scaleOf(picture, chosen))}`;
-    element("export-file-size").textContent = scaleItems[chosen].lastElementChild!.textContent;
+    const shown = scale.value as PictureScale;
+    element("export-file-name").textContent = `${{ png: "PNG", jpeg: "JPEG", pdf: "PDF" }[format.value as FileFormat]}, ${shortPurposeOf(collage.size, shown, scaleOf(picture, shown))}`;
+    element("export-file-size").textContent = scaleItems[shown].lastElementChild!.textContent;
   };
 
   const showFileSize = async () => {
@@ -586,7 +589,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       item.toggleAttribute("disabled", item.hidden); // So the arrow keys skip it.
     }
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
-    scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
+    scale.value = scaleItems[chosen[kind]].hidden ? "full-quality" : chosen[kind];
     useFormatForScale();
     void showWhetherVideo(wholeCanvas(picture.collage));
     void showFileSize();
@@ -599,14 +602,16 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showTextNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
-    chosenScales[kindOfSize()] = detail.value as PictureScale;
+    chosen[kindOfSize()] = detail.value as PictureScale;
+    keepExportChoices(chosen);
     queueMicrotask(() => {
       showPrintNote();
       useFormatForScale();
     });
   });
   format.addEventListener("valuechange", ({ detail }) => {
-    chosenFormat = detail.value as FileFormat;
+    chosen.format = detail.value as FileFormat;
+    keepExportChoices(chosen);
     queueMicrotask(showForFormat);
   });
   pagesChoice.addEventListener("valuechange", () => queueMicrotask(showForFormat));
