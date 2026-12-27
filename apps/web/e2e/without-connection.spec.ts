@@ -46,6 +46,10 @@ function disconnect(): void {
   site.server.close();
   site.server.closeAllConnections();
 }
+/** Playwright's Firefox tells of the request that found no connection, also when the kept page opens instead of it. What is on the page decides. */
+const reload = (page: Page) => page.reload().catch((error: Error) => {
+  if (isChromium || !error.message.includes("CONNECTION_REFUSED")) throw error;
+});
 const address = () => `http://localhost:${site.port}/`;
 
 /** Its main script has another name, as after a change. */
@@ -60,6 +64,8 @@ async function publishAnother(): Promise<void> {
 }
 
 const mainScript = (page: Page) => page.evaluate(() => document.querySelector<HTMLScriptElement>("script[type=module][src]")!.src.split("/").pop()!);
+/** While another page is on its way, there can be none. */
+const openScript = (page: Page) => mainScript(page).catch(() => undefined);
 /** The main script of the page that opens without a connection. */
 const keptScript = (page: Page) => page.evaluate(async () => {
   const answer = await caches.match(location.origin + "/");
@@ -80,13 +86,15 @@ test("after one visit, the page opens and reloads without a connection, with the
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await untilKept(page);
   disconnect();
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await page.close();
 
   const another = await context.newPage();
   another.on("pageerror", (error) => pageErrors.push(error));
-  await another.goto(address());
+  await another.goto(address()).catch((error: Error) => {
+    if (isChromium || !error.message.includes("CONNECTION_REFUSED")) throw error;
+  });
   await expect(another.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await expect(another.locator("#part-missing")).toBeHidden();
   await another.locator("#export").click();
@@ -103,8 +111,10 @@ test("a visit without photos is enough, and what was used of the rest is there t
   await addPhotos(page);
   await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
   await expect.poll(async () => (await keptNames(page)).some((name) => name.startsWith("surface-worker")), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(1500); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
   disconnect();
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
 });
 
@@ -115,16 +125,17 @@ test("a new version opens at once and takes the place of the one before, which g
   const before = await mainScript(page);
   disconnect();
   await publishAnother();
-  await page.reload();
-  expect(await mainScript(page)).toBe(before);
+  await reload(page);
+  await expect.poll(() => openScript(page)).toBe(before);
+  await expect(page.locator("#empty")).toBeVisible();
   await connect();
   await page.reload();
   expect(await mainScript(page)).toBe("index-NEWERONE.js");
   await untilKept(page);
   await expect.poll(() => keptNames(page)).not.toContain(before);
   disconnect();
-  await page.reload();
-  expect(await mainScript(page)).toBe("index-NEWERONE.js");
+  await reload(page);
+  await expect.poll(() => openScript(page)).toBe("index-NEWERONE.js");
   await expect(page.locator("#empty")).toBeVisible();
 });
 
@@ -143,8 +154,8 @@ test("a new version that isn't there completely leaves the one before for a visi
   await page.waitForTimeout(500);
   expect(await keptScript(page)).toBe(before);
   disconnect();
-  await page.reload();
-  expect(await mainScript(page)).toBe(before);
+  await reload(page);
+  await expect.poll(() => openScript(page)).toBe(before);
   await expect(page.locator("#empty")).toBeVisible();
 });
 
