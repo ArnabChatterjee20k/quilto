@@ -118,6 +118,33 @@ test("in a new version, Load again loads the page although a collage waits", asy
   await expect(page.locator("#leave-dialog")).toBeHidden();
 });
 
+test("a collage that the storage had late and that waits for them opens, and nothing goes into a second storage", async ({ page }) => {
+  test.slow();
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  await kept(page);
+  await page.addInitScript(() => {
+    const { setTimeout } = window;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 4000 : ms, ...args)) as typeof window.setTimeout;
+  });
+  const bring = await hold(page);
+  let answer = () => {};
+  const mayAnswer = new Promise<void>((resolve) => (answer = resolve));
+  await page.context().route(/\/assets\/keeping-worker-/, async (route) => {
+    await mayAnswer;
+    await route.continue();
+  });
+  await page.reload();
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("Quilto goes on waiting", { timeout: 20_000 });
+  answer();
+  await page.waitForTimeout(6000); // Longer than the long wait.
+  await expect(note).not.toContainText("second one");
+  bring();
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 3 of 5 photos", { timeout: 20_000 });
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name))).not.toContain("quilto-second");
+});
+
 for (const [name, change] of [["says so of a collage on one page", "one page"], ["names one that is gone", "gone"], ["is missing", "none"], ["can’t be read", "refused"]] as const) {
   test(`a collage opens as it was when the note about the last one with pages ${name}`, async ({ page }) => {
     test.slow();

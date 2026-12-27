@@ -493,7 +493,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         const waiting = { wasUsed: hasPhotosComing, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
         show({ kind: "not kept", waiting: { ...waiting, isLong: false } });
         setTimeout(() => {
-          if (!canStillAnswer) return;
+          if (!canStillAnswer || held) return; // With one that is held back, it has answered.
           show({ kind: "not kept", waiting: { ...waiting, isLong: true } });
           if (!isGoingOn) startSecond(waiting); // After Back, the first one has photos that the page wouldn’t send again.
         }, wasInSecond ? 0 : LONG_WAIT_MS);
@@ -508,7 +508,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         let early: KeepingNews[] | undefined;
         const ids = idsIn(true);
         const takeOver = (opened: OpenedCollage) => {
-          if (!canStillAnswer) return second.terminate();
+          if (!canStillAnswer || held) return second.terminate();
           first.onerror = () => first.terminate();
           first.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
             if (!("opened" in data)) return;
