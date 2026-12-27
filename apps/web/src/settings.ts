@@ -87,6 +87,7 @@ export interface DrawnLayout {
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
 
+
 /** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, arrowDates: ArrowDates, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
@@ -167,6 +168,13 @@ export function createSettings(
     cutRow();
     showFromTop(section);
   }));
+  // What sets how strong or wide it is lies below all choices, which can be below the edge.
+  const part = (id: string) => document.getElementById(id)!;
+  for (const [choices, setting] of [["photo-looks", "filter-strength"], ["photo-effects", "effect-strength"], ["light-kind", "light-strength"], ["frame", "to-border"], ["collage-frame-kind", "collage-frame-width"]] as const)
+    part(choices).addEventListener("valuechange", () => requestAnimationFrame(() => setTimeout(() => {
+      const chosen = part(choices).querySelector("[data-checked]"); // After the section has its new height.
+      if (chosen && part(setting).checkVisibility()) showBelow(chosen, part(setting));
+    })));
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -328,6 +336,16 @@ export function sightOf(part: Element): { readonly panel: HTMLElement; readonly 
   const panel = inside && getComputedStyle(inside).overflowY === "auto" ? inside : part.closest("aside")!;
   const name = inside?.querySelector<HTMLElement>("summary"), { top, bottom } = panel.getBoundingClientRect();
   return { panel, top: top + (name && getComputedStyle(name).position === "sticky" ? name.offsetHeight : 0), bottom };
+}
+
+/** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
+const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
+
+/** Scrolls down to what is below a choice, but only as far as the choice stays in sight. */
+export function showBelow(choice: Element, below: Element): void {
+  const { panel, top, bottom } = sightOf(below);
+  const missing = below.getBoundingClientRect().bottom + ROOM_BELOW - bottom, most = choice.getBoundingClientRect().top - ROOM_ABOVE - top;
+  panel.scrollTop += Math.max(0, Math.min(missing, most));
 }
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */

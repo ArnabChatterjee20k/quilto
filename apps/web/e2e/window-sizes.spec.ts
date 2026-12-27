@@ -48,6 +48,23 @@ test("on a laptop all sections are in sight, whichever is open, and the open one
   }
 });
 
+test("on a laptop, what belongs to a choice comes into sight with it, also with the keys", async ({ page }) => {
+  await resizeWindow(page, { width: 1280, height: 800 });
+  await headings(page).filter({ hasText: "Light and shadow" }).click();
+  const shadows = page.locator("#light-kind [role=radio]:visible"), strength = page.locator("#light-strength ui-slider-track");
+  await shadows.nth(1).click();
+  for (let i = 1; i < await shadows.count(); i++) {
+    if (i > 1) await page.keyboard.press("ArrowRight");
+    await expect(shadows.nth(i)).toBeChecked();
+    await expect(shadows.nth(i)).toBeInViewport({ ratio: 0.99 });
+  }
+  await expect(strength).toBeInViewport({ ratio: 0.99 });
+  await headings(page).filter({ hasText: "Frames" }).click();
+  await page.locator("#frame").getByRole("radio", { name: "Torn" }).click();
+  await expect(page.locator("#to-border")).toBeInViewport({ ratio: 0.99 });
+  await expect(headings(page).filter({ hasText: "Frames" })).toBeInViewport({ ratio: 1 });
+});
+
 test("the wheel moves only the open section, also at its end", async ({ page }) => {
   await resizeWindow(page, { width: 1280, height: 800 });
   const heading = headings(page).filter({ hasText: "Size" }), section = heading.locator("..");

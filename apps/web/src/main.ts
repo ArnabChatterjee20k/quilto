@@ -1288,7 +1288,7 @@ const noteOpened = listenForBack([
 phone.addEventListener("change", () => {
   // What somebody has open beside the collage stays in sight below it. The layouts are open from the start.
   const section = document.querySelector<HTMLElement>("aside > details[open]"), open = section?.id ?? "", isShown = (document.body.dataset.panel ?? "presets") !== "presets";
-  if (phone.matches && (isShown || (open && open !== "layout-section") || document.activeElement?.closest("aside"))) showPanel(panelOf[open] ?? "settings");
+  if (phone.matches && (isShown || (open && open !== "layout-section"))) showPanel(panelOf[open] ?? "settings");
   if (section?.checkVisibility()) showFromTop(section);
   noteOpened();
 });
