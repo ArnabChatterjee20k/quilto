@@ -4,6 +4,7 @@ import { insideOf, marginFor, pixelsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { bringOverCut, edgesAt, edgesOf, titlesOf } from "./page-edges.ts";
 import type { PhotoAtEdge, TitlesOfPage } from "./page-edges.ts";
+import { choicesOfPage, pageCount } from "./pages.ts";
 import { heightOfStrip } from "./title-strip.ts";
 
 const placeOf = (choices: CollageChoices, { share, margin, titles }: PhotoAtEdge) =>
@@ -81,6 +82,14 @@ export function isFaceCut(edge: PhotoAtEdge, choices: CollageChoices, known: Kno
   const crop = cropAsShown(edge, choices, faces);
   return photo !== undefined && cropAtEdge(photo, crop, choices, edge, faces, choices.photoStyle) === undefined;
 }
+
+/** The pages after which an edge cuts a face, from 1, whichever page is open. */
+export const pagesBeforeCutFaces = (choices: CollageChoices, known: KnownPhotos): readonly number[] =>
+  Array.from({ length: pageCount(choices) - 1 }, (_, index) => index + 1).filter((number) => {
+    const page = choicesOfPage(choices, number - 1);
+    const { right } = edgesOf(page);
+    return right !== undefined && isFaceCut(right, page, known);
+  });
 
 /** Less of a face than this isn't seen, or isn't missed. */
 const HARDLY = 0.02;

@@ -749,6 +749,7 @@ const pageStrip = laterTool<PageStrip>(({ createPageStrip }) => createPageStrip(
     return tools().shareFor(width / height, editing.choices);
   },
   pageOfCutFace: (photoId) => tools().pageOfCutFace(photoId, editing.choices, knownPhotos),
+  pagesBeforeCutFaces: () => tools().pagesBeforeCutFaces(editing.choices, knownPhotos),
   looksOf: ({ photoIds, matching }) => [...photoIds.map(library.facesOf), ...(matching.strength > 0 ? photoIds.map((id) => JSON.stringify(matchedPhotos.matchOf(id))) : [])],
   get shape() {
     const { width, height } = wholeCanvas(collageNow());
@@ -803,6 +804,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     const index = indexAt(at), id = edgesOf(editing.choices).left?.photoId;
     if (index === undefined || id === undefined || drawn.ids[index] !== id) return false;
     openPage(openPageIndex(editing.choices) - 1);
+    showNewPlaces(); // What is said of the photo has the number of photos on its own page.
     picking.pick(id);
     return true;
   },
@@ -1123,6 +1125,18 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
     if ("blur" in background) editing.change("Background blur", { background: { ...background, blur } });
   },
   countCutPhotos: () => findCutPhotos().length,
+  lookAtEdges() {
+    const { pages, goesOver } = editing.choices;
+    const over = [...(pages?.before ?? []), { goesOver }, ...(pages?.after ?? [])].flatMap((page) => (page.goesOver ? [page.goesOver.photoId] : []));
+    if (over.length === 0) return { cutAfter: [], isComplete: true };
+    if (!areToolsReady) return { cutAfter: [], isComplete: false };
+    const isComplete = !over.some((id) => library.foundFacesOf(id) === "to come");
+    if (!isComplete) library.findFacesSooner(over);
+    return { cutAfter: tools().pagesBeforeCutFaces(editing.choices, { ...knownPhotos, facesOf(id) {
+      const faces = library.foundFacesOf(id);
+      return faces === "to come" ? undefined : faces;
+    } }), isComplete };
+  },
   showCutPhotos() {
     everybodyNote.look();
     cutPhotos.start();

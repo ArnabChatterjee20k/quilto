@@ -5,7 +5,7 @@ import type { CollageText, FaceBox, Photo } from "@quilto/engine";
 import { captionsIn } from "../src/captions.ts";
 import { collageFrom, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { cropAtEdge, isFaceCut, pageOfCutFace, shareFor } from "../src/over-cut.ts";
+import { cropAtEdge, halfWithCutFace, isFaceCut, pageOfCutFace, pagesBeforeCutFaces, shareFor } from "../src/over-cut.ts";
 import { captionOnPage, edgesOf, photoIdsOnPage, placedWithEdges } from "../src/page-edges.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
 import { spreadByDate, withPageAdded, withPageMoved, withoutPage, withoutPhotoOver, withPhotoOnPage, withPhotoOver } from "../src/page-changes.ts";
@@ -194,6 +194,32 @@ describe("a photo that goes over from one page to the next", () => {
       expect(edgesOf(withPageOpen(back, 1))).toEqual({});
       expect(back.pages!.before.length).toBe(open);
     }
+  });
+
+  it("tells which edges cut a face, whichever page is open", () => {
+    const known = { photoOf: (id: string) => photos.get(id), facesOf: (id: string) => (id === "photo-4" ? [{ x: 0.425, y: 0.3, width: 0.15, height: 0.225 }] : []) };
+    for (const open of [0, 1, 2]) {
+      expect(pagesBeforeCutFaces(withPageOpen(twice({ size: "Photo 3:2" }), open), known)).toEqual([]);
+      expect(pagesBeforeCutFaces({ ...withPageOpen(twice(), open), size: "Story 9:16" }, known)).toEqual([2]);
+    }
+    expect(pagesBeforeCutFaces(three({ size: "Story 9:16" }), known)).toEqual([]);
+  });
+
+  it("names the half that shows only a part of a face, unless both do", () => {
+    const choices = { ...over(three({ size: "Story 9:16" }), "photo-0"), crops: { "photo-0": { zoom: 1.5, x: 0.5, y: 0.5 } } };
+    const face = (x: number, width: number) => ({ x, y: 0.3, width, height: 0.2 });
+    const chosen = (...faces: FaceBox[]) => halfWithCutFace(edgesOf(choices).right!, choices, { photoOf: (id) => photos.get(id), facesOf: () => faces });
+    const [, , wide, tall] = placed(choicesOfPage(choices, 0)).get("photo-0")!;
+    const photo = photos.get("photo-0")!;
+    const shown = (Math.min(photo.width, (photo.height * wide) / tall) / photo.width) / 1.5; // As part of the photo's width.
+    const [left, right] = [0.5 - shown / 2, 0.5 + shown / 2];
+    const width = shown / 5;
+    expect(chosen(face(0.5 - width / 2, width))).toBeUndefined(); // Both have a half of it.
+    expect(chosen(face(left - width / 2, width))).toBe("first");
+    expect(chosen(face(right - width / 2, width))).toBe("next");
+    expect(chosen(face(left - width / 2, width), face(right - width / 2, width))).toBeUndefined();
+    expect(chosen(face(left + width / 2, width))).toBeUndefined();
+    expect(chosen()).toBeUndefined();
   });
 
   it("brings its caption to both pages, which agree on where it stands", () => {
