@@ -339,8 +339,10 @@ test("one background goes on across all pages, and their files meet in it", asyn
   await page.locator("#background-choices label").first().click();
   const onSurface = await compare([await save(1), await save(2)]);
   expect(onSurface.atCut).toBeLessThan(onSurface.atStart * 0.6);
+  await page.locator("#size-section > summary").click();
   await page.locator("#remove-page").click();
   await expect(pagesOf(page)).toHaveCount(2);
+  await page.locator("#background-tab").evaluate((tabs) => (tabs.closest("details")!.open = true));
   await expect(across).toBeChecked();
   const afterwards = await compare([await save(0), await save(1)]);
   expect(afterwards.atCut).toBeLessThan(afterwards.atStart * 0.6);
