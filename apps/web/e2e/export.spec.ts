@@ -1982,6 +1982,7 @@ test.describe("on a phone that can share files", () => {
     expect(await storedPictures(page)).toBe(1);
     await exportPicture(page, "JPEG", "Quick share");
     expect(await made()).toBe(1);
+    await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).evaluate((all: HTMLElement) => all.click());
     await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await exportPicture(page, "JPEG", "Quick share");
     expect(await made()).toBe(2);

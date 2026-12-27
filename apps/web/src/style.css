@@ -663,6 +663,7 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
 }
 
 #share svg {
+  flex: none;
   width: 20px;
   height: 20px;
   fill: none;
@@ -5043,6 +5044,7 @@ body[data-keyboard] {
 
   #show-size::after {
     right: 6px;
+    bottom: 0.75rem; /* Beside the size. */
   }
 }
 
@@ -5551,12 +5553,17 @@ body[data-keyboard] {
     padding-left: 4px;
   }
 
+  header #photo-count {
+    padding-right: 0;
+  }
+
   header #show-size {
     padding-right: 22px;
   }
 
   #show-size::after {
     right: 6px;
+    bottom: 0.75rem; /* Beside the size. */
   }
 
   header button:not(.icon, #show-size) {

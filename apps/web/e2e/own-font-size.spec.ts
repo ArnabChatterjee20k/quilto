@@ -80,6 +80,7 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
       expect.soft(await faults(page), "with photos").toEqual([]);
 
       const offer = page.locator("#offered-title");
+      await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).click(); // The suggestions come at some time.
       for (const name of ["Birthday", "Holidays"]) {
         await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
         await expect(offer).toBeVisible();
