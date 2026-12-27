@@ -6,7 +6,7 @@ import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
 // STYLED adds shadows and frames, ADJUSTED changes the colors of photos, TINTED brings them closer to a photomosaic's,
-// and EFFECTS lays light, dust or paper over them.
+// and EFFECTS lays light, dust or paper over them. SHAPED cuts all photos together, into letters or a heart.
 // Without them nothing of that is in the shader, so plain photos cost what they always did.
 
 /** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
@@ -25,6 +25,7 @@ export interface ShaderParts {
   readonly isTinted: boolean;
   /** Only together with the three others. */
   readonly hasEffects: boolean;
+  readonly isShaped: boolean;
 }
 
 const chunkCases = (lookUp: (chunk: number) => string) => Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: ${lookUp(i)}`).join("\n");
@@ -203,8 +204,9 @@ void main() {
 }`;
 }
 
-export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects }: ShaderParts): string {
+export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects, isShaped }: ShaderParts): string {
   return `#version 300 es
+${isShaped ? "#define SHAPED" : ""}
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
@@ -245,6 +247,7 @@ uniform bool isPaper; // it also lies under the photo
 uniform bool leavesOutPhotos;
 #endif
 uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
+#ifdef SHAPED
 uniform float edgeAlongShape; // the wider edge of a frame there, on the canvas
 uniform int shapeFigureCount; // above 0 these figures cut all photos together
 uniform vec4 shapeFigures[${MOST_LETTERS}]; // how far to the right and down it is the nearest, and its first part and the one after its last
@@ -252,6 +255,7 @@ uniform vec4 shapeParts[${MOST_SHAPE_PARTS * 2}];
 uniform int shapeKinds[${MOST_SHAPE_PARTS}];
 uniform highp sampler2D shapeMap; // or instead of parts, how far each cell of this box is outside, in cells
 uniform vec4 shapeMapArea; // the box on the canvas. Without a width there is no map
+#endif
 out vec4 color;
 
 /** How far outside a hexagon around 0 a point is. It stands on a corner and touches all sides of its box. Negative inside. */
@@ -264,6 +268,7 @@ float outsideHexagon(vec2 point, vec2 halfSize) {
 ${hasEffects ? `${EFFECT_OF_PHOTO}${SOFT_PLACE}
 vec3 nearColor; // around this place in the photo, blurred. Only for the glow` : ""}
 
+#ifdef SHAPED
 /** How far outside of a side a point is. */
 float outsideSide(vec2 point, vec2 from, vec2 to) {
   vec2 along = to - from;
@@ -303,6 +308,7 @@ float outsideShape(vec2 point) {
   }
   return min(least, group);
 }
+#endif
 
 // A call puts the whole function into the shader once more. Graphics drivers take long to compile the many textures, so
 // this one and photoColor are only called in one place.
@@ -572,12 +578,17 @@ void drawPhoto() {
     outsidePx = outsideHexagon(tilePointPx, halfSizePx);
     coverage = clamp(hexagonReach - outsidePx, 0.0, 1.0);
   }
+#ifdef SHAPED
   float outsideShapePx = -1e6;
   if (shapeFigureCount > 0) {
     outsideShapePx = outsideShape((pointPx - canvasStartPx) / viewPx.x) * viewPx.x;
     outsidePx = max(outsidePx, outsideShapePx);
     coverage = min(coverage, clamp(0.5 - outsideShapePx, 0.0, 1.0));
   }
+  bool isWhole = hexagonReach == 0.0 && shapeFigureCount == 0;
+#else
+  bool isWhole = hexagonReach == 0.0;
+#endif
 #ifdef STYLED
   if (frameShape >= ${FRAME_SHAPES.stamp}) {
     outsidePx = outsideCutPaper(tilePointPx, outsidePx, radiusPx, shadowPx.x >= 0.0 ? photoRadiusPx : halfSizePx.x - photoAreaPx.z);
@@ -603,15 +614,17 @@ void drawPhoto() {
   // Without a frame only the strip under a photo is paper. Everywhere else the photo ends where the tile does, and smoothing that edge twice would show the paper there.
   bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
   if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
+#ifdef SHAPED
   // Where the shape cuts a photo, its frame goes along the cut.
   if (hasFrame) {
     float edgePx = min(edgeAlongShape * viewPx.x, 2.0 * min(halfSizePx.x, halfSizePx.y) * ${MOST_ALONG_SHAPE});
     outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + max(halfSizePx.x - photoAreaPx.z, edgePx));
   }
-  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
+#endif
+  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : isWhole || coverage > 0.0;
 #else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
-  bool showsPhoto = (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
+  bool showsPhoto = isWhole || coverage > 0.0;
 #endif
   vec4 photo = vec4(0);
 #ifdef EFFECTS

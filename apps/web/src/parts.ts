@@ -1,5 +1,6 @@
 import adjustingWorkerUrl from "./adjusting-worker.ts?worker&url";
 import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
+import joiningWorkerUrl from "./joining-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import shadeWorkerUrl from "./shade-worker.ts?worker&url";
 import surfaceWorkerUrl from "./surface-worker.ts?worker&url";
@@ -37,6 +38,8 @@ export const pictureWorker = createPart(pictureWorkerUrl, JAVASCRIPT);
 export const encoder = createPart(encoderUrl, "application/wasm");
 export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
+/** Makes one file of several. Without it they are saved all the same, so it isn't read ahead. */
+export const joiningWorker = createPart(joiningWorkerUrl, JAVASCRIPT);
 /** Not read ahead, because few people make a video. */
 export const videoWorker = createPart(videoWorkerUrl, JAVASCRIPT);
 /** Draws soft shadows. Not loaded ahead, because most collages have none. */

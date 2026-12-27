@@ -2,6 +2,8 @@ fn main() {
     // Commands that aren't listed here would need no permission.
     let commands = &[
         "choose_picture_file",
+        "choose_picture_folder",
+        "open_in_folder",
         "write_picture",
         "finish_picture",
         "discard_picture",

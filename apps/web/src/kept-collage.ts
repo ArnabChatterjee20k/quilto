@@ -161,6 +161,8 @@ function withFontsForOlder<Choices extends Partial<Pick<CollageChoices, "texts" 
 export interface KeptCollage {
   readonly format: typeof KEPT_FORMAT;
   readonly changedAt: number;
+  /** An earlier `changedAt`: since then, only another page was opened. */
+  readonly sameSince?: number | undefined;
   readonly choices: CollageChoices;
   /** File names in the order of `photoIdsOfAllPages`, to name the photos that were not kept in time. */
   readonly photoNames: readonly string[];
@@ -168,7 +170,7 @@ export interface KeptCollage {
   readonly places?: KeptPlaces | undefined;
   /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
   readonly copiedWords?: string | undefined;
-  /** Which `changedAt` the last collage file has. Missing when there is none. */
+  /** Which `changedAt`, or `sameSince`, the last collage file has. Missing when there is none. */
   readonly inFileAt?: number | undefined;
   /** See `numbersUsedBy`. Also of photos that are gone: what is left of one must never pass for another (#940). */
   readonly numbersUsed?: number;
@@ -216,6 +218,7 @@ export type ReadCollage =
     readonly places?: KeptPlaces | undefined;
     readonly copiedWords?: string | undefined;
     readonly inFileAt?: number | undefined;
+    readonly sameSince?: number | undefined;
     /** 0 when that isn't known. */
     readonly numbersUsed: number;
     readonly changedAt: number;
@@ -464,6 +467,7 @@ function readPage(value: unknown, pictureIds: ReadonlySet<string>, onAnyPage?: R
     places,
     copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
     inFileAt: typeof from?.inFileAt === "number" ? from.inFileAt : undefined,
+    sameSince: typeof from?.sameSince === "number" ? from.sameSince : undefined,
     numbersUsed: Number.isSafeInteger(from?.numbersUsed) && (from!.numbersUsed as number) < MOST_NUMBERS ? Math.max(0, from!.numbersUsed as number) : 0,
     choices: {
       ...opened,
@@ -549,13 +553,14 @@ function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<R
 /** Undefined when a part of it is broken. */
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
-    const { name, width, height, fileSize, fileDate, sample, small, faces } = fieldsOf(value) ?? {};
+    const { name, width, height, fileSize, fileDate, sample, sharpness, small, faces } = fieldsOf(value) ?? {};
     if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
     const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
       fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
+      ...(typeof sharpness === "number" && sharpness >= 0 && sharpness <= 1 && { sharpness }),
     };
   } catch {
     return undefined;
