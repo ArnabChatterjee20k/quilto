@@ -1,5 +1,6 @@
 import type { Script, TextFont } from "@quilto/engine";
-import { cssFont, familyOfScript, isScriptThere } from "./text-fonts.ts";
+import { addFace, cssFont, failedBeforeComeBack, familyOfScript, isScriptThere } from "./text-fonts.ts";
+import type { WordsInFont } from "./text-fonts.ts";
 
 /** The letters of a script that go with one of our fonts. Lengths are shares of the text's size. */
 export interface ScriptFont {
@@ -71,6 +72,15 @@ export function partsIn(words: string, font: TextFont): readonly WordsPart[] {
     add(word.slice(end));
   }
   return parts;
+}
+
+/** The names of the files that these words need, if they go with the font. */
+export const facesOf = ({ words, font, ownLetters }: WordsInFont): readonly string[] => (ownLetters ? partsIn(words, font).flatMap(({ letters }) => letters?.name ?? []) : []);
+
+/** Fails when one can't be read, which is asked for again only with `retries` or when the person came back since. */
+export async function loadFaces(texts: readonly WordsInFont[], retries: boolean): Promise<void> {
+  await Promise.all(Array.from(new Set(texts.flatMap(facesOf)), (name) =>
+    addFace(`${name} script`, familyOfScript(name), {}, (face) => failedBeforeComeBack(face) || (retries && face.status === "error"), (texts) => texts.some((text) => facesOf(text).includes(name))).load()));
 }
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

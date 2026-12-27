@@ -118,7 +118,7 @@ export function useScripts(code: ScriptLetters): void {
 }
 
 export const isScriptThere = (name: string): boolean => faces.get(`${name} script`)?.status === "loaded";
-const scriptsOf = ({ words, font, ownLetters }: WordsInFont): readonly string[] => (ownLetters && scripts ? scripts.partsIn(words, font).flatMap(({ letters }) => letters?.name ?? []) : []);
+const scriptsOf = (text: WordsInFont): readonly string[] => (text.ownLetters && scripts?.facesOf(text)) || [];
 /** Unset where the font alone draws all letters, or the device those that it lacks. */
 export const scriptLettersFor = ({ ownLetters }: Pick<CollageText, "ownLetters">): ScriptLetters | undefined => (ownLetters ? scripts : undefined);
 
@@ -134,19 +134,7 @@ async function loadScripts(texts: readonly WordsInFont[], retries: boolean): Pro
       throw error;
     }
   }
-  await Promise.all(Array.from(new Set(texts.flatMap(scriptsOf)), (name) => {
-    const key = `${name} script`;
-    let face = faces.get(key);
-    if (!face || failedBeforeComeBack(face) || (retries && face.status === "error")) {
-      if (face) known.delete(face);
-      face = new FontFace(familyOfScript(name), `url(${JSON.stringify(fontAddress(key))})`);
-      known.add(face);
-      void face.loaded.then(() => onFontFile((texts) => texts.some((text) => scriptsOf(text).includes(name))), () => onFontFile(() => false));
-      askedAfter.set(face, comeBacks);
-      faces.set(key, face);
-    }
-    return face.load();
-  }));
+  await scripts.loadFaces(texts, retries);
 }
 
 /**
@@ -196,7 +184,7 @@ function isInRange(letter: string, unicodeRange: string): boolean {
 let comeBacks = 0;
 /** How often the person had come back when a file was asked for. */
 const askedAfter = new WeakMap<FontFace, number>();
-const failedBeforeComeBack = (face: FontFace) => face.status === "error" && askedAfter.get(face)! < comeBacks;
+export const failedBeforeComeBack = (face: FontFace) => face.status === "error" && askedAfter.get(face)! < comeBacks;
 const facesOf = (font: TextFont) => Object.keys(LETTERS).flatMap((letters) => faces.get(`${font} ${letters}`) ?? []);
 
 /** The person is back at the texts, or the connection is back. A file that is still on its way and fails after this is asked for once more. */
@@ -207,15 +195,20 @@ export function noteComeBack(): void {
 /** Those that aren't there, and new ones instead of those that are `replaced`. */
 function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
   for (const [letters, unicodeRange] of Object.entries(LETTERS)) {
-    const url = files()[`./fonts/text/${font}-${letters}.woff2`];
-    const added = faces.get(`${font} ${letters}`);
-    if (!url || (added && !replaced(added))) continue;
-    if (added) known.delete(added); // It never tries again.
-    const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
-    known.add(face);
-    const hasLettersIn: HasLettersIn = (texts) => texts.some((text) => text.font === font && Array.from(text.words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange)));
-    void face.loaded.then(() => onFontFile(hasLettersIn), () => onFontFile(() => false));
-    askedAfter.set(face, comeBacks);
-    faces.set(`${font} ${letters}`, face);
+    if (!fontAddress(`${font} ${letters}`)) continue;
+    addFace(`${font} ${letters}`, familyOf(font), { weight: `${fontShapes[font].weight}`, unicodeRange }, replaced, (texts) => texts.some((text) => text.font === font && Array.from(text.words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange))));
   }
+}
+
+/** One file, unless it is there. */
+export function addFace(name: string, family: string, descriptors: FontFaceDescriptors, replaced: (face: FontFace) => boolean, hasLettersIn: HasLettersIn): FontFace {
+  const added = faces.get(name);
+  if (added && !replaced(added)) return added;
+  if (added) known.delete(added); // It never tries again.
+  const face = new FontFace(family, `url(${JSON.stringify(fontAddress(name))})`, descriptors);
+  known.add(face);
+  void face.loaded.then(() => onFontFile(hasLettersIn), () => onFontFile(() => false));
+  askedAfter.set(face, comeBacks);
+  faces.set(name, face);
+  return face;
 }
