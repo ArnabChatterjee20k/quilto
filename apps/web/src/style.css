@@ -1671,6 +1671,9 @@ button.kept-collage:hover {
   display: none;
 }
 
+#stage[data-unplaced] :is(#collage, #collage-edge) {
+  opacity: 0;
+}
 [data-empty] #collage-edge {
   display: none;
 }

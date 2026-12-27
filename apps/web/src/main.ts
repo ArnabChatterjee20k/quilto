@@ -2440,8 +2440,9 @@ function drawCollageFrame(): void {
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
   matchedPhotos.follow(allPhotoIds(), editing.choices.matching);
   // With the first photos, the browser lays out the whole editor, which takes as long as placing a thousand of them. So each has a frame.
-  const hasJustOpened = editorOpened && !isComingBack;
+  const hasJustOpened = editorOpened && !isComingBack && library.isImporting;
   editorOpened = false;
+  stage.toggleAttribute("data-unplaced", hasJustOpened); // What was drawn last is somewhere else.
   if (hasJustOpened) return requestFrame();
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();

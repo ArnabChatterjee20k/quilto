@@ -2652,7 +2652,7 @@ test("photos added behind more silent files than can be asked all come, also whe
       return part;
     };
   });
-  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
+  await page.route(/assets\/(start|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -2684,7 +2684,7 @@ test("photos that were silent only for a while are not lost while the tab is in 
       } });
     };
   });
-  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
+  await page.route(/assets\/(start|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
@@ -2713,7 +2713,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
       } });
     };
   });
-  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
+  await page.route(/assets\/(start|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
@@ -2768,7 +2768,7 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
       } });
     };
   });
-  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
+  await page.route(/assets\/(start|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });

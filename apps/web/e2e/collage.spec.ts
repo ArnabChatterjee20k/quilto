@@ -96,7 +96,7 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
         };
         tick();
         new ResizeObserver(() => {
-          if (canvas.hidden) return;
+          if (canvas.hidden || [canvas, edge].every((part) => getComputedStyle(part).opacity === "0")) return;
           const stretched = [canvas.clientWidth / canvas.width, canvas.clientHeight / canvas.height].map((by) => (by * devicePixelRatio).toFixed(2));
           frames.push(`${stretched.join(" x ")}, ${edge.style.cssText}`); // The edge is at the place of the drawn collage.
         }).observe(ticker);
