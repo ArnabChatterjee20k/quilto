@@ -9,6 +9,8 @@ export interface PhotoSpec {
   readonly topColor?: string;
   /** Draws a simple face: its middle as parts of the width and height, and half its width as part of the width. */
   readonly face?: readonly [x: number, y: number, size: number];
+  /** Their necks in another shade than the faces, for tests that count the pixels of faces. */
+  readonly neck?: string;
   /** The same for several people. */
   readonly faces?: readonly (readonly [x: number, y: number, size: number])[];
   /** Fills the photo with things in many sizes. The same `place` is the same thing again, and `zoom` and `x` are how the person moved. A circle in its middle has the photo's `color`. */
@@ -29,7 +31,7 @@ export interface PhotoFile {
 export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): Promise<PhotoFile[]> {
   const files: PhotoFile[] = [];
   for (const spec of specs) {
-    const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face, scene, faces = face ? [face] : [] }) => {
+    const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face, neck, scene, faces = face ? [face] : [] }) => {
       /** Three times the mean of the pixels around is close to a real blur. */
       const blurPixels = ({ data, width, height }: ImageData, radius: number) => {
         for (let round = 0; round < 3; round++)
@@ -64,7 +66,7 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
         };
         if (canBlur) context.filter = `blur(${size * 0.03}px)`;
         const [skin, hair] = ["#8a5a3c", "#2a1c14"];
-        oval(0, 1.2, 0.4, 0.7, skin);
+        oval(0, 1.2, 0.4, 0.7, neck ?? skin);
         oval(0, -0.25, 1.02, 1.3, hair);
         oval(0, 0, 0.85, 1.15, skin);
         for (const side of [-1, 1]) {
