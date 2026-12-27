@@ -27,7 +27,7 @@ import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, with
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { textsApart } from "./texts-apart.ts";
-import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
+import { asUnmovedAs, noteUnmoved, unmovedText, withLookByApp } from "./unmoved-texts.ts";
 import { lookWhereItLands, readableOnPhotos } from "./unreadable-texts.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import type { PhotoCommands } from "./view-input.ts";
@@ -94,7 +94,9 @@ export interface ShownCollage {
   readonly takenAreas: Omit<TakenAreas, "texts">;
   readonly tiles: Pick<AroundThings, "placements" | "angles">;
   /** See `OtherCanvas`. */
-  readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "noteFound">;
+  /** Some texts cover others, because the new size has no room for all. */
+  sayNoRoom(): void;
+  readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "areTextsBack" | "firstOf" | "noteFound">;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
   /** For the words on the collage's frame that are here: opens their field. */
@@ -678,8 +680,10 @@ export function createTextPicking(
       return "text";
     }
     const read = textsToRead(step.besideIds ?? new Set());
-    const texts = needsRoomInSize() ? textsApart({ ...editing.choices, texts: read }, beforeStep(), { ...shown.takenAreas, isBesidePhotos: shown.isBesidePhotos }, shown.inOtherSizes.noteFound) : read;
+    let hasRoom = true;
+    const texts = needsRoomInSize() ? textsApart({ ...editing.choices, texts: read }, beforeStep(), { ...shown.takenAreas, isBesidePhotos: shown.isBesidePhotos }, shown.inOtherSizes, () => (hasRoom = false)) : read;
     if (texts !== editing.choices.texts) editing.finishStep({ texts });
+    if (!hasRoom) shown.sayNoRoom(); // After that, because a change takes such a line away.
     if (step.stickers.length === 0) return undefined;
     const stickers = step.isAdded ? step.stickers : stickersInPlace(step.stickers); // An added one is in the best place that can be seen.
     if (stickers !== editing.choices.stickers) editing.finishStep({ stickers });
@@ -728,7 +732,7 @@ export function createTextPicking(
       const given: OwnLook = stays ? was : was.followsBackground === false ? { ...was, ...readableOnPhotos(was) } : lookWhereItLands(before, isBesideNow, background);
       if (isBesideNow) gotUnderneath.delete(text.id);
       else gotUnderneath.set(text.id, { was, given });
-      if (!isSame(given, now)) texts = texts.map((one) => (one === text ? asUnmovedAs(text, changeText([text], text.id, given)[0]!) : one));
+      if (!isSame(given, now)) texts = texts.map((one) => (one === text ? withLookByApp(text, given) : one));
     }
     return texts;
   }

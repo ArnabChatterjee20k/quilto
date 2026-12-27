@@ -170,6 +170,23 @@ describe("the collage's title", () => {
     expect(parseTexts([{ ...title, hasUsualColor: true }, { ...older, id: "c", hasUsualColor: "yes" }]).texts).toEqual([title, { ...older, id: "c" }]);
   });
 
+  it("keeps written down what it was like before it got smaller, as far as a person hasn't changed that", () => {
+    const first = { x: 0.1, y: 0.2, size: 0.1, width: 0.8, canvas: { width: 1080, height: 1920 } };
+    const madeSmaller = { part: 0.5, first, order: 3 };
+    const smaller: CollageText = { ...caption, madeSmaller };
+    expect(parseTexts([smaller])).toEqual({ texts: [smaller], problems: [] });
+    expect(changeText([smaller], "b", { size: 0.2 })[0]!.madeSmaller).toEqual(madeSmaller);
+    const [changed] = changeText([smaller], "b", { words: "Tom and the dog" });
+    expect(changed!.madeSmaller).toEqual({ ...madeSmaller, isChanged: true });
+    expect(parseTexts([changed]).texts).toEqual([changed]);
+    expect(changeText([smaller], "b", { x: smaller.x })[0]!.madeSmaller).toEqual(madeSmaller);
+    expect(changeText([smaller], "b", { x: smaller.x / 2 })[0]!.madeSmaller).toEqual({ part: 0.5, order: 3 });
+    expect(changeText([smaller], "b", { madeSmaller: undefined })[0]).not.toHaveProperty("madeSmaller");
+    for (const broken of ["half", null, {}, { part: 0 }, { part: 2 }, { part: Number.NaN }, { part: "0.5", first }]) expect(parseTexts([{ ...caption, madeSmaller: broken }])).toEqual({ texts: [caption], problems: [] });
+    for (const broken of [null, { ...first, x: 2 }, { ...first, size: 9 }, { ...first, width: "1" }, { ...first, canvas: null }, { ...first, canvas: { width: 0, height: 9 } }])
+      expect(parseTexts([{ ...caption, madeSmaller: { part: 0.5, first: broken, order: -1 } }]).texts).toEqual([{ ...caption, madeSmaller: { part: 0.5 } }]);
+  });
+
   it("stays the title until that is taken away", () => {
     expect(changeText([top], "b", { size: 0.2, titleAt: "bottom" })).toEqual([{ ...top, size: 0.2, titleAt: "bottom" }]);
     expect(Object.keys(changeText([top], "b", { titleAt: undefined, followsBackground: undefined, clearOfApps: undefined })[0]!)).toEqual(Object.keys(caption));

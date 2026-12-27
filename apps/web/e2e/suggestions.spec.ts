@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
 const shown = (page: Page) => page.locator("#preset-strip ui-segmented-control-item:not([hidden])");
@@ -178,7 +179,7 @@ test("photos from many months of one year get that year as a number, which is on
   await expect(page.locator("#preset-name")).toHaveText(name!);
 
   // On the same background, only the small things of the preset before go.
-  await group(page, "All").click();
+  await showGroupOf(page, "Blue denim");
   await page.locator("#preset-strip").getByRole("radio", { name: "Blue denim", exact: true }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("Paper clip", { timeout: 20_000 });
   await page.locator("#keep-background").click();
