@@ -623,7 +623,7 @@ for (const height of [700, 800]) {
     await expect(width).toHaveValue("12165");
     await width.press("ArrowUp");
     await expect(hint).toBeInViewport({ ratio: 1 });
-    await page.locator("aside").evaluate((settings) => {
+    await page.locator("#size-section").evaluate((settings) => {
       const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
       settings.scrollBy(0, bottomOf(document.querySelector("#size-hint")!) - bottomOf(settings) - 10); // Just out of sight, wherever it was.
     });

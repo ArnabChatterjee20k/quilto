@@ -3,8 +3,8 @@ const PARTS = "[role=radio], button, label, summary, p, h2, .row, input";
 /** In CSS pixels: so much of something has to be missing, or in sight, to be seen as cut. */
 const SEEN = 10;
 
-/** Where the open section scrolls in itself, its lower edge goes through a row, never between two. So it shows that there is more. */
-export function keepRowsCut(panel: HTMLElement): void {
+/** Where the open section scrolls in itself, its lower edge goes through a row, never between two. So it shows that there is more. Gives what does it at once for a section that has just opened. */
+export function keepRowsCut(panel: HTMLElement): () => void {
   const fit = () => {
     const section = panel.querySelector<HTMLElement>(":scope > details[open]");
     if (!section) return;
@@ -31,4 +31,5 @@ export function keepRowsCut(panel: HTMLElement): void {
   const observer = new ResizeObserver(fit);
   observer.observe(panel);
   for (const controls of panel.querySelectorAll(":scope > details > .controls")) observer.observe(controls);
+  return fit;
 }
