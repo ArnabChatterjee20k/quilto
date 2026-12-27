@@ -2478,7 +2478,7 @@ for (const width of [390, 1280]) {
     await page.locator("#export").click();
     const [note, scales] = [page.locator("#print-note"), page.locator("#export-scale")];
     await scales.getByRole("radio", { name: /^Large print/ }).click();
-    await expect(note).toHaveText("Good for prints up to A4.");
+    await expect(note).toHaveText("Prints well up to A4.");
     await scales.getByRole("radio", { name: /^Quick share/ }).click();
     await expect(page.locator("#choose-paper")).toBeHidden();
     await scales.getByRole("radio", { name: /^Full quality/ }).click();
