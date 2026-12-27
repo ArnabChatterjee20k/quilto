@@ -1,4 +1,4 @@
-import { colorCountOf, topPatterns } from "@quilto/engine";
+import { colorCountOf } from "@quilto/engine";
 import type { Background, CanvasSize, ChosenPattern, TopPattern } from "@quilto/engine";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { canvasOf } from "./collage-choices.ts";
@@ -9,6 +9,15 @@ import { patternColors, patternFrom, patternName, startingPattern } from "./patt
 import { onOpenOrClose } from "./section-opening.ts";
 import { scrollInRow, slider } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
+
+const groups: Readonly<Record<string, readonly TopPattern[]>> = {
+  Drawn: ["graffiti", "doodles", "splashes", "strokes", "squiggles", "map"],
+  Shapes: ["stars", "hearts", "sparkles", "halftone", "dots", "lines", "grid", "waves", "zigzag", "checks", "scallops"],
+  Nature: ["leaves", "tropical", "daisies", "clouds", "snowflakes"],
+  Fabric: ["paisley", "block", "rangoli", "alpona", "terrazzo"],
+  Animals: ["leopard", "zebra", "cow", "paws"],
+  Playful: ["confetti", "smileys", "fruit"],
+};
 
 export interface PatternPanel {
   /** Puts the pattern in the controls. */
@@ -23,13 +32,20 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
   const part = element<HTMLDetailsElement>("pattern-on-top");
   const said = part.querySelector("summary > span")!;
   const row = element("patterns-on-top");
+  const group = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-group");
+  let shownGroup = "Drawn";
+  group.append(...Object.keys(groups).map((name) => {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = item.textContent = name;
+    return item;
+  }));
   const controls = element("pattern-on-top-controls");
   const colorFrom = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-on-top-color-from");
   const colorPart = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-on-top-color-part");
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("pattern-on-top-color");
   const problem = element("pattern-on-top-problem");
   const [strength, size, angle] = [slider("pattern-on-top-strength"), slider("pattern-on-top-size"), slider("pattern-on-top-angle")];
-  const choices = [null, ...topPatterns].map((pattern) => {
+  const choices = [null, ...Object.values(groups).flat()].map((pattern) => {
     const label = document.createElement("label");
     const input = document.createElement("input");
     Object.assign(input, { type: "radio", name: "pattern-on-top" });
@@ -40,7 +56,7 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
     label.append(input, canvas, name);
     input.addEventListener("change", () => choose(pattern));
     row.append(label);
-    return { pattern, input, canvas };
+    return { pattern, label, input, canvas };
   });
   /** What the small pictures were drawn for. */
   let drawnFor = "";
@@ -61,10 +77,10 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
   function drawChoices(background: Background, canvas: CanvasSize, chosen: ChosenPattern | null): void {
     const look = chosen && { ...chosen, size: 1, strength: 1 };
     // A picture gets its small copy later, and Auto follows that.
-    const needed = JSON.stringify([background, canvas, look?.colors, look?.angle, pictures.sampleOf(background) !== undefined]);
+    const needed = JSON.stringify([background, canvas, look?.colors, look?.angle, pictures.sampleOf(background) !== undefined, shownGroup]);
     if (needed === drawnFor) return;
     drawnFor = needed;
-    for (const { pattern, canvas: swatch } of choices) pictures.drawSwatch(swatch, background, canvas, pattern ? patternFrom(startingPattern(pattern, look), background, canvas) : undefined);
+    for (const { pattern, label, canvas: swatch } of choices) if (!label.hidden) pictures.drawSwatch(swatch, background, canvas, pattern ? patternFrom(startingPattern(pattern, look), background, canvas) : undefined);
   }
 
   joinDrags(row, "Pattern on top");
@@ -85,6 +101,11 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
     const chosen = current();
     // The own colors start as those that are seen now.
     if (chosen) change({ colors: event.detail.value === "auto" ? "auto" : patternColors(chosen, background) }, "Pattern color");
+  });
+  group.addEventListener("valuechange", (event) => {
+    shownGroup = String(event.detail.value);
+    row.scrollLeft = 0;
+    show(editing.choices);
   });
   colorPart.addEventListener("valuechange", () => show(editing.choices));
   for (const item of picker.querySelectorAll("ui-color-picker-swatch-item")) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
@@ -115,7 +136,12 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
       inSight = undefined;
       return;
     }
-    for (const { pattern: offered, input } of choices) input.checked = offered === (pattern ?? null);
+    // It opens at the kind of the chosen one, and goes there when another is chosen by a preset or Undo.
+    if (pattern && inSight?.pattern !== pattern) group.value = shownGroup = Object.keys(groups).find((name) => groups[name]!.includes(pattern))!;
+    for (const { pattern: offered, label, input } of choices) {
+      input.checked = offered === (pattern ?? null);
+      label.hidden = offered !== null && !groups[shownGroup]!.includes(offered);
+    }
     if (!inSight) scrollInRow(row, choices.find(({ input }) => input.checked)!.input.parentElement!); // On a small screen it is one row.
     inSight = { background, size: canvasSize, pattern };
     // Only the collage is drawn during a drag. Letting go comes back here.

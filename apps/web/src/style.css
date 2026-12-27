@@ -4455,6 +4455,10 @@ ui-color-picker-input input {
   outline: none;
 }
 
+#patterns-on-top label[hidden] {
+  display: none;
+}
+
 #patterns-on-top label::after {
   content: none;
 }
@@ -5438,7 +5442,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #light-group, #light-kind, #background-choices .swatch-group > .swatches, #patterns-on-top) {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #light-group, #pattern-group, #light-kind, #background-choices .swatch-group > .swatches, #patterns-on-top) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -5449,11 +5453,11 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #light-group, #light-kind) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #light-group, #pattern-group, #light-kind) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #light-group, #light-kind) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #light-group, #pattern-group, #light-kind) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 

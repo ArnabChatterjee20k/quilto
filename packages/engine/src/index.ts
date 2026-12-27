@@ -75,5 +75,5 @@ export { parseStickers } from "./parse-stickers.ts";
 export type { ParsedStickers } from "./parse-stickers.ts";
 export { canSpreadByDate, pageCountLimits, spreadOverPages, usualPageCount } from "./spread-over-pages.ts";
 export type { PhotoSpread } from "./spread-over-pages.ts";
-export { colorCountOf, drawnPatterns, patternLimits, topPatterns } from "./pattern-on-top.ts";
-export type { ChosenPattern, DrawnPattern, PatternDrawings, PatternOnTop, PatternPart, TopPattern } from "./pattern-on-top.ts";
+export { colorCountOf, drawnPatterns, isLaterPattern, laterPatternNames, patternLimits, topPatterns } from "./pattern-on-top.ts";
+export type { ChosenPattern, DrawnPattern, LaterPattern, PatternDrawings, PatternOnTop, PatternPart, TopPattern } from "./pattern-on-top.ts";

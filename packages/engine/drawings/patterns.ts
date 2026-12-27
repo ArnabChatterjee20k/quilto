@@ -2,11 +2,11 @@
 import type { PatternPart } from "../src/pattern-on-top.ts";
 
 /** Points in pairs of x and y. */
-type Points = readonly number[];
-type PatternDrawing = readonly PatternPart[];
+export type Points = readonly number[];
+export type PatternDrawing = readonly PatternPart[];
 
 /** A smooth curve through these points. */
-function through(points: Points, isClosed = false, steps = 8): number[] {
+export function through(points: Points, isClosed = false, steps = 8): number[] {
   const count = points.length / 2;
   const at = (i: number) => {
     const j = isClosed ? (i + count) % count : Math.max(0, Math.min(count - 1, i));
@@ -24,15 +24,15 @@ function through(points: Points, isClosed = false, steps = 8): number[] {
   return curve;
 }
 
-const curve = (points: Points, from: number, to = from): PatternPart => [0, from, to, ...through(points)];
-const loop = (points: Points, width: number): PatternPart => [0, width, width, ...through(points, true)];
-const straight = (points: Points, from: number, to = from): PatternPart => [0, from, to, ...points];
-const round = (x: number, y: number, radius: number, high = radius): Points => Array.from({ length: 25 }, (_, i) => [x + radius * Math.cos((i / 24) * 2 * Math.PI), y + high * Math.sin((i / 24) * 2 * Math.PI)]).flat();
-const ring = (x: number, y: number, radius: number, width: number, high = radius): PatternPart => straight(round(x, y, radius, high), width);
-const dot = (x: number, y: number, radius: number): PatternPart => straight([x, y, x + 0.01, y], radius * 2);
-const area = (points: Points): PatternPart => [2, 0, 0, ...points];
-const soft = (points: Points): PatternPart => area(through(points, true));
-const hole = (points: Points): PatternPart => [3, 0, 0, ...points];
+export const curve = (points: Points, from: number, to = from): PatternPart => [0, from, to, ...through(points)];
+export const loop = (points: Points, width: number): PatternPart => [0, width, width, ...through(points, true)];
+export const straight = (points: Points, from: number, to = from): PatternPart => [0, from, to, ...points];
+export const round = (x: number, y: number, radius: number, high = radius): Points => Array.from({ length: 25 }, (_, i) => [x + radius * Math.cos((i / 24) * 2 * Math.PI), y + high * Math.sin((i / 24) * 2 * Math.PI)]).flat();
+export const ring = (x: number, y: number, radius: number, width: number, high = radius): PatternPart => straight(round(x, y, radius, high), width);
+export const dot = (x: number, y: number, radius: number): PatternPart => straight([x, y, x + 0.01, y], radius * 2);
+export const area = (points: Points): PatternPart => [2, 0, 0, ...points];
+export const soft = (points: Points): PatternPart => area(through(points, true));
+export const hole = (points: Points): PatternPart => [3, 0, 0, ...points];
 /** Paint that ran down from here. */
 const drip = (x: number, y: number, length: number, width = 2.2): PatternPart[] => [
   [1, width, width * 0.75, x, y, x + 0.3, y + length * 0.6, x, y + length],
@@ -42,14 +42,14 @@ const starPoints = (x: number, y: number, radius: number, inner = 0.42, points =
   const [angle, far] = [turn + (i * Math.PI) / points, i % 2 === 0 ? radius : radius * inner];
   return [x + far * Math.sin(angle), y - far * Math.cos(angle)];
 }).flat();
-const closed = (points: Points): number[] => [...points, points[0]!, points[1]!];
+export const closed = (points: Points): number[] => [...points, points[0]!, points[1]!];
 const heartPoints = (x: number, y: number, size: number): number[] => Array.from({ length: 41 }, (_, i) => {
   const t = (i / 40) * 2 * Math.PI;
   return [x + (size / 34) * 16 * Math.sin(t) ** 3, y - (size / 34) * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))];
 }).flat();
 
 /** Even numbers from 0 to 1, always the same. */
-function numbersFrom(seed: number): () => number {
+export function numbersFrom(seed: number): () => number {
   let state = seed;
   return () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -153,7 +153,7 @@ function splash(seed: number): PatternDrawing {
   return parts;
 }
 
-function leaf(x: number, y: number, length: number, wide: number, degrees: number, hasVein = true): PatternPart[] {
+export function leaf(x: number, y: number, length: number, wide: number, degrees: number, hasVein = true): PatternPart[] {
   const angle = (degrees * Math.PI) / 180;
   const at = (along: number, across: number) => [x + along * Math.cos(angle) - across * Math.sin(angle), y + along * Math.sin(angle) + across * Math.cos(angle)];
   const side = (sign: number) => Array.from({ length: 11 }, (_, i) => at((i / 10) * length, sign * wide * Math.sin(Math.PI * (i / 10) ** 0.8) * (1 - 0.025 * i)));

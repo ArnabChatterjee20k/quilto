@@ -2,7 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { deskDrawings } from "./desk-stickers.ts";
 import { laterDrawings as laterOnes } from "./later-stickers.ts";
-import { patternDrawings } from "./patterns.ts";
+import { patternFile } from "./later-patterns.ts";
 import { drawings } from "./stickers.ts";
 import type { DrawnSticker } from "./stickers.ts";
 import type { StickerPart } from "../src/sticker-drawing.ts";
@@ -24,7 +24,8 @@ export function laterPartsFile(): string {
 
 /** The drawings of each pattern. */
 export function patternsFile(): string {
-  return `{\n${Object.entries(patternDrawings).map(([name, drawn]) => `${JSON.stringify(name)}: ${JSON.stringify(drawn.map((parts) => parts.map((part) => part.map((number) => Math.round(number * 100) / 100))))}`).join(",\n")}\n}\n`;
+  const { shaders, ...drawings } = patternFile;
+  return `{\n${Object.entries(drawings).map(([name, drawn]) => `${JSON.stringify(name)}: ${JSON.stringify(drawn.map((parts) => parts.map((part) => part.map((number) => Math.round(number * 100) / 100))))}`).join(",\n")},\n"shaders": ${JSON.stringify(shaders)}\n}\n`;
 }
 
 const roundedPart = (part: StickerPart): StickerPart => ({ ...part, path: rounded(part.path) });

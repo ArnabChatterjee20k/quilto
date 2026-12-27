@@ -3,7 +3,7 @@ import { adjustmentAmounts, cellTint, effectColorCounts, effectOf, FLOATS_PER_TI
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer, givePatternDrawings } from "@quilto/renderer";
-import { patternDrawings } from "../../../../packages/engine/drawings/patterns.ts";
+import { patternFile } from "../../../../packages/engine/drawings/later-patterns.ts";
 import { drawPicture } from "../../src/picture-drawing.ts";
 import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
@@ -654,7 +654,7 @@ for (const [name, background] of Object.entries(backgrounds))
   };
 
 checks["has the pattern of the preview on a surface, and works out no pixel of it twice"] = async () => {
-  givePatternDrawings(patternDrawings);
+  givePatternDrawings(patternFile);
   const plain = await onlyBackground(backgrounds["a surface"]!);
   const picture: Picture = { ...plain, collage: { ...plain.collage, patternOnTop: { pattern: "hearts", strength: 1, spacing: 90, angle: 20, colors: [[1, 1, 1, 1]] } } };
   let asked = 0;
