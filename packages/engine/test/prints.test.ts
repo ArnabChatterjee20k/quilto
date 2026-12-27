@@ -86,8 +86,10 @@ test("in a heap, a print covers no more than the outer tenth of another one", ()
 });
 
 test("in a notebook, what is stuck in lies on the paper and not on the rings, however many there are", () => {
-  for (const [width, height] of [...canvases, [1500, 1000]] as const) for (const count of [1, 2, 3, 5, 6, 12, 40]) for (const angle of [0, 2]) {
-    const centimeter = width / 20, all = photos(count), ringsEnd = width / 2 - 5.75 * centimeter;
+  for (const [width, height] of [...canvases, [1500, 1000]] as const) for (const count of [1, 2, 3, 5, 6, 12, 40]) for (const angle of [0, 2, 352, -8]) {
+    const centimeter = width / 20, all = photos(count), turned = Math.abs(angle > 180 ? angle - 360 : angle) * Math.PI / 180;
+    /** Where the rings reach furthest to the right, at the top or at the bottom. */
+    const ringsEnd = width / 2 - (5.75 * centimeter) / Math.cos(turned) + (height / 2) * Math.tan(turned);
     const inNotebook = { ...collage(width, height, "stuck in"), background: { kind: "surface", surface: "notebook", centimeter, angle, color: [1, 1, 1, 1], grain: 0 } } as const;
     const { placements } = placeLayout(all, inNotebook), name = `${count} on ${width} x ${height}`;
     for (let i = 0; i < count; i++) {

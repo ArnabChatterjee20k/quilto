@@ -196,6 +196,8 @@ export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "mar
   readonly canvas: CanvasSize;
   /** Missing without texts beside the photos. */
   readonly titleRoom?: TitleRoom;
+  /** Of the notebook that the photos are stuck in, see `paperUnder`. Missing when they aren't. */
+  readonly paper?: readonly [centimeter: number, angle: number];
   /** Width over height of each photo, or of the one whose place it took. */
   readonly shapes: readonly number[];
   /** Four for each photo, like the engine's. */
@@ -787,7 +789,7 @@ function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
-  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
+  const { canvas, layout: chosen, gap, margin, titleRoom, paper, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
   const { width, height } = fieldsOf(canvas) ?? {};
   if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
   const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
@@ -798,6 +800,7 @@ function keptPlaces(value: unknown): KeptPlaces {
     canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
     layout: withLarge(layout(chosen), chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
     ...(titleRoom !== undefined && { titleRoom: keptTitleRoom(titleRoom) }),
+    ...(Array.isArray(paper) && { paper: [number(paper[0], 0, LARGEST_NUMBER), number(paper[1], -LARGEST_NUMBER, LARGEST_NUMBER)] as const }),
     shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
     placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
     ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),

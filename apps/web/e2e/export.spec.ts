@@ -417,6 +417,41 @@ test("prints are saved as they were put down, in each way, also after a reload",
   await expectSavedAsShown(page, 0.004, 60_000);
 });
 
+test("photos that are stuck in a notebook go with its paper, on screen, in the saved picture and after a reload", async ({ page }) => {
+  test.setTimeout(400_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  const isReady = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Journal page", exact: true }).click();
+  await isReady();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  /** Where the first photo begins, which is red. */
+  const redFrom = async () => {
+    await drawn(page);
+    return page.evaluate(async (picture) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let left = bitmap.width;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! > 190 && data[i + 1]! < 50 && data[i + 2]! < 50) left = Math.min(left, (i / 4) % bitmap.width);
+      return left;
+    }, (await page.locator("#collage").screenshot()).toString("base64"));
+  };
+  const before = await redFrom();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 25; i++) await page.keyboard.press("ArrowLeft"); // Smaller paper begins further in the middle.
+  await isReady();
+  const after = await redFrom();
+  expect(after).toBeGreaterThan(before + 20);
+  await expectSavedAsShown(page, 0.004, 60_000);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 30_000 });
+  await isReady();
+  await expect.poll(redFrom, { timeout: 30_000 }).toBe(after);
+});
+
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(20_000);

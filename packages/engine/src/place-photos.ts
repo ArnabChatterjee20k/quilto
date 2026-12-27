@@ -98,7 +98,7 @@ function roomFor(collage: Collage, count: number) {
 /** In a notebook, what is stuck in lies on the paper: beside the rings, and closer to the other edges. Unchanged where the page is turned or so small that little would be left of it. */
 function onPaper(area: Area, { background, canvas, titleRoom }: Collage, prints: PrintsPutDown | true): Area {
   if (prints !== "stuck in" || !("kind" in background) || background.kind !== "surface" || background.surface !== "notebook") return area;
-  const angle = (Math.abs(background.angle % 360) * Math.PI) / 180;
+  const angle = (Math.abs((((background.angle % 360) + 540) % 360) - 180) * Math.PI) / 180; // To either side it takes as much room.
   const left = canvas.width / 2 + (notebookPaper.left - notebookPaper.middle) * background.centimeter / Math.cos(angle) + (canvas.height / 2) * Math.tan(angle);
   if (!(Math.cos(angle) > 0.9) || !(left > area.x) || left > canvas.width * 0.45) return area;
   const less = area.x * 0.4, { top, bottom } = stripsOf(titleRoom), [above, below] = [top?.height ? 0 : less, bottom?.height ? 0 : less];
