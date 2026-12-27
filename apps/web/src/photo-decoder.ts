@@ -163,11 +163,11 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       }
       idleWorkers.push(worker);
       if (data.bitmap && data.sample && !hasSmallCopy) {
-        const { width, height, sample } = data;
+        const { width, height, sample, sharpness } = data;
         clearTimeout(smallCopyTimers.get(photoId));
         smallCopyTimers.set(photoId, setTimeout(() => {
           smallCopyTimers.delete(photoId);
-          onSmallCopy({ photoId, small: undefined, width, height, sample, facePicture: undefined, wasKept: false });
+          onSmallCopy({ photoId, small: undefined, width, height, sample, ...(sharpness !== undefined && { sharpness }), facePicture: undefined, wasKept: false });
         }, SMALL_COPY_WITHIN_MS));
       }
       void finish(data);
