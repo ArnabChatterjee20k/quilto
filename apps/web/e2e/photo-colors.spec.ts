@@ -508,7 +508,7 @@ test("holding a button shows the photos as they were, for as long as it is held"
   await expect.poll(() => colorsOf(page)).not.toContain("red");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(look(page, "Original")).toBeChecked(); // It was one step, from choosing the filter.
-  await expect(button).toBeDisabled();
+  await expect(button).toBeHidden();
 });
 
 test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {
