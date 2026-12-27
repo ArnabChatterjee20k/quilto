@@ -2402,7 +2402,7 @@ function drawCollageFrame(): void {
   const finished = library.takeArrivals(isComingBack);
   if (finished) {
     finishImport(finished);
-    alikePhotos.goOn();
+    setTimeout(alikePhotos.goOn); // All photos go to its worker, which takes a while with a thousand.
     if (isShapeDue()) return; // Their real sizes can give a shape other places.
   }
   if (isBringingBack && !library.isBringingBack) {
@@ -2602,7 +2602,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   keeping.notePlaces();
   pageStrip.show(editing.choices);
   pageSpreading.show(editing.choices);
-  if (openedCount > 0 && !isComingBack && isFirstCollage()) presetStrip.openForYou();
+  if (openedCount > 0 && !isComingBack && isFirstCollage()) setTimeout(presetStrip.openForYou); // Not in the frame that also places all photos.
   if (openedCount > 0 && !isComingBack && pageSpreading.offered) news.push(pageSpreading.offered);
   if (allPhotoIds().length === 0) {
     textPanel.stopTyping();

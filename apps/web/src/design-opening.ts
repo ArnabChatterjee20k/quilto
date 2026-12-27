@@ -17,7 +17,7 @@ const [WAITING_SIDE, OFFERED_SIDE] = [560, 408];
 
 /** A design that came with the page's address. */
 export interface DesignOpening {
-  /** Call it when the first photos are added. */
+  /** Call it when the first photos are added. The start page has told of the design, so also one that is still being read is used, once it is there. */
   useWaiting(): void;
 }
 
@@ -30,6 +30,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("design-dialog");
   const usual = element("start-usual"), shared = element("start-with-design");
   let waiting: Design | undefined;
+  let isReading = false, havePhotosCome = false;
 
   const forgetAddress = () => history.replaceState(history.state, "", location.pathname + location.search);
 
@@ -80,7 +81,11 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
 
   async function open(): Promise<void> {
     if (!isDesignLink(location.hash)) return;
+    isReading = true;
     const [link] = await Promise.all([openDesignLink(location.hash, drawingOf), isReady]);
+    const isForNewPhotos = havePhotosCome;
+    isReading = havePhotosCome = false;
+    if (!isDesignLink(location.hash)) return wait(undefined); // Somebody has started without it.
     const isEmpty = photoIdsOfAllPages(editing.choices).length === 0; // Not only an empty page.
     if (!isEmpty || link.kind === "damaged") wait(undefined); // The start page had told of one.
     if (link.kind === "damaged") {
@@ -99,6 +104,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
       return announce("Somebody shared a design with you. Choose photos to see them in it.");
     }
     forgetAddress();
+    if (isForNewPhotos) return use(design);
     offered = design;
     show("Use this design?", `Somebody shared a design with you. ${editing.choices.pages ? "This page gets its look, and all pages its size, background and colors. Your photos stay." : "Your collage gets its look, and your photos stay."} One Undo brings back how it is now.${design.texts.length > 0 ? " Its texts come too." : ""} ${lostText(design)}`.trim(), true);
   }
@@ -135,6 +141,7 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
   return {
     useWaiting() {
       const design = waiting;
+      havePhotosCome = isReading;
       if (!design) return;
       wait(undefined);
       forgetAddress();

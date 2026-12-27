@@ -469,14 +469,34 @@ test("when the code for a design can't be loaded, the page says so and tries aga
   const link = await designLink(page), friend = await friendWith("about:blank");
   await friend.route(/assets\/designs-/, (route) => route.abort());
   await friend.goto(link);
-  await expect(question(friend)).toContainText("The design couldn’t be loaded");
+  await expect(friend.getByRole("dialog", { name: "The design couldn’t be loaded" })).toBeVisible();
   await friend.getByRole("button", { name: "Not now" }).click();
   await expect(friend.locator("#start-usual h1")).toBeVisible();
   await friend.reload();
-  await expect(question(friend)).toContainText("Check your connection");
+  await expect(friend.getByRole("dialog", { name: "The design couldn’t be loaded" })).toContainText("Check your connection");
   await friend.unroute(/assets\/designs-/);
   await friend.getByRole("button", { name: "Try again" }).click();
   await expect(designPicture(friend, "The design, with drawn photos")).toBeVisible(DRAWN);
+});
+
+test("photos chosen while the design is still loading get it, without a question", async ({ page }) => {
+  test.slow();
+  await makeDesign(page);
+  const link = await designLink(page), friend = await friendWith("about:blank");
+  let answer = () => {};
+  const isAnswered = new Promise<void>((resolve) => (answer = resolve));
+  await friend.route(/assets\/designs-/, async (route) => {
+    await isAnswered;
+    await route.continue();
+  });
+  await friend.goto(link);
+  await expect(start(friend)).toBeVisible();
+  await addPhotos(friend, ["#c03030", "#30a050", "#3060d0"]);
+  answer();
+  await expect.poll(() => new URL(friend.url()).hash, DRAWN).toBe("");
+  await friend.waitForTimeout(500);
+  await expect(friend.getByRole("dialog")).toBeHidden();
+  await expect(layout(friend, "Circles")).toBeChecked();
 });
 
 test("a picture of the design that can't be drawn says so, and Try again draws it", async ({ page }) => {

@@ -12,7 +12,7 @@ export function createLaterDesign(make: (code: Code) => DesignOpening): DesignOp
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("design-dialog");
   const importCode = createLaterCode(() => import("./designs.ts"));
-  let opening: DesignOpening | undefined, isLoading = false;
+  let opening: DesignOpening | undefined, isLoading = false, havePhotosCome = false;
 
   const tellOnStart = (isWaiting: boolean) =>
     ([element("start-usual").hidden, element("start-with-design").hidden, element("waiting-design").hidden] = [isWaiting, !isWaiting, !isWaiting]);
@@ -23,6 +23,7 @@ export function createLaterDesign(make: (code: Code) => DesignOpening): DesignOp
     tellOnStart(true);
     try {
       opening = make(await importCode());
+      if (havePhotosCome) opening.useWaiting();
     } catch (error) {
       console.error(error);
       tellOnStart(false);
@@ -33,7 +34,7 @@ export function createLaterDesign(make: (code: Code) => DesignOpening): DesignOp
       element("use-design").hidden = false;
       dialog.open = true;
     }
-    isLoading = false;
+    isLoading = havePhotosCome = false;
   }
   element("leave-design").addEventListener("click", () => (dialog.open = false));
   element("use-design").addEventListener("click", () => {
@@ -44,5 +45,10 @@ export function createLaterDesign(make: (code: Code) => DesignOpening): DesignOp
   addEventListener("hashchange", () => void open());
   void open();
 
-  return { useWaiting: () => opening?.useWaiting() };
+  return {
+    useWaiting() {
+      if (opening) opening.useWaiting();
+      else havePhotosCome = isLoading;
+    },
+  };
 }

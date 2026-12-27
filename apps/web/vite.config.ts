@@ -68,4 +68,18 @@ function shorterShaders(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [website(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });
+/**
+ * What the page starts with stays in one file, however many files that come later use parts of it. Otherwise each new later file cuts it into
+ * more pieces, which are larger together.
+ */
+let ofStart: ReadonlySet<string> | undefined;
+function startFile(id: string, modules: { getModuleInfo(id: string): { readonly importedIds: readonly string[] } | null }): string | null {
+  if (!ofStart) {
+    const found = new Set([`${import.meta.dirname}/src/main.ts`]);
+    for (const each of found) for (const imported of modules.getModuleInfo(each)?.importedIds ?? []) found.add(imported);
+    ofStart = found;
+  }
+  return ofStart.has(id) ? "start" : null;
+}
+
+export default defineConfig({ build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: startFile, debugName: "start" }] } } } }, plugins: [website(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });

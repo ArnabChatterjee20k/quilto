@@ -62,6 +62,8 @@ test("nothing is read while photos arrive or the page is in use", () => {
 test("dates are read in parts, so use of the page stops the next part", () => {
   const { ids, state, onReady, suggestions } = started(130);
   suggestions.goOn(ids);
+  expect(asked).toHaveLength(0); // The frame that calls it has enough to do.
+  vi.advanceTimersByTime(0);
   state.isInUse = true;
   vi.advanceTimersByTime(2000);
   expect(asked).toHaveLength(48);
