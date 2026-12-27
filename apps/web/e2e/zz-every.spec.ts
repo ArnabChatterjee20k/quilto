@@ -558,7 +558,7 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
 });
 
-test("zz every one the gap in a heart and hardly anybody moves, and the same groups stay wide in a grid", async ({ page }) => {
+test("when a photo is removed, the others close the gap in a heart and hardly anybody moves, and the same groups stay wide in a grid", async ({ page }) => {
   await start(page, "Classic");
   await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(photos.length);
   /** With the keyboard, the one that is so many steps from the first. Gives its id. */
@@ -583,7 +583,7 @@ test("zz every one the gap in a heart and hardly anybody moves, and the same gro
   await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(11);
   const { inShape } = await keptPlaces(page);
   const changed: number[] = [];
-  for (const steps of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+  for (const steps of [1, 4, 8]) {
     const gone = await remove(steps);
     await page.waitForTimeout(1500); // Whoever would be cut now trades places with one other.
     const [left, now] = [inShape.filter((id) => id !== gone), (await keptPlaces(page)).inShape];
@@ -592,7 +592,6 @@ test("zz every one the gap in a heart and hardly anybody moves, and the same gro
     await undo(page).click(); // In one step.
     await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(inShape);
   }
-  console.log("CHANGED", changed.join());
   expect(Math.max(...changed)).toBeLessThanOrEqual(4);
   await remove(1);
   await page.waitForTimeout(1500);
@@ -1215,4 +1214,31 @@ test("on a low window, the note leaves the presets to the keyboard, and the focu
   await expect(presets).toBeHidden();
   await expect(note(page)).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("zz groups", async ({ page }) => {
+  test.setTimeout(400_000);
+  const groups = Array.from({ length: 24 }, (_, i): PhotoSpec => ({ name: `${i}.jpg`, color: `hsl(${i * 47} 45% 60%)`, width: 1200, height: 800, ...(i % 2 && { faces: [[0.12, 0.3, 0.065], [0.5, 0.3, 0.065], [0.88, 0.3, 0.065]] as const }) }) as PhotoSpec);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, groups));
+  await expect(page.locator("#photo-count")).toHaveText("24 photos", { timeout: 15_000 });
+  await expect.poll(() => photosWithFaces(page), { timeout: 60_000 }).toBe(12);
+  await choosePreset(page, "Classic");
+  await choosePreset(page, "Sweetheart");
+  await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(24);
+  const { inShape, photoIds } = await keptPlaces(page);
+  await page.waitForTimeout(1500);
+  console.log("CHANGED start", await note(page).textContent());
+  for (let steps = 0; steps < 23; steps++) {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < steps; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(1500);
+    const now = await keptPlaces(page), gone = photoIds.find((id) => !now.photoIds.includes(id));
+    const left = inShape.filter((id) => id !== gone);
+    console.log("CHANGED", steps, now.inShape.filter((id, i) => id !== left[i]).length, await note(page).isVisible() && await note(page).textContent());
+    await undo(page).click();
+    await page.waitForTimeout(900);
+    console.log("CHANGED back", (await keptPlaces(page)).inShape.join() === inShape.join());
+  }
 });

@@ -10,9 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - npx vitest run apps/web/test/zz-removed.test.ts > o.txt 2>&1; tail -6 o.txt; cat /tmp/removed.txt
-          - cd apps/web; npx playwright test e2e/zz-every.spec.ts -g "zz every" --timeout 240000 2>&1 | grep "CHANGED\|passed\|failed\|✘\|Error\|Expected\|Received"; npx playwright test e2e/everybody.spec.ts -g "when a photo is removed" --repeat-each 4 2>&1 | grep "passed\|failed\|✘\|Error\|Expected\|Received"
-          - cd apps/web; npx playwright test e2e/everybody.spec.ts e2e/shape.spec.ts 2>&1 | grep "passed\|failed\|✘\|flaky\|Error"
+          - cd apps/web; npx playwright test e2e/zz-every.spec.ts -g "zz groups" 2>&1 | grep "CHANGED\|passed\|failed\|Error\|Expected\|Received"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
