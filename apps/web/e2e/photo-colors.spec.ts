@@ -520,7 +520,8 @@ test("opening the section gets the graphics ready for the first change of the co
     WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const { dataset } = document.body;
       const drawsPhotos = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("hexagonReach")); // Backgrounds can be prepared at any time.
-      if (drawsPhotos && (this.canvas as HTMLElement).id === "collage") dataset.programs = `${Number(dataset.programs ?? 0) + 1}`;
+      const kind = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("#define SHAPED")) ? "programsInShape" : "programs";
+      if (drawsPhotos && (this.canvas as HTMLElement).id === "collage") dataset[kind] = `${Number(dataset[kind] ?? 0) + 1}`;
       linkProgram.call(this, program);
     };
   });
@@ -554,6 +555,8 @@ test("opening the section gets the graphics ready for the first change of the co
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   expect(await programs()).toBe(before + 2);
+  // Those for a collage in a shape are apart. They come once nothing happens: one for any collage, one for colors and one for effects.
+  await expect.poll(() => page.evaluate(() => document.body.dataset.programsInShape), { timeout: 30_000 }).toBe("3");
 });
 
 test("an effect lies over all photos, stays with every filter, and goes with None", async ({ page }) => {
