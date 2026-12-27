@@ -201,6 +201,7 @@ test("after several Ctrl+Z and Escape, both fields still say the size of the col
   test.skip(browserName !== "chromium", "Only there can a test be allowed to use the clipboard.");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const width = page.getByRole("textbox", { name: "Width", exact: true });
+  await page.getByRole("radio", { name: "Post 4:5", exact: true }).click(); // A print keeps this direction.
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   await chooseOwn(page);
   await width.click();
@@ -271,6 +272,7 @@ test("two cells from a table fill both sides, and never become one number", asyn
 
 test("a size of one's own starts from the one before, in its unit", async ({ page }) => {
   const tile = (name: string) => page.getByRole("radio", { name, exact: true });
+  await page.getByRole("radio", { name: "Post 4:5", exact: true }).click(); // A print keeps this direction.
   await tile("A4").click();
   await tile("Your own").click();
   await expectSides(page, "21", "29.7");
@@ -317,6 +319,7 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
 });
 
 test("a number that is typed before the page shows the size that was just chosen counts", async ({ page }) => {
+  await page.getByRole("radio", { name: "Post 4:5", exact: true }).click(); // A print keeps this direction.
   await page.getByRole("radio", { name: "A4" }).click();
   await expect(page.locator("#size-summary")).toHaveText("A4 portrait");
   // Everything happens before the next frame.
@@ -490,7 +493,7 @@ for (const [size, width, height] of [["45 × 30 cm", "45", "30"], ["A4", "21", "
       const { width, height } = (await page.locator("#own-shape").evaluate(({ style }) => ({ width: parseFloat(style.width), height: parseFloat(style.height) })));
       return width / height;
     };
-    if (size === "A4") await page.getByRole("radio", { name: "A4", exact: true }).click();
+    if (size === "A4") for (const name of ["Post 4:5", "A4"]) await page.getByRole("radio", { name, exact: true }).click(); // A print keeps the direction.
     await chooseOwn(page);
     if (size !== "A4") {
       await page.getByRole("radio", { name: "Centimeters" }).click();

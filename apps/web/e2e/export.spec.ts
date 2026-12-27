@@ -574,7 +574,7 @@ test("with many photos, full quality is large enough to zoom in, and the usual s
 test("the picture for messages of a large poster is a JPEG of a few MB, and half the print is a choice of its own", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
-  await page.getByRole("radio", { name: "70 × 100 cm" }).click();
+  for (const name of ["Post 4:5", "70 × 100 cm"]) await page.getByRole("radio", { name }).click(); // A print keeps the direction.
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   const choice = (name: string) => dialog.getByRole("radio", { name });
@@ -656,8 +656,7 @@ test("Export says that a see-through background turns white in a JPEG, while JPE
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
-  await page.getByRole("radio", { name: "A3", exact: true }).click();
-  await page.getByRole("button", { name: "Turn" }).click();
+  await page.getByRole("radio", { name: "A3", exact: true }).click(); // It lies, as the collage does.
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText([/^4961 × 3508, /, /^9922 × 7016, /, /^2481 × 1754, /]); // The one for printing comes first.
@@ -2439,17 +2438,17 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await choices.first().click();
 
   await openFor("30 × 40 cm");
-  await expect(names).toHaveText(["For printing, 30 × 40 cm", "For a larger print, 60 × 80 cm", "Quick share, for messages"]);
-  await expect(checked).toHaveText("For printing, 30 × 40 cm");
+  await expect(names).toHaveText(["For printing, 40 × 30 cm", "For a larger print, 80 × 60 cm", "Quick share, for messages"]);
+  await expect(checked).toHaveText("For printing, 40 × 30 cm");
   await choices.first().press("ArrowDown");
-  await expect(checked).toHaveText("For a larger print, 60 × 80 cm");
-  await expect(note).toContainText("Prints 60 × 80 cm at 300 dpi");
+  await expect(checked).toHaveText("For a larger print, 80 × 60 cm");
+  await expect(note).toContainText("Prints 80 × 60 cm at 300 dpi");
 
   await openFor("Photo 3:2");
   await expect(names).toHaveText(["Quick share, for messages", "Full quality, to post or keep", "Large print"]);
   await expect(checked).toHaveText("Quick share, for messages");
   await openFor("A3");
-  await expect(checked).toHaveText("For a larger print, 59.4 × 84 cm");
+  await expect(checked).toHaveText("For a larger print, 84 × 59.4 cm");
 });
 
 for (const width of [390, 1280]) {
