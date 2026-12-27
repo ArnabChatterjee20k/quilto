@@ -1023,7 +1023,7 @@ const exporting = createExporting({
     const { choices } = editing;
     return Array.from({ length: pageCount(choices) }, (_, index) => {
       const page = choicesOfPage(choices, index);
-      return { number: index + 1, isOpen: index === openPageIndex(choices), isEmpty: isPageEmpty(page), textsForName: textsOf(page), prepare: () => pagePictures.prepare(page, placesOfPage(choices, index), backgroundPictures.originalOf(page.background)) };
+      return { number: index + 1, isOpen: index === openPageIndex(choices), isEmpty: isPageEmpty(page), textsForName: textsOf(page), photoIds: page.photoIds, prepare: () => pagePictures.prepare(page, placesOfPage(choices, index), backgroundPictures.originalOf(page.background)) };
     });
   },
   asFile: () => keeping.packed(),
@@ -1066,6 +1066,14 @@ const exporting = createExporting({
   showSoftPhotos(choice) {
     smallFor = choice;
     smallPhotos.start();
+  },
+  showPrintSizes() {
+    showSizes();
+    const heading = element("sizes-to-print");
+    requestAnimationFrame(() => { // A section that opens is brought to its top first.
+      heading.scrollIntoView({ block: "start" });
+      (heading.nextElementSibling as HTMLElement).focus({ preventScroll: true });
+    });
   },
   pickText(id) {
     picking.unpick();

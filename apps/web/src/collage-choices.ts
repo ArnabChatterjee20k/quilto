@@ -204,6 +204,8 @@ const sheets: Readonly<Record<string, CanvasSize>> = {
   "A5 portrait": { width: 14.8, height: 21 },
   "A5 landscape": { width: 21, height: 14.8 },
 };
+/** Such as "A4" or "10 × 15 cm". */
+export const uprightPapers = Object.entries(sheets).filter(([, { width, height }]) => width < height).map(([name, sheet]) => ({ name: name.replace(/^(A\d) .*/, "$1"), sheet }));
 /** An older Quilto doesn't know these names, so they are kept as the person's own size. */
 const laterNames = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
 /** What people also call a size, below its name. With large letters, a line can break before the "×". */
