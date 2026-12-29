@@ -8,8 +8,8 @@ import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { hasHadNone, noteForYou, wasForYouOpen } from "./first-collage.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
-import { edgesOf, photoIdsOnPage, withoutEdges } from "./page-edges.ts";
-import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook, withoutThings } from "./collage-choices.ts";
+import { edgesOf, photoIdsOnPage, withComing, withoutEdges } from "./page-edges.ts";
+import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, withoutFormerLook, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
@@ -41,6 +41,7 @@ import { askForLying, hasPrints, lying as lyingCode } from "./lying-code.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
+import { textsOnPage } from "./things-across.ts";
 import { createTitleOffer } from "./title-offer.ts";
 import type { TitleCommands } from "./title-offer.ts";
 import { withTitlesFollowing } from "./title-strip.ts";
@@ -883,7 +884,7 @@ export function createPresetStrip(
         asksForLying = true;
         continue;
       }
-      const texts = textsOf(choices);
+      const texts = textsOnPage(choices);
       const { lightAndShadow: light } = choices;
       const shade = light && shadeSheet(light.kind);
       if (light && !shade) void loadSmallShade(light.kind).then(() => {
@@ -914,7 +915,7 @@ export function createPresetStrip(
       preview.hasPicture = true;
       preview.isOnSurface = background.kind === "surface";
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(drawn, choices);
+      const placed = isArranged ? withComing(placeTiles(freeform.arrangement, collage.canvas), shown, sample) : places.place(drawn, choices);
       drawAndRead(isNear, collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {

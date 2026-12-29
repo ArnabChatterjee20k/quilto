@@ -3073,7 +3073,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   display: grid;
   min-height: 480px; /* Also before its code is there, so that nothing moves when it comes. */
   align-content: start;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 
   & button {
