@@ -3,7 +3,7 @@ import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@qui
 import { hasPrints, lying } from "./lying-code.ts";
 import { insideOf, paperUnder, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { edgesOf, placedWithEdges, sideRoomOf, withoutEdges } from "./page-edges.ts";
+import { edgesOfLayout, placedWithEdges, sideRoomOf, withoutEdges } from "./page-edges.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
 
@@ -98,7 +98,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
     },
     toKeep(all, choices) {
       const photos = withoutEdges(all, choices);
-      const count = choices.photoIds.length - (edgesOf(choices).right ? 1 : 0);
+      const count = choices.photoIds.length - (edgesOfLayout(choices).right ? 1 : 0);
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
       const common = () => {
         const titleRoom = titlesIn(choices)?.room, paper = paperUnder(choices);

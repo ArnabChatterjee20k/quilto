@@ -3006,7 +3006,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   }
 }
 
-:is(#pages-hint, #page-plan) {
+:is(#pages-hint, #page-plan, #carousel-hint) {
   margin: 0;
   color: var(--quiet);
   font-size: 0.875rem;
@@ -3037,6 +3037,47 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     text-align: center;
+  }
+}
+
+#carousel-title-row {
+  display: grid;
+  gap: 6px;
+
+  & input {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+#carousel-designs {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+
+  & button {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 0.875rem;
+    text-align: start;
+  }
+
+  & canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 12 / 5;
+    border-radius: 8px;
+    background: var(--tile);
+    object-fit: cover;
+  }
+
+  & button:disabled canvas {
+    opacity: 0.45;
   }
 }
 
@@ -5105,6 +5146,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#carousel-title,
 #collage-frame-words-part input,
 #shape-words,
 #sticker-words {

@@ -1,6 +1,6 @@
 import { isSame } from "@quilto/engine";
 import { pageAmongOf } from "./background-across.ts";
-import { edgesOf, hasOthers, hasEdges } from "./page-edges.ts";
+import { edgesOf, hasOthers, hangsOver, hasEdges } from "./page-edges.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
@@ -52,8 +52,8 @@ interface ShownPictures {
 }
 
 /** Everything in it counts, so that nothing is forgotten. What is the same object is the same, only `usuals` are made anew for each page. */
-const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || key === "pageAmong" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
-  && isSame(edgesOf(one), edgesOf(other)) && isSame(pageAmongOf(one), pageAmongOf(other));
+const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || key === "pageAmong" || key === "fromBeside" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
+  && isSame(edgesOf(one), edgesOf(other)) && isSame(pageAmongOf(one), pageAmongOf(other)) && isSame(one.fromBeside, other.fromBeside);
 
 /** `choicesNow` has the choices with everything that a page needs when it isn't open any more. */
 export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, removePage: (index: number) => void, announce: (text: string) => void): PageStrip {
@@ -243,6 +243,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const next = choices.pages?.after[0];
     const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
+      : hangsOver(choices, picked!) ? next.isFreeform && next.arrangement ? "" : "Photos go on when the next page is in Freeform too"
       : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : !hasOthers(choices, picked) ? "Photos go on to the next page when this one has others too" : !hasOthers(next, next.goesOver?.photoId) ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
       : choices.goesOver?.photoId !== picked ? reasonOfFace(pictures.pageOfCutFace(picked!)) : "";
     continueButton.hidden = !isPossible || reason !== "";

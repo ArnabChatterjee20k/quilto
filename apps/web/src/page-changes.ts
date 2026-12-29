@@ -143,7 +143,7 @@ export function withPageLess(choices: CollageChoices, takenAt: TakenAt): Collage
 }
 
 /** What stays with a page that is put aside. The rest is in what shows, so that nothing of it is there twice or comes back after it was taken away. */
-const putAside = (page: Page, i: number): Page => ({ ...page, crops: {}, ownAdjustments: {}, captions: {}, ...(i === 0 && { texts: [], stickers: [] }) });
+export const putAside = (page: Page, i: number): Page => ({ ...page, crops: {}, ownAdjustments: {}, captions: {}, ...(i === 0 && { texts: [], stickers: [] }) });
 
 /** The same page with these photos, whichever came or went since. */
 function withPhotosNow(choices: CollageChoices, page: Page, photoIds: readonly string[], own: Belongings): Page {
@@ -187,16 +187,16 @@ export function withSeveralPages(choices: CollageChoices, count: number, takenAt
 }
 
 /** What goes along with a photo to another page. A swapped place or the shape of a replaced photo only means something on its old one. */
-type Belongings = Pick<Page, "crops" | "ownAdjustments" | "captions" | "lockedPhotoIds">;
+export type Belongings = Pick<Page, "crops" | "ownAdjustments" | "captions" | "lockedPhotoIds">;
 
-function joined(pages: readonly Belongings[]): Belongings {
+export function joined(pages: readonly Belongings[]): Belongings {
   return {
     crops: Object.assign({}, ...pages.map(({ crops }) => crops)), ownAdjustments: Object.assign({}, ...pages.map(({ ownAdjustments }) => ownAdjustments)),
     captions: Object.assign({}, ...pages.map(({ captions }) => captions)), lockedPhotoIds: pages.flatMap(({ lockedPhotoIds }) => lockedPhotoIds),
   };
 }
 
-function belongingsOf({ crops, ownAdjustments, captions, lockedPhotoIds }: Belongings, photoIds: readonly string[]): Belongings {
+export function belongingsOf({ crops, ownAdjustments, captions, lockedPhotoIds }: Belongings, photoIds: readonly string[]): Belongings {
   const wanted = new Set(photoIds);
   const those = <Value>(entries: Readonly<Record<string, Value>>) => Object.fromEntries(photoIds.flatMap((id) => (Object.hasOwn(entries, id) ? [[id, entries[id]!]] : [])));
   return { crops: those(crops), ownAdjustments: those(ownAdjustments), captions: those(captions), lockedPhotoIds: lockedPhotoIds.filter((id) => wanted.has(id)) };
@@ -228,11 +228,20 @@ function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
   });
 }
 
+/** In Freeform a photo that hung over the right edge is moved to the left until it is all on its page. */
+function withPhotoInside({ isFreeform, arrangement }: Pick<Page, "isFreeform" | "arrangement">, photoId: string): Partial<Page> {
+  if (!isFreeform || !arrangement) return {};
+  const inside = (width: number) => Math.max(0, arrangement.width * 0.47 - width / 2);
+  return { arrangement: { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === photoId && tile.x > inside(tile.width) ? { ...tile, x: inside(tile.width) } : tile)) } };
+}
+
 /** The photo goes over to the next page from now on, or no photo does. */
-export const withPhotoOver = (choices: CollageChoices, goesOver: CollageChoices["goesOver"]): CollageChoices => ({ ...choices, goesOver });
+export const withPhotoOver = (choices: CollageChoices, goesOver: CollageChoices["goesOver"]): CollageChoices =>
+  ({ ...choices, ...(!goesOver && choices.goesOver && withPhotoInside(choices, choices.goesOver.photoId)), goesOver });
 
 /** No photo goes over from the page at `index` any more. */
 export function withoutPhotoOver(choices: CollageChoices, index: number): CollageChoices {
   const all = pagesOf(choices);
-  return withPages(choices, all.with(index, { ...all[index]!, goesOver: null }), openPageIndex(choices));
+  const page = all[index]!;
+  return withPages(choices, all.with(index, { ...page, ...(page.goesOver && withPhotoInside(page, page.goesOver.photoId)), goesOver: null }), openPageIndex(choices));
 }
