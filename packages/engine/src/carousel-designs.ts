@@ -1,4 +1,4 @@
-import { beside, centered, facing, moments, path, pile, quiet, upsideDown, wall, whole, wide } from "./carousel-compositions.ts";
+import { beside, centered, facing, moments, path, pile, quiet, song, upsideDown, wall, whole, wide } from "./carousel-compositions.ts";
 import type { Composition, CompositionPlace, Taste } from "./carousel-compositions.ts";
 import { surfaceColors } from "./background.ts";
 import type { Background, Color } from "./background.ts";
@@ -68,9 +68,12 @@ const shadow = (strength: number, softness: number, distance: number): PhotoStyl
 
 /** In the order they are offered: neighbors look different. */
 export const carouselDesigns: readonly CarouselDesign[] = [
+  { id: "love-song", name: "Love song", moods: ["Love", "Calm"], way: song, background: { kind: "linear-gradient", angle: 180, stops: [{ position: 0, color: colorFromHex("#f7f4ef") }, { position: 1, color: colorFromHex("#f5ecd6") }], grain: 0.1 }, photoStyle: {}, corners: 0,
+    title: { font: "dancing-script", color: colorFromHex("#4a3b22"), size: 0.46 },
+    things: [thing("sunflower", 0.2, 10, "#f2a51f"), thing("daisy", 0.27, -12), thing("sunflower", 0.25, 24, "#e9772b"), thing("leaf", 0.1, 30, "#7a5a3c")] },
   { id: "daisies", name: "Daisies", moods: ["Love", "Travel"], way: beside, background: solid("#f6f0e4", 0.12), photoStyle: {}, corners: 0,
     title: { font: "dancing-script", color: colorFromHex("#4b3a24"), size: 0.4 },
-    things: [thing("sunflower", 0.24, 12), thing("sunflower", 0.2, -14, "#f3ead2"), thing("leaf", 0.15, 24, "#7d8f4e"), thing("sunflower", 0.17, 40, "#ef8a2c")] },
+    things: [thing("sunflower", 0.24, 12), thing("daisy", 0.21, -14), thing("leaf", 0.15, 24, "#7d8f4e"), thing("sunflower", 0.17, 40, "#ef8a2c")] },
   { id: "first-year", name: "First year", moods: ["Family"], way: moments, background: solid("#fdf2d5", 0.1), photoStyle: { frame: border(7, "#ffffff"), shadow: shadow(0.18, 22, 5) }, corners: 30,
     title: { font: "pacifico", color: colorFromHex("#d07a3a"), size: 0.31 }, things: [thing("star", 0.14, -10, "#f5b83d"), thing("balloon", 0.17, 8, "#7fb9d6"), thing("cloud", 0.18, 0, "#ffffff")] },
   { id: "heart-of-it", name: "Heart of it", moods: ["Love"], way: centered, background: solid("#f3dfd8", 0.12), photoStyle: { shadow: shadow(0.24, 26, 7) }, corners: 0,
@@ -322,7 +325,10 @@ function composeCarousel(design: CarouselDesign, taste: Taste, photos: readonly 
       if (isOver) slide.goesOver = onSlide[0]!.photoId;
     });
     if (design.things.length === 0) return;
-    for (const [x, y] of composition.things) things.push({ slide: first + (x > 1 ? 1 : 0), x: x > 1 ? x - 1 : x, y, thing: design.things[things.length % design.things.length]! });
+    for (const [x, y, size, which = things.length] of composition.things) {
+      const thing = design.things[which % design.things.length]!;
+      things.push({ slide: first + (x > 1 ? 1 : 0), x: x > 1 ? x - 1 : x, y, thing: size ? { ...thing, size } : thing });
+    }
   });
   for (const slide of slides) {
     // What goes over is on top on both slides.

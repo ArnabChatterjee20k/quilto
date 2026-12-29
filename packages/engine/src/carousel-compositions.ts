@@ -13,8 +13,8 @@ export interface CompositionPlace {
 export interface Composition {
   /** The first ones are filled first. Of two slides, each has one of the first two, and these lead. At most one goes over the cut. */
   readonly places: readonly CompositionPlace[];
-  /** Where small things can lie: where photos meet. */
-  readonly things: readonly (readonly [x: number, y: number])[];
+  /** Where small things can lie: where photos meet. Some places want a size of their own, and one certain thing of the design. */
+  readonly things: readonly (readonly [x: number, y: number, size?: number, which?: number])[];
 }
 
 export interface Taste {
@@ -167,9 +167,27 @@ export const path: Taste = {
   closing: { places: [at(0.16, 0.18, 0.78, 0.64), at(0.08, 0.6, 0.42, 0.86), at(0.58, 0.67, 0.92, 0.91)], things: [[0.84, 0.3]] },
 };
 
+/** Told like a song: a portrait first, then the title between a strip of photos and a wide view, then many moments around one. Flowers hold it together. */
+export const song: Taste = {
+  says: "A portrait, a big title over a wide view, then the moments", each: 4.2,
+  opening: { places: [at(0.45, 0.13, 1, 1), at(0.02, 0.54, 0.55, 0.88), at(0.12, 0.35, 0.44, 0.535)], things: [[0.42, 0.3, 0.19, 0], [0.49, 0.92, 0.27, 1]] },
+  withTitle: {
+    places: [at(0.04, 0.1, 0.55, 0.34), at(1.45, 0.1, 1.94, 0.34), at(0, 0.74, 2, 1), at(1, 0.1, 1.45, 0.34), at(0.55, 0.1, 1, 0.34)],
+    title: { y: 0.54, height: 0.38 }, things: [[0, 0.73, 0.27, 2], [0.47, 0.76, 0.1, 3], [1.97, 0.42, 0.2, 0]],
+  },
+  spread: {
+    places: [at(0.31, 0.27, 0.73, 0.96), at(1.14, 0.36, 1.61, 0.8), at(0, 0.5, 0.36, 0.83), at(1.42, 0.06, 1.78, 0.37), at(0.68, 0.15, 0.95, 0.55), at(1.64, 0.47, 1.91, 0.73), at(0.09, 0.26, 0.39, 0.51), at(1.19, 0.19, 1.43, 0.41), at(0.7, 0.57, 0.97, 0.77), at(1.6, 0.77, 1.86, 0.94)],
+    things: [[0.22, 0.05, 0.27, 0], [0.7, 0.93, 0.2, 1], [0.6, 0.12, 0.08, 3], [1.93, 0.23, 0.25, 2], [1.47, 0.88, 0.27, 1], [1.88, 0.74, 0.1, 3]],
+  },
+  closing: {
+    places: [at(0.14, 0.36, 0.61, 0.8), at(0.42, 0.06, 0.78, 0.37), at(0.64, 0.47, 0.91, 0.73), at(0.19, 0.19, 0.43, 0.41), at(0.6, 0.77, 0.86, 0.94)],
+    things: [[0.93, 0.23, 0.25, 2], [0.47, 0.88, 0.27, 1], [0.88, 0.74, 0.1, 3]],
+  },
+};
+
 export function upsideDown(composition: Composition): Composition {
   return {
     places: composition.places.map(({ at: [left, top, right, bottom], angle, ...place }) => ({ ...place, at: [left, 1 - bottom, right, 1 - top], ...(angle && { angle: -angle }) })),
-    things: composition.things.map(([x, y]) => [x, 1 - y]),
+    things: composition.things.map(([x, y, ...rest]) => [x, 1 - y, ...rest]),
   };
 }

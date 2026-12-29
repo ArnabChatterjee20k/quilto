@@ -125,6 +125,14 @@ export const laterDrawings = {
   },
   shell: { name: "Shell", group: "seasons", color: "#f08a3c", box: [5.8, 13.5, 88.3, 80.5], parts: [fill("dark", polygon([[34, 78], [66, 78], [72, 94], [28, 94]], 4)), ...body(shell, 5), line("light", 4.5, "M50 80 V28 M43 78 L30 36 M57 78 L70 36 M36 74 L16 48 M64 74 L84 48")] },
   sunflower: { name: "Sunflower", group: "seasons", color: "#f6b032", box: [3, 3, 94, 94], parts: [fill("light", around(ellipse(50, 17, 8, 14), 12, 15)), fill("color", around(ellipse(50, 17, 8, 14), 12)), fill("dark", circle(50, 50, 21)), fill("light", `${around(circle(50, 38, 2.2), 6)} ${circle(50, 50, 2.2)}`)] },
+  // Its petals stay white, and its color is that of the middle.
+  daisy: {
+    name: "Daisy", group: "seasons", color: "#f0a02c", box: [3, 3, 94, 94], parts: [
+      { tone: "white", path: around(ellipse(50, 18, 5.4, 15), 16, 11.25) }, { tone: "black", opacity: 0.16, path: around(ellipse(50, 18, 5.4, 15), 16, 11.25) },
+      { tone: "white", path: around(ellipse(50, 18, 6.2, 15), 16) }, { tone: "black", opacity: 0.1, path: around(ellipse(50, 29, 1, 9), 16) },
+      { tone: "black", opacity: 0.14, path: circle(50, 51, 15.5) }, fill("dark", circle(50, 50, 14.5)), fill("color", circle(49.4, 49.2, 12.8)), fill("light", `${around(circle(50, 42.5, 1.3), 8)} ${around(circle(50, 46.5, 1.2), 5)}`),
+    ],
+  },
 
   bauble: { name: "Bauble", group: "holidays", color: "#ee5a63", box: [14, 0.8, 72, 95.3], parts: [line("dark", 4.5, circle(50, 9, 6)), fill("dark", box(40, 14, 20, 14, 3)), ...body(circle(50, 60, 36), 7), fill("light", both(circle(50, 60, 36), "M0 52 L14 60 L26 50 L38 60 L50 50 L62 60 L74 50 L86 60 L100 52 V64 L86 72 L74 62 L62 72 L50 62 L38 72 L26 62 L14 72 L0 64 Z")), line("light", 5, "M27 41 C31 35 36 32 41 31")] },
   "candy-cane": { name: "Candy cane", group: "holidays", color: "#ee5a63", box: [27, 5.5, 60, 93.5], parts: [fill("light", cane), fill("color", both(cane, [strip([20, 92], [52, 76], 9), strip([20, 70], [52, 54], 9), strip([20, 48], [52, 32], 9), strip([28, 8], [50, 28], 9), strip([60, 0], [58, 26], 9), strip([92, 14], [66, 30], 9), strip([92, 46], [62, 36], 8)].join(" ")))] },

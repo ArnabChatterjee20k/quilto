@@ -77,6 +77,7 @@ export const shapes = {
   "ladybird": { name: "Ladybird", group: "seasons", color: "#ee5a63", box: [-0.2, 3.8, 100.5, 93.8], isLater: true },
   "shell": { name: "Shell", group: "seasons", color: "#f08a3c", box: [5.8, 13.5, 88.3, 80.5], isLater: true },
   "sunflower": { name: "Sunflower", group: "seasons", color: "#f6b032", box: [3, 3, 94, 94], isLater: true },
+  "daisy": { name: "Daisy", group: "seasons", color: "#f0a02c", box: [3, 3, 94, 94], isLater: true },
   "bauble": { name: "Bauble", group: "holidays", color: "#ee5a63", box: [14, 0.8, 72, 95.3], isLater: true },
   "candy-cane": { name: "Candy cane", group: "holidays", color: "#ee5a63", box: [27, 5.5, 60, 93.5], isLater: true },
   "christmas-stocking": { name: "Stocking", group: "holidays", color: "#ee5a63", box: [11.4, 6, 66.6, 88.8], isLater: true },
