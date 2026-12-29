@@ -5316,7 +5316,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
 
   @media (height < 960px) {
     aside > details > summary {
-      min-height: max(40px, 2.5rem);
+      min-height: max(37px, 2.3125rem);
     }
   }
 
