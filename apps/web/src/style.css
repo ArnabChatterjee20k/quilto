@@ -3078,6 +3078,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
   & button {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     width: 100%;
     height: auto;
@@ -3086,6 +3087,8 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     background: none;
     font-size: 0.875rem;
     text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   & small {
