@@ -2567,7 +2567,7 @@ test("another size leaves no text on another, also one that was put somewhere, a
 });
 
 test("texts without room for all get smaller together, and where they could hardly be read, the smaller ones are in front and a line says so", async ({ page }) => {
-  test.slow();
+  test.setTimeout(100_000); // It loads the page twice and measures each text five times.
   const all = ["We wish you a day full of sun, cake and good friends around you", "12 June", "Come to the garden at three, and bring a chair and warm clothes"];
   const resize = async (name: string) => {
     if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
