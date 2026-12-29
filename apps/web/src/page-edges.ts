@@ -160,3 +160,17 @@ export const placedWithEdges = (photos: readonly Photo[], choices: CollageChoice
 
 /** A photo goes over from this page or to it, so both have to be saved at the same scale. */
 export const isJoined = (choices: CollageChoices): boolean => hasPhotoAtEdge(choices) || (choices.areThingsAcross && (choices.pages !== null || choices.fromBeside !== undefined)) || (pageAmongOf(choices) !== undefined && showsAcross(choices));
+
+/** In Freeform a photo that hung over the right edge is moved to the left until it is all on its page. */
+export function withPhotoInside({ isFreeform, arrangement }: Pick<Page, "isFreeform" | "arrangement">, photoId: string): Partial<Page> {
+  if (!isFreeform || !arrangement) return {};
+  const inside = (width: number) => Math.max(0, arrangement.width * 0.47 - width / 2);
+  return { arrangement: { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === photoId && tile.x > inside(tile.width) ? { ...tile, x: inside(tile.width) } : tile)) } };
+}
+
+/** The page before doesn't keep half a photo when the open one has a layout from now on, which has no place for the other half. */
+export function withoutHalfBefore(next: CollageChoices, before: CollageChoices): CollageChoices {
+  const page = next.pages?.before.at(-1);
+  if (next.isFreeform || !before.isFreeform || next.pageId !== before.pageId || !page?.goesOver || !hangsOver(page, page.goesOver.photoId)) return next;
+  return { ...next, pages: { ...next.pages!, before: next.pages!.before.with(-1, { ...page, ...withPhotoInside(page, page.goesOver.photoId), goesOver: null }) } };
+}

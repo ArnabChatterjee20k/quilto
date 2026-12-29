@@ -1,7 +1,7 @@
 import { coverCrop } from "@quilto/engine";
 import type { Thumbnail } from "@quilto/engine";
-import { carouselDesigns } from "@quilto/engine/carousel";
-import type { CarouselDesign } from "@quilto/engine/carousel";
+import { carouselDesigns, carouselMoods } from "@quilto/engine/carousel";
+import type { CarouselDesign, CarouselMood } from "@quilto/engine/carousel";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { titleOfCarousel, withCarousel } from "./carousel.ts";
 import type { KnownForCarousel } from "./carousel.ts";
@@ -66,11 +66,33 @@ export function createCarouselPanel(editing: Editing, collage: CollageForCarouse
     button.type = "button";
     picture.ariaHidden = "true";
     name.textContent = design.name;
-    button.append(picture, name);
+    const says = document.createElement("small");
+    says.id = `carousel-${design.id}-says`;
+    says.textContent = design.way.says;
+    button.ariaLabel = design.name;
+    button.setAttribute("aria-describedby", says.id);
+    button.append(picture, name, says);
     button.addEventListener("click", () => void choose(design));
     return { design, button, picture };
   });
   list.append(...buttons.map(({ button }) => button));
+
+  let mood: CarouselMood | undefined;
+  const moodButtons = [undefined, ...carouselMoods].map((each) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = each ?? "All";
+    button.ariaPressed = `${each === mood}`;
+    button.addEventListener("click", () => {
+      mood = each;
+      for (const { button, each } of moodButtons) button.ariaPressed = `${each === mood}`;
+      for (const { button, design } of buttons) button.hidden = mood !== undefined && !design.moods.includes(mood);
+      drawnFor = []; // Those that were hidden have no picture yet.
+      show(editing.choices);
+    });
+    return { button, each };
+  });
+  element("carousel-moods").append(...moodButtons.map(({ button }) => button));
 
   const hasPhotos = (choices: CollageChoices) => photoIdsOfAllPages(choices).length > 1;
 
@@ -98,7 +120,7 @@ export function createCarouselPanel(editing: Editing, collage: CollageForCarouse
   function show(choices: CollageChoices): void {
     const isPossible = hasPhotos(choices) && !collage.isImporting;
     for (const { button } of buttons) if (button.disabled === isPossible) button.disabled = !isPossible;
-    setText(hint, hasPhotos(choices) ? "Slides that belong together. Photos and the title go on from one to the next." : "Add at least 2 photos to make a carousel.");
+    setText(hint, hasPhotos(choices) ? choices.areThingsAcross && choices.pages ? "Added photos since? Choose a design again, and all of them get a place." : "Slides that belong together. Photos and the title go on from one to the next." : "Add at least 2 photos to make a carousel.");
     if (!section.open || !isPossible) return;
     const words = titleOfCarousel(choices);
     if (words && title.value === "" && document.activeElement !== title) title.value = words.replaceAll("\n", " ");
@@ -115,6 +137,7 @@ export function createCarouselPanel(editing: Editing, collage: CollageForCarouse
     for (const preview of buttons) {
       await new Promise((resolve) => setTimeout(resolve));
       if (now !== round || !section.open) return;
+      if (preview.button.hidden) continue;
       await drawPreview(preview, () => now === round).catch(() => {}); // Its name still says which one it is.
     }
   }

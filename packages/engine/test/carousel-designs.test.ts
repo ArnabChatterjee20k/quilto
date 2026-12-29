@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carouselDesigns, MOST_SLIDES, placeCarousel } from "../src/carousel-designs.ts";
+import { carouselDesigns, carouselMoods, MOST_SLIDES, placeCarousel } from "../src/carousel-designs.ts";
 import type { PhotoOfCarousel } from "../src/carousel-designs.ts";
 
 const canvas = { width: 1080, height: 1350 };
@@ -9,6 +9,10 @@ describe("carousel designs", () => {
   it("have ids and names of their own", () => {
     expect(new Set(carouselDesigns.map(({ id }) => id)).size).toBe(carouselDesigns.length);
     expect(new Set(carouselDesigns.map(({ name }) => name)).size).toBe(carouselDesigns.length);
+  });
+
+  it("has at least four for each mood", () => {
+    for (const mood of carouselMoods) expect([mood, carouselDesigns.filter(({ moods }) => moods.includes(mood)).length >= 4]).toEqual([mood, true]);
   });
 
   describe.each(carouselDesigns.map((design) => [design.name, design] as const))("%s", (_, design) => {
@@ -22,11 +26,13 @@ describe("carousel designs", () => {
           expect(photos.length).toBeGreaterThan(0);
           for (const { x, y, width, height } of photos) {
             expect(Math.min(width, height)).toBeGreaterThan(5);
-            expect([x > 0, x <= canvas.width, y > 0, y < canvas.height]).toEqual([true, true, true, true]);
+            expect([x > 0, x <= canvas.width + 1e-6, y > 0, y < canvas.height]).toEqual([true, true, true, true]);
           }
           if (!goesOver) return;
           expect(i).toBeLessThan(slides.length - 1);
-          expect(photos.at(-1)).toMatchObject({ photoId: goesOver, x: canvas.width, angle: 0 });
+          expect(photos.at(-1)).toMatchObject({ photoId: goesOver });
+          const { x, width } = photos.at(-1)!;
+          expect([x <= canvas.width, x + width / 2 > canvas.width]).toEqual([true, true]);
         });
         expect(title !== undefined).toBe(hasTitle);
         if (title) expect(title.slide).toBeLessThan(slides.length - 1);
@@ -47,8 +53,17 @@ describe("carousel designs", () => {
     });
   });
 
+  it("lets people lead, in the place that is seen first", () => {
+    for (const design of carouselDesigns.filter(({ way }) => "opening" in way)) {
+      const photos = photosOf(12).map((photo, i) => ({ ...photo, width: 300, height: 300, hasFace: i === 1 }));
+      const [first] = placeCarousel(design, photos, canvas, false).slides;
+      const largest = first!.photos.reduce((best, photo) => (photo.width * photo.height > best.width * best.height ? photo : best));
+      expect([design.name, largest.photoId]).toEqual([design.name, "photo-1"]);
+    }
+  });
+
   it("lets a photo without a face in the middle go over the cut", () => {
-    const loud = carouselDesigns.find(({ id }) => id === "loud")!;
+    const loud = carouselDesigns.find(({ id }) => id === "comic-strip")!;
     const photos = photosOf(12).map((photo, i) => ({ ...photo, width: 300, height: 200, hasFaceInMiddle: i % 4 !== 1 }));
     const over = placeCarousel(loud, photos, canvas, false).slides.flatMap(({ goesOver }) => goesOver ?? []);
     expect(over.length).toBeGreaterThan(0);

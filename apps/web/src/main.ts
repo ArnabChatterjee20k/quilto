@@ -2638,16 +2638,16 @@ function indexAt({ x, y }: Point): number | undefined {
   const { canvas } = collageNow();
   if (outsideShape()({ x, y }) > NEAR_PHOTO) return undefined;
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : null;
+  // One that comes over from the page before is over the others, and in no arrangement of this one.
+  if (arrangement && hasComingPhoto()) {
+    const last = drawn.ids.length - 1;
+    if (photoIndexAt(drawn.placements.subarray(last * 4), view, { x, y }, drawn.angles.subarray(last), drawn.outline) === 0) return last;
+  }
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
     const index = arrangement ? drawn.indexes.get(tileAt(arrangement, canvas, view, at) ?? "") ?? -1 : photoIndexAt(drawn.placements, view, at, drawn.angles, drawn.outline);
     if (index >= 0 && index < drawn.ids.length) return index;
-  }
-  // One that comes over from the page before is in no arrangement of this one.
-  if (arrangement && hasComingPhoto()) {
-    const last = drawn.ids.length - 1;
-    if (photoIndexAt(drawn.placements.subarray(last * 4), view, { x, y }, drawn.angles.subarray(last), drawn.outline) === 0) return last;
   }
   return undefined;
 }

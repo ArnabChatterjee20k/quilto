@@ -5,13 +5,9 @@ import type { CarouselDesign, PlacedCarousel } from "@quilto/engine/carousel";
 import { colorOf } from "./background-choices.ts";
 import { canvasOf, inLookOf, ownOf, photoIdsOfAllPages, startingChoices } from "./collage-choices.ts";
 import type { ChosenSize, CollageChoices, Page } from "./collage-choices.ts";
-import { belongingsOf, joined, putAside } from "./page-changes.ts";
+import { belongingsOf, FROM_DESIGN, isFromDesign, joined, putAside } from "./page-changes.ts";
 import { pagesOf, withPages } from "./pages.ts";
 import { textFit } from "./text-drawing.ts";
-
-/** What a design brought has an id with this in front, so that the next one takes it away again. */
-const FROM_DESIGN = "carousel-";
-const isFromDesign = ({ id }: { readonly id: string }) => id.startsWith(FROM_DESIGN);
 
 /** What people swipe through. Other sizes become a post. */
 const SIZES_TO_SWIPE = ["Post 4:5", "Square", "Story 9:16", "Post 5:4"];
@@ -28,12 +24,17 @@ const usualPhoto = { width: 3, height: 2 };
 /** A face this close to the middle would be cut in most crops. */
 const NEAR_MIDDLE = 0.06;
 
+const numberOf = (photoId: string) => Number(/\d+/.exec(photoId)?.[0] ?? 0);
+
 export function photosFor(choices: CollageChoices, { photoOf, facesOf, takenAt }: KnownForCarousel) {
-  const ids = photoIdsOfAllPages(choices), times = ids.map(takenAt);
-  const inOrder = times.every((time) => time !== undefined) ? ids.map((id, i) => ({ id, time: times[i]! })).toSorted((a, b) => a.time - b.time).map(({ id }) => id) : ids;
-  return inOrder.map((id) => {
+  // As they were added, because every design puts them in another order. One without a date stays behind the one that was added before it.
+  const ids = photoIdsOfAllPages(choices).toSorted((one, other) => numberOf(one) - numberOf(other));
+  let last = -Infinity;
+  const times = new Map(ids.map((id) => [id, (last = takenAt(id) ?? last)]));
+  return ids.toSorted((one, other) => (times.get(one) === times.get(other) ? 0 : times.get(one)! - times.get(other)!)).map((id) => {
     const { width, height } = photoOf(id) ?? usualPhoto;
-    return { id, width, height, hasFaceInMiddle: (facesOf(id) ?? []).some((face) => face.x - NEAR_MIDDLE < 0.5 && face.x + face.width + NEAR_MIDDLE > 0.5) };
+    const faces = facesOf(id) ?? [];
+    return { id, width, height, hasFace: faces.length > 0, hasFaceInMiddle: faces.some((face) => face.x - NEAR_MIDDLE < 0.5 && face.x + face.width + NEAR_MIDDLE > 0.5) };
   });
 }
 
@@ -89,7 +90,9 @@ function titleOn(slide: number, { title }: PlacedCarousel, { title: look }: Caro
   const best = fitted[1]!.size > fitted[0]!.size * 1.1 ? fitted[1]! : fitted[0]!;
   return [{
     id: `${FROM_DESIGN}${crypto.randomUUID()}`, words: best.words, x: 1, y: title.y, width: textLimits.maxWidth, size: clamp(best.size, textLimits.minSize, textLimits.maxSize), angle: 0,
-    font, color, align: "center", backing, followsBackground: false,
+    font, color, align: "center", backing,
+    // With an outline it can be read on everything. Without, it gets another color on a background like its own.
+    ...(backing.kind === "none" ? { followsBackground: true, hasUsualColor: true as const } : { followsBackground: false }),
   }];
 }
 

@@ -75,8 +75,8 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     // Before pages are switched on, nothing says anything about dates.
     const pages = pageCount(choices);
     if (isInSight && pages > 1) dates.find(photosNow());
+    switcher.disabled = photoCount === 0; // Before its value, which it doesn't take while it is disabled.
     if (switcher.value !== (pages > 1 ? "several" : "one")) switcher.value = pages > 1 ? "several" : "one";
-    switcher.disabled = photoCount === 0;
     const isArranged = pages > 1 && !dates.isReading && arePagesArranged(choices, takenAt);
     const isByDate = canSpreadByDate(photosNow().map(takenAt));
     setText(element("page-count").firstElementChild!, `${pages}`);

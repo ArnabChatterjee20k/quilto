@@ -97,3 +97,31 @@ test("on a phone the designs are in Settings, and two photos are enough", async 
   await choose(page, "Comic strip", "Hi");
   await expect(pagesOf(page)).toHaveCount(2);
 });
+
+test("the title goes on on the screen too, and One page has nothing of the slides", async ({ page }) => {
+  await start(page, [5, 5, 5]);
+  await openCarousel(page);
+  await choose(page, "Front page", "WWWWWWW");
+  await pagesOf(page).nth(2).click();
+  await expect(page.locator("#photo-count")).toContainText("Page 3");
+  const letters = () => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => (canvas.hidden ? 0 : canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.reduce((count, value, i) => count + (i % 4 === 3 && value > 200 ? 1 : 0), 0)));
+  await expect.poll(letters).toBeGreaterThan(500);
+  await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#pages-section")!.open = true));
+  // Pages were made elsewhere, before this section was opened for the first time.
+  await page.locator("#pages-switch").getByRole("radio", { name: "One page" }).click();
+  await expect(pagesOf(page).first()).toBeHidden();
+  await expect.poll(letters).toBe(0);
+  await page.locator("#pages-switch").getByRole("radio", { name: "Several pages" }).click();
+  await expect(pagesOf(page)).toHaveCount(4);
+});
+
+test("moods show the designs that suit them", async ({ page }) => {
+  await start(page, [4, 4]);
+  await openCarousel(page);
+  const moods = page.locator("#carousel-moods");
+  await moods.getByRole("button", { name: "Love" }).click();
+  await expect(design(page, "Just us")).toBeVisible();
+  await expect(design(page, "Loud")).toBeHidden();
+  await moods.getByRole("button", { name: "All" }).click();
+  await expect(design(page, "Loud")).toBeVisible();
+});

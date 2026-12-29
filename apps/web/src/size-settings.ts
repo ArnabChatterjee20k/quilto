@@ -41,7 +41,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const [layoutSection, adjustSection, pagesSection] = [element("layout-section"), element("adjust-section"), element("pages-section")];
   const usualNext = adjustSection.nextElementSibling!;
   const putInPlace = () => {
-    const those = [pagesSection, section, adjustSection];
+    const those = [pagesSection, element("carousel-section"), section, adjustSection];
     // What moves loses the focus, and a number that is being typed. So where one of them is in use, the other part moves.
     if (!those.some((one) => one.contains(document.activeElement))) for (const one of those) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
     else if (phone.matches) adjustSection.after(layoutSection);
