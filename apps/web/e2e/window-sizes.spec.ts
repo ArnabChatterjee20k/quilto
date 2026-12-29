@@ -29,7 +29,7 @@ for (const [width, height] of [[683, 680], [800, 600], [960, 540], [640, 720], [
       if (name) await tabs.getByRole("radio", { name }).click();
       expect((await page.locator("#stage").boundingBox())!.height, name).toBeGreaterThanOrEqual(height / 2);
     }
-    await expect(headings(page)).toHaveText([/^Pages|^Layout/, /./, /./, /./, /^Frames/, /^Light/, /^Background/, /^Filters/, /^Text/, /^Stickers/]);
+    await expect(headings(page)).toHaveText([/^Pages|^Layout/, /./, /./, /./, /./, /^Frames/, /^Light/, /^Background/, /^Filters/, /^Text/, /^Stickers/]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 

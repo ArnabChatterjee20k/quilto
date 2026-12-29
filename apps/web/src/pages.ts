@@ -2,6 +2,7 @@ import { inLookOf, ownOf } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import { edgesAt } from "./page-edges.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
+import { thingsFromBeside } from "./things-across.ts";
 
 /** More are neither made nor opened. */
 export const MOST_PAGES = 100;
@@ -23,6 +24,7 @@ export function choicesOfPage(choices: CollageChoices, index: number): CollageCh
   return {
     ...alone, ...((edges.left || edges.right) && { edges }),
     ...(choices.isBackgroundAcross && all.length > 1 && { pageAmong: { index, count: all.length } }),
+    ...(choices.areThingsAcross && all.length > 1 && { fromBeside: thingsFromBeside(index === openPageIndex(choices) ? choices : withPages(choices, all, index)) }),
   };
 }
 

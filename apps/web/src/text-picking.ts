@@ -14,6 +14,7 @@ import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStick
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
 import { isUnderText } from "./covered-sticker.ts";
+import { stickersOnPage, thingsFromBeside } from "./things-across.ts";
 import { drawTexts, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import type { PictureSize } from "./picture.ts";
@@ -1038,7 +1039,7 @@ export function createTextPicking(
   /** While their file can't be read, it asks again, because the connection can come back without a word. */
   function loadLaterStickers(): void {
     clearTimeout(askingAgain);
-    loadStickers(editing.choices.stickers).catch(async () => {
+    loadStickers(stickersOnPage(editing.choices)).catch(async () => {
       if (await hasNewVersion()) return; // The file is gone for good, and a message says what helps.
       clearTimeout(askingAgain);
       askingAgain = setTimeout(loadLaterStickers, ASK_AGAIN_MS);
@@ -1046,10 +1047,10 @@ export function createTextPicking(
   }
 
   function loadFonts(retries = false): void {
-    const { stickers } = editing.choices;
-    const texts = [...textsOf(editing.choices), ...wordsOnStickers(stickers)];
+    const stickers = stickersOnPage(editing.choices), beside = thingsFromBeside(editing.choices).texts;
+    const texts = [...textsOf(editing.choices), ...beside, ...wordsOnStickers(stickers)];
     const writable = withoutWordsYet();
-    fontsFor = [textsOf(editing.choices), stickers, draft, writable];
+    fontsFor = [textsOf(editing.choices), stickers, draft, writable, beside];
     loadLaterStickers();
     const all = [...texts, ...(draft ? [seen(draft)] : []), ...(writable ? [wordsPlaceholder] : [])];
     if (all.length === 0) return;
@@ -1076,17 +1077,18 @@ export function createTextPicking(
   function draw(view: View): void {
     // A photo that is being cropped is over everything.
     const texts = photos.isCropping ? noTexts : drawnTexts();
-    const stickers = photos.isCropping ? noStickers : editing.choices.stickers;
-    drawing.hidden = texts.length === 0 && stickers.length === 0 && !draft;
+    const stickers = photos.isCropping ? noStickers : stickersOnPage(editing.choices);
+    const beside = photos.isCropping ? noTexts : thingsFromBeside(editing.choices).texts;
+    drawing.hidden = texts.length === 0 && stickers.length === 0 && beside.length === 0 && !draft;
     if (drawing.hidden) {
       drawnFor = [];
       return;
     }
     // Only after a change, and not for every step of a drag.
     const writable = withoutWordsYet();
-    if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
+    if ([texts, stickers, draft, writable, beside].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
     const { width, height } = canvas;
-    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.collage, width, height, loadedFileCount(), hasLaterStickers()];
+    const needed = [texts, beside, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.collage, width, height, loadedFileCount(), hasLaterStickers()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
     if (drawing.width !== width) drawing.width = width;
@@ -1102,6 +1104,7 @@ export function createTextPicking(
       drawStickerWords(context, writable, { text: wordsPlaceholder.words, font: wordsPlaceholder.font }, shown.canvas, inPixels);
       context.globalAlpha = 1;
     }
+    drawTexts(context, beside, shown.canvas, inPixels);
     drawTexts(context, texts, shown.canvas, inPixels);
     context.globalAlpha = 0.6;
     if (draft) drawTexts(context, [seen(draft)], shown.canvas, inPixels);

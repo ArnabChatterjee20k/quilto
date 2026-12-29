@@ -1,3 +1,4 @@
+import { withoutHalfBefore } from "./page-edges.ts";
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Layout, Tile } from "@quilto/engine";
 import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos, withReadableCaptions, withThingsOnTheirGround, paperUnder } from "./collage-choices.ts";
@@ -65,7 +66,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       else {
         settle(changed);
         // A length without the look it came with is the person's own.
-        const next = placed(withAllTitlesFollowing(withReadableCaptions(withKeepLayout(withThingsOnTheirGround({
+        const next = withoutHalfBefore(placed(withAllTitlesFollowing(withReadableCaptions(withKeepLayout(withThingsOnTheirGround({
           ...history.current,
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
           ...("gap" in changed && history.current.collageFrame ? { margin: marginFor(history.current) } : {}), // Without the look, a frame doesn't make it smaller any more.
@@ -73,7 +74,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
           ...(history.current.fromLook.some((part) => part in changed) ? { fromLook: history.current.fromLook.filter((part) => !(part in changed)) } : {}), // It is the person's own now.
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
-        }, history.current, changed), history.current), history.current), history.current), history.current);
+        }, history.current, changed), history.current), history.current), history.current), history.current), history.current);
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;
@@ -225,7 +226,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameEntries(first.replacedShapes, second.replacedShapes)
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
-    && isSame(first.goesOver, second.goesOver) && first.isBackgroundAcross === second.isBackgroundAcross && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
+    && isSame(first.goesOver, second.goesOver) && first.isBackgroundAcross === second.isBackgroundAcross && first.areThingsAcross === second.areThingsAcross && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && isSame(first.matching, second.matching) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook) && isSamePages(first.pages, second.pages);
 }

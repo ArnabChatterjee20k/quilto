@@ -280,11 +280,11 @@ function builtIn(id: string, grain = 0): Background {
   return grain === 0 ? background : ({ ...background, grain } as Background);
 }
 
-function solid(hex: string, grain = 0): Background {
+export function solid(hex: string, grain = 0): Background {
   return { kind: "solid", color: colorFromHex(hex), grain };
 }
 
-function pattern(shape: PatternBackground["shape"], spacing: number, size: number, angle: number, shapeHex: string, hex: string, grain = 0): Background {
+export function pattern(shape: PatternBackground["shape"], spacing: number, size: number, angle: number, shapeHex: string, hex: string, grain = 0): Background {
   return { kind: "pattern", shape, spacing, size, angle, shapeColor: colorFromHex(shapeHex), color: colorFromHex(hex), grain };
 }
 
@@ -293,7 +293,7 @@ export function blurredPhoto(photoId: string): Background {
   return { kind: "photo", photoId, blur: 0.6, color: colorFromHex("#6b6b6b"), grain: 0 };
 }
 
-function colorFromHex(hex: string): Color {
+export function colorFromHex(hex: string): Color {
   const channel = (start: number) => parseInt(hex.slice(start, start + 2), 16) / 255;
   return [channel(1), channel(3), channel(5), 1];
 }

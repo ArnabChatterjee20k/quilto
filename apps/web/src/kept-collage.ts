@@ -267,7 +267,7 @@ class Unreadable extends Error {}
 type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
-const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "pageAmong">]-?: Reader<CollageChoices[Name]> } = {
+const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "pageAmong" | "fromBeside">]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
   matching: (value) => {
@@ -280,6 +280,7 @@ const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "page
     return { photoId: photoId(id), share: number(share, overCutLimits.min, overCutLimits.max) };
   },
   isBackgroundAcross: yesOrNo,
+  areThingsAcross: yesOrNo,
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],

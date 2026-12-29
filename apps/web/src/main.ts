@@ -69,6 +69,7 @@ import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } fr
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm, showsFaceWhole } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
+import type { CarouselPanel } from "./carousel-panel.ts";
 import type { PageSpreading } from "./page-spreading.ts";
 import type { PageStrip } from "./page-strip.ts";
 import { choicesOfPage, openPageIndex, pageCount, pagesOf, pageWithPhoto, placesOfPage } from "./pages.ts";
@@ -85,7 +86,10 @@ import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import type { KnownPhotos } from "./over-cut.ts";
-import { adjustmentsOnPage, captionOnPage, edgesOf, isJoined, photoIdsOnPage } from "./page-edges.ts";
+import { adjustmentsOnPage, captionOnPage, edgesOf, isJoined, photoIdsOnPage, withComing, withoutComing } from "./page-edges.ts";
+import { stickerFrame } from "./sticker-drawing.ts";
+import { textFrame } from "./text-drawing.ts";
+import { stickersOnPage, textsOnPage, thingsFromBeside } from "./things-across.ts";
 import type { PhotoAtEdge } from "./page-edges.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import type { PictureSize } from "./picture.ts";
@@ -601,6 +605,7 @@ function showChange(before: CollageChoices): void {
   noteOtherPage(before);
   pageStrip.show(choices);
   pageSpreading.show(choices);
+  carouselPanel?.show(choices);
   if (choices.background !== before.background) keepingNotes.noteBackground();
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
@@ -703,9 +708,18 @@ function photosNow(): readonly Photo[] {
   return inPlaces.photos;
 }
 
+let withoutTheComing: { readonly all: readonly Photo[]; readonly own: readonly Photo[] } | undefined;
+/** Without one that comes over from the page before in Freeform. The same list until something changes. */
+function ownPhotosNow(): readonly Photo[] {
+  const all = photosNow();
+  if (!edgesOf(editing.choices).left?.from) return all;
+  if (withoutTheComing?.all !== all) withoutTheComing = { all, own: withoutComing(all, editing.choices) };
+  return withoutTheComing.own;
+}
+
 const freeform = createFreeform(editing, layoutPlaces, {
   get photos() {
-    return photosNow();
+    return ownPhotosNow();
   },
   photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
   missingIn: (choices, arrangement) => missingIn(choices, arrangement),
@@ -817,9 +831,29 @@ const pageStrip = laterTool<PageStrip>(({ createPageStrip }) => createPageStrip(
     return isPressed || library.isImporting || layoutChanged || cropsChanged;
   },
 }, openPage, addPage, (index) => pageSpreading.removePage(index), announce), { show() {}, noteLooks() {}, showPicked() {} }, ["show", "showPicked"]);
-const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
+const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => {
+  pageSpreading.show(editing.choices);
+  carouselPanel?.show(editing.choices);
+});
 const pageSpreading = laterTool<PageSpreading>(({ createPageSpreading }) => createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), () => placesToKeep(editing.choices), showRemoved, announce),
   { show() {}, offer() {}, spread() {}, removePage() {}, isOffering: false, offered: undefined }, ["show", "offer"]);
+/** Only loaded when somebody opens its section. */
+let carouselPanel: CarouselPanel | undefined;
+const importCarousel = createLaterCode(() => import("./carousel-panel.ts"));
+const carouselSection = element<HTMLDetailsElement>("carousel-section");
+function loadCarousel(): void {
+  if (!carouselSection.open || carouselPanel) return;
+  importCarousel().then(({ createCarouselPanel }) => {
+    carouselPanel ??= createCarouselPanel(editing, {
+      photoOf: knownPhotos.photoOf, facesOf: library.facesOf, choicesNow: choicesToLeave, sampleOf: (id) => library.pictureOf(id)?.sample, noteNewPlaces: () => onLook("shuffle"),
+      get isImporting() {
+        return library.isImporting;
+      },
+    }, spreadingDates, backgroundPictures, announce);
+    carouselPanel.show(editing.choices);
+  }).catch(() => element("carousel-hint").textContent = "The designs couldn’t be loaded. Close and open this section to try again.");
+}
+onOpenOrClose(carouselSection, loadCarousel);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("filters"),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -862,6 +896,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   idAt,
   openPageOfPhoto(at) {
+    if (openPageOfThing(at)) return true;
     const index = indexAt(at), id = edgesOf(editing.choices).left?.photoId;
     if (index === undefined || id === undefined || drawn.ids[index] !== id) return false;
     openPage(openPageIndex(editing.choices) - 1);
@@ -1114,7 +1149,7 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
         const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
         return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
       }),
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOnPage(editing.choices), stickers: stickersOnPage(editing.choices), ...captionsNow(),
     };
   },
   drawBehindTexts: drawAsItIs,
@@ -2187,7 +2222,7 @@ function keepPictureOfCollage(): Promise<void> {
     if (openPageIndex(editing.choices) > 0) return pictureOfPage(choicesOfPage(editing.choices, 0));
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
-    return collagePicture({ ...captionsNow(), collage, placements, angles }, frameNow(), editing.choices.lightAndShadow, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
+    return collagePicture({ ...captionsNow(), collage, placements, angles }, frameNow(), editing.choices.lightAndShadow, stickersOnPage(editing.choices), textsOnPage(editing.choices), (width, height) =>
       loadPattern(collage.patternOnTop).then(() => renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf)), () => undefined));
   });
 }
@@ -2201,20 +2236,20 @@ function placedPage(page: CollageChoices) {
   const isOpen = page.photoIds === editing.choices.photoIds;
   const arrangement = !page.isFreeform ? undefined : isOpen ? freeform.arrangement : page.arrangement;
   const collage = collageFrom(page, photos.length);
-  const placed = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photos, page);
+  const placed = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? withComing(placeTiles(arrangement, collage.canvas), page, photos) : places.place(photos, page);
   return { arrangement, collage, placed };
 }
 
 /** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
 async function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
-  await loadTextFonts([...page.texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page)))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
+  await loadTextFonts([...textsOnPage(page), ...captionsAsText(captionsIn(page, photoIdsOnPage(page)))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
   const { arrangement, collage, placed: { photoIds: ids, placements, angles, tints } } = placedPage(page);
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
   return pictureWith(page, { ...collage, outline }, { photoIds: ids, placements, angles, tints });
 }
 
 function pictureWith(page: CollageChoices, collage: Collage, { photoIds: ids, placements, angles, tints }: TilePlacements, longerSide?: number): Promise<Blob | undefined> {
-  return collagePicture({ ...captionsIn(page, ids), faces: [], collage, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
+  return collagePicture({ ...captionsIn(page, ids), faces: [], collage, placements, angles }, frameIn(page), page.lightAndShadow, stickersOnPage(page), textsOnPage(page), (width, height) =>
     loadPattern(collage.patternOnTop).catch(() => {}).then(() => // It is shown without it then.
       renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id, page.crops, page)), ids.map((id) => adjustmentsOnPage(page, id)), tints, ids.map(matchedPhotos.matchOf))), longerSide);
 }
@@ -2572,6 +2607,19 @@ function isZoomedIn(): boolean {
   return view.scale > fittedView(0).scale * 1.001; // Messages that take room don't zoom in.
 }
 
+/** For a text or a sticker that comes over from a page beside this one: opens that page and picks it there. */
+function openPageOfThing({ x, y }: Point): boolean {
+  const { texts, stickers } = thingsFromBeside(editing.choices), { canvas } = collageNow();
+  const [across, down] = [(x - view.offsetX) / view.scale, (y - view.offsetY) / view.scale];
+  const isAt = (frame: { x: number; y: number; width: number; height: number }) => Math.abs(across - frame.x) <= frame.width / 2 && Math.abs(down - frame.y) <= frame.height / 2;
+  const thing = texts.findLast((text) => isAt(textFrame(text, canvas))) ?? stickers.findLast((sticker) => isAt(stickerFrame(sticker, canvas)));
+  if (!thing) return false;
+  openPage(openPageIndex(editing.choices) + (thing.x < 0.5 ? -1 : 1));
+  showNewPlaces();
+  textPicking.pick(thing.id);
+  return true;
+}
+
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
 function idAt(point: Point): string | undefined {
   const index = indexAt(point);
@@ -2590,6 +2638,11 @@ function indexAt({ x, y }: Point): number | undefined {
   const { canvas } = collageNow();
   if (outsideShape()({ x, y }) > NEAR_PHOTO) return undefined;
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : null;
+  // One that comes over from the page before is over the others, and in no arrangement of this one.
+  if (arrangement && hasComingPhoto()) {
+    const last = drawn.ids.length - 1;
+    if (photoIndexAt(drawn.placements.subarray(last * 4), view, { x, y }, drawn.angles.subarray(last), drawn.outline) === 0) return last;
+  }
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
@@ -3102,7 +3155,7 @@ function placeAll(): void {
   const collage = collageFrom(shownChoices(), photos.length);
   // An arrangement can have started from another layout than the one that is chosen now.
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
-  const { photoIds: ids, placements, angles, tints } = arrangement ? placeTiles(arrangement, collage.canvas) : layoutPlaces.place(photos, shownChoices());
+  const { photoIds: ids, placements, angles, tints } = arrangement ? withComing(placeTiles(arrangement, collage.canvas), editing.choices, photos) : layoutPlaces.place(photos, shownChoices());
   const { kind } = collage.layout;
   const rowsOrColumns = stripsIn(collage.layout, placements) ?? differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;

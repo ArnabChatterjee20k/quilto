@@ -1,14 +1,37 @@
-import { coverCrop, cropBesideFaces, overCutShare, photoArea, placeOverCut } from "@quilto/engine";
-import type { Collage, FaceBox, Photo, PhotoCrop, RoomForTitles, TilePlacements } from "@quilto/engine";
+import { coverCrop, cropBesideFaces, overCutShare, photoArea, placeOverCut, placeTiles } from "@quilto/engine";
+import type { Collage, FaceBox, Photo, PhotoCrop, PhotoOverCut, RoomForTitles, TilePlacements } from "@quilto/engine";
 import { insideOf, marginFor, pixelsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { bringOverCut, edgesAt, edgesOf, titlesOf } from "./page-edges.ts";
+import { bringOverCut, edgesAt, edgesOf, edgesOfLayout, titlesOf } from "./page-edges.ts";
 import type { PhotoAtEdge, TitlesOfPage } from "./page-edges.ts";
 import { choicesOfPage, pageCount } from "./pages.ts";
 import { heightOfStrip } from "./title-strip.ts";
 
-const placeOf = (choices: CollageChoices, { share, margin, titles }: PhotoAtEdge) =>
-  placeOverCut(share, insideOf(choices), pixelsOf(choices, marginFor({ ...choices, margin })), roomForTitles(choices, titles));
+function placeOf(choices: CollageChoices, edge: PhotoAtEdge): PhotoOverCut {
+  const { share, margin, titles, from, photoId } = edge;
+  if (from) {
+    const canvas = insideOf(choices), { photoIds, placements } = placeTiles(from, canvas), at = photoIds.indexOf(photoId) * 4;
+    const [x, y, width, height] = placements.subarray(at, at + 4) as unknown as [number, number, number, number];
+    return { part: canvas.width - x, first: [x, y, width, height], next: [x - canvas.width, y, width, height] };
+  }
+  return placeOverCut(share, insideOf(choices), pixelsOf(choices, marginFor({ ...choices, margin })), roomForTitles(choices, titles));
+}
+
+/** In Freeform the edge can be anywhere in it. Only where it is down the middle can the crop bring it past faces. */
+function isCutInMiddle(choices: CollageChoices, edge: PhotoAtEdge): boolean {
+  if (!edge.from) return true;
+  const { first: [x, , width] } = placeOf(choices, edge);
+  return edge.from.tiles.find(({ photoId }) => photoId === edge.photoId)!.angle === 0 && Math.abs(x + width / 2 - insideOf(choices).width) < width * 0.01;
+}
+
+function placedWithComing(placed: TilePlacements, choices: CollageChoices, photos: readonly Photo[]): TilePlacements {
+  const { left } = edgesOf(choices);
+  if (!left?.from || !photos.some(({ id }) => id === left.photoId)) return placed;
+  return {
+    ...placed, photoIds: [...placed.photoIds, left.photoId], placements: Float32Array.from([...placed.placements, ...placeOf(choices, left).next]),
+    angles: Float32Array.from([...placed.angles, left.from.tiles.find(({ photoId }) => photoId === left.photoId)!.angle]),
+  };
+}
 
 function roomForTitles(choices: CollageChoices, titles: readonly TitlesOfPage[] | undefined): RoomForTitles | undefined {
   if (!titles) return undefined;
@@ -22,13 +45,13 @@ function roomForTitles(choices: CollageChoices, titles: readonly TitlesOfPage[] 
 
 /** What layouts leave free for them, see `Collage`. */
 function roomAtEdges(choices: CollageChoices): Pick<Collage, "sideRoom"> {
-  const { left, right } = edgesOf(choices);
+  const { left, right } = edgesOfLayout(choices);
   return left || right ? { sideRoom: { left: left ? placeOf(choices, left).part : 0, right: right ? placeOf(choices, right).part : 0 } } : {};
 }
 
 /** The places of the others, which `place` gives, and then those of the photos at the edges. */
 function placedAtEdges(photos: readonly Photo[], choices: CollageChoices, place: (others: readonly Photo[]) => TilePlacements): TilePlacements {
-  const { left, right } = edgesOf(choices);
+  const { left, right } = edgesOfLayout(choices);
   const at = [right && { id: right.photoId, rect: placeOf(choices, right).first }, left && { id: left.photoId, rect: placeOf(choices, left).next }]
     .filter((one) => one !== undefined && photos.some(({ id }) => id === one.id)) as { id: string; rect: readonly number[] }[];
   if (at.length === 0) return place(photos);
@@ -41,6 +64,7 @@ function placedAtEdges(photos: readonly Photo[], choices: CollageChoices, place:
 
 /** The crop of a photo at an edge, in which the cut and no edge goes through a face. `crop` is the one it would have, and undefined comes back where there is none. */
 export function cropAtEdge(photo: Photo, crop: PhotoCrop | undefined, choices: CollageChoices, edge: PhotoAtEdge, faces: readonly FaceBox[], style: Collage["photoStyle"]): { readonly crop: PhotoCrop | undefined } | undefined {
+  if (!isCutInMiddle(choices, edge)) return { crop };
   const [, , width, height] = placeOf(choices, edge).first;
   const area = photoArea(width, height, 0, style?.frame, "rectangle");
   const { crop: _, ...rest } = photo;
@@ -110,4 +134,4 @@ export function halfWithCutFace(edge: PhotoAtEdge, choices: CollageChoices, know
   return first === next ? undefined : first ? "first" : "next";
 }
 
-bringOverCut({ roomAtEdges, placedAtEdges, cropAtEdge });
+bringOverCut({ roomAtEdges, placedAtEdges, placedWithComing, cropAtEdge });

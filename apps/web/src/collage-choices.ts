@@ -18,6 +18,7 @@ import { coloredText, heightOf, noteOpenedTitles, placeTitles } from "./title-st
 import type { PlacedTitles } from "./title-strip.ts";
 import { sideRoomOf } from "./page-edges.ts";
 import type { Edges } from "./page-edges.ts";
+import type { ThingsFromBeside } from "./things-across.ts";
 
 export interface PhotoCaption {
   readonly words: string;
@@ -134,6 +135,10 @@ export interface CollageChoices {
   readonly goesOver: { readonly photoId: string; readonly share: number } | null;
   /** One background goes on across all pages, instead of beginning again on each. */
   readonly isBackgroundAcross: boolean;
+  /** Texts and stickers that hang over the edge of a page go on on the one beside it. */
+  readonly areThingsAcross: boolean;
+  /** Only noted for a page alone, by `choicesOfPage`. Ask `thingsFromBeside`. */
+  readonly fromBeside?: ThingsFromBeside;
   /** Only noted for a page alone, by `choicesOfPage`. Ask `pageAmongOf`. */
   readonly pageAmong?: PageAmong;
   /** Only noted for a page alone, by `choicesOfPage`. Ask `edgesOf`. */
@@ -350,6 +355,7 @@ export const startingChoices: CollageChoices = {
   aside: null,
   goesOver: null,
   isBackgroundAcross: false,
+  areThingsAcross: false,
   fromLook: [],
 };
 

@@ -2,7 +2,7 @@ import { cropIn } from "./faces-on-collage.ts";
 import { effectOf, matchPhotos, outlineOf, placeTiles, wholeCanvas } from "@quilto/engine";
 import type { Collage, FaceBox, Photo, PhotoCrop, PhotoMatch, Thumbnail, TilePlacements } from "@quilto/engine";
 import { captionsAsText, captionsIn, captionStrips } from "./captions.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, photomosaicIn, photosInPlaces, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createMarksBesideFaces, frameAsText, loadFrame } from "./collage-frame.ts";
 import { facesForCaption, facesIn, tileAreaOf } from "./faces-on-collage.ts";
@@ -11,7 +11,8 @@ import type { KeptPlaces } from "./kept-collage.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createPhotomosaics } from "./photomosaics.ts";
 import type { MosaicPhotos } from "./photomosaics.ts";
-import { adjustmentsOnPage, isJoined, photoIdsOnPage } from "./page-edges.ts";
+import { adjustmentsOnPage, isJoined, photoIdsOnPage, withComing, withoutComing } from "./page-edges.ts";
+import { stickersOnPage, textsOnPage } from "./things-across.ts";
 import type { PhotoToDraw, Picture } from "./picture.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -42,8 +43,8 @@ export function createPagePictures(known: PhotosOfPages): PagePictures {
 
   async function placeAsOpen(photos: readonly Photo[], page: CollageChoices, places: KeptPlaces | undefined): Promise<TilePlacements & { readonly outline: NonNullable<Collage["outline"]> }> {
     if (page.isFreeform && page.arrangement) {
-      const arrangement = matchPhotos(page.arrangement, photos);
-      return { ...placeTiles(arrangement, insideOf(page)), outline: arrangement.outline ?? "rectangle" };
+      const arrangement = matchPhotos(page.arrangement, withoutComing(photos, page));
+      return { ...withComing(placeTiles(arrangement, insideOf(page)), page, photos), outline: arrangement.outline ?? "rectangle" };
     }
     const outline = outlineOf(collageFrom(page, photos.length));
     if (!photomosaicIn(page)) {
@@ -74,9 +75,9 @@ export function createPagePictures(known: PhotosOfPages): PagePictures {
       return {
         files: [...[...toDraw.values()], ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file }) => file),
         async picture() {
-          const [texts, frame] = [textsOf(page), frameIn(page)];
+          const [texts, stickers, frame] = [textsOnPage(page), stickersOnPage(page), frameIn(page)];
           // A title takes as much room as its letters do, and marks are only known once their drawing is there. What can't be loaded is told by the save.
-          await Promise.all([loadTextFonts([...texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page))), ...frameAsText(frame), ...wordsOnStickers(page.stickers)]).catch(() => {}), loadFrame(frame).catch(() => {})]);
+          await Promise.all([loadTextFonts([...texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page))), ...frameAsText(frame), ...wordsOnStickers(stickers)]).catch(() => {}), loadFrame(frame).catch(() => {})]);
           const photos = photosInPlaces(shown, page);
           const { photoIds, placements, angles, tints, outline } = await placeAsOpen(photos, page, places);
           const isMosaic = photomosaicIn(page) !== undefined;
@@ -97,7 +98,7 @@ export function createPagePictures(known: PhotosOfPages): PagePictures {
               const effect = effectOf(page.adjustments, adjustmentsOnPage(page, id), id);
               return effect && { ...effect, ...(effect.kind === "glow" && { sample: samples.get(id) }) };
             }),
-            backgroundPhoto, texts: textsOf(page), stickers: page.stickers, ...captions,
+            backgroundPhoto, texts: textsOnPage(page), stickers, ...captions,
             faces: photoIds.map((id, index) => (captions.captions[index] ? facesForCaption(placed, cropped.get(id)!, index, faces.get(id)!) : undefined)),
           };
         },
