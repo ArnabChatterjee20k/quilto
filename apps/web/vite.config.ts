@@ -29,7 +29,7 @@ function website(): Plugin {
     },
     transformIndexHtml: (html) => (base === "/" ? undefined : {
       // The desktop app counts nothing, so only the website says that it does.
-      html: html.replace(/\s*<link rel="icon" href="data:," \/>/, "").replace('<p id="credits">', '<p id="credits">This website counts visits and which styles are exported, without cookies. Never your photos, your words or their names. '),
+      html: html.replace(/\s*<link rel="icon" href="data:," \/>/, "").replace('<p id="credits">', '<p id="credits">This website counts visits, which styles are exported and where people stop, without cookies. Never your photos, your words or their names. '),
       tags: [
         meta("description", DESCRIPTION),
         meta("theme-color", "#161617"),

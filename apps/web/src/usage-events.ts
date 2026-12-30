@@ -70,7 +70,47 @@ export function gotPhotos(count: number, isComingBack: boolean): void {
   send("photos_added", { photos: roundCount(count) });
 }
 
+/** Where people can be busy, by what the page calls it. The first that fits counts. */
+const areas: Readonly<Record<string, string>> = {
+  "#presets": "presets", "#export-dialog, #export": "export", "#share-dialog, #share": "share", "#photo-toolbar, #crop-toolbar": "a photo", "#undo": "undo", "#redo": "redo", "#stage": "the collage",
+  "#carousel-section": "carousel", "#layout-section": "layout", "#pages-section": "pages", "#size-section": "size", "#adjust-section": "adjust", "#frames-section": "frames",
+  "#light-section": "light", "#photo-colors-section": "filters", "#text-section": "text", "#sticker-section": "stickers", "aside > details": "background",
+};
+/** Messages about something that went wrong. */
+const troubles: Readonly<Record<string, string>> = {
+  "too-old": "browser too old", "no-graphics": "no graphics", "graphics-stopped": "graphics stopped", "not-loaded": "page not loaded", "part-missing": "a part not loaded",
+  "skipped": "photos not added", "without-room": "no room on the device", "mosaic-failed": "photomosaic failed",
+};
+/** The last ones, without going back and forth between two. */
+let lastUsed: readonly string[] = [];
+let undoCount = 0;
+const seenTroubles = new Set<string>();
+
+function noteTroubles(): void {
+  for (const [id, trouble] of Object.entries(troubles)) if (document.getElementById(id)?.hidden === false) seenTroubles.add(trouble);
+}
+/** Kept here until the page goes, and only sent if nothing was exported. What was typed, or which photo it was, is not in it. */
+function noteUse(target: Element): void {
+  noteTroubles();
+  const area = Object.entries(areas).find(([places]) => target.closest?.(places))?.[1];
+  if (area === "undo") undoCount++;
+  else if (area && area !== lastUsed.at(-1)) lastUsed = [...lastUsed, area].slice(-3);
+}
+
+/** What can be told about why somebody left without an export. */
+function hintsWhy(): Details {
+  noteTroubles();
+  const [visit] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  return {
+    "last used": lastUsed.join(" > ") || "nothing", trouble: [...seenTroubles].join(", ") || "none",
+    undone: undoCount === 0 ? "never" : undoCount < 4 ? "1 to 3 times" : "4 times or more",
+    loading: visit && visit.loadEventStart > 0 ? visit.loadEventStart < 2000 ? "under 2 s" : visit.loadEventStart < 5000 ? "2 to 5 s" : visit.loadEventStart < 10_000 ? "5 to 10 s" : "over 10 s" : "not finished",
+  };
+}
+
 function followSteps(): void {
+  addEventListener("click", ({ target }) => noteUse(target as Element), { passive: true });
+  addEventListener("error", () => seenTroubles.add("error in the page"));
   addEventListener("click", ({ target }) => {
     if (reached === "export opened" || reached === "export failed" || !(target as Element).closest?.("#export")) return;
     reached = "export opened";
@@ -80,7 +120,7 @@ function followSteps(): void {
   addEventListener("pagehide", () => {
     if (hasTakenSomething) return;
     hasTakenSomething = true; // The browser can bring the page back, and hide it again.
-    send("left_without_export", { reached, photos: roundCount(photoCount), stayed: roundTime(seenSeconds + secondsInSight()) });
+    send("left_without_export", { reached, photos: roundCount(photoCount), stayed: roundTime(seenSeconds + secondsInSight()), ...hintsWhy() });
   });
 }
 const whenRested = (work: () => void) => void (typeof requestIdleCallback === "function" ? requestIdleCallback(work, { timeout: 4000 }) : setTimeout(work, 1000));

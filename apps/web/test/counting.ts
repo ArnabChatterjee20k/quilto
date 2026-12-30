@@ -42,6 +42,10 @@ async function visit(service: "silent" | "failing" | "answering", more: { readon
     for (const end = Date.now() + 8000; Date.now() < end; await page.waitForTimeout(100)) if (counted.some((one) => one.name === name)) return;
   };
   const begun = Date.now();
+  if (more.onlyLooks) {
+    await page.locator("#background-section > summary, aside > details:has(#background-choices) > summary").first().click();
+    await page.locator("#text-section > summary").click();
+  }
   await page.locator("#export").click();
   if (more.onlyLooks) {
     await until("export_opened");
@@ -76,6 +80,8 @@ try {
   await onlyLooks.until("left_without_export");
   expectThat(leftWithout(answering) === undefined, "it says that somebody left without an export who made one");
   expectThat(leftWithout(onlyLooks)?.props?.join().startsWith("reached,export opened,photos,3,stayed") === true, `about who left without an export it says ${JSON.stringify(onlyLooks.counted.at(-1))}`);
+  const hints = leftWithout(onlyLooks)?.props?.join() ?? "";
+  expectThat(hints.includes("last used,background > text > export,trouble,none,undone,never,loading,"), `as hints why somebody left it says ${hints}`);
   await asksNotTo.page.waitForTimeout(3000);
   expectThat(asksNotTo.counted.length === 0, "it counts somebody who asks not to be tracked");
   console.log(`Exports took ${silent.exportMs} ms with a service that never answers, ${failing.exportMs} with a failing one, ${answering.exportMs} with one that answers and ${asksNotTo.exportMs} without counting`);
