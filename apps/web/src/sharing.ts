@@ -1,5 +1,6 @@
 import "@ui-sdk/web/dialog";
 import { designLink, hasWords, LONGEST_LINK } from "./design-link.ts";
+import { countCopiedLink } from "./counting.ts";
 import type { Editing } from "./editing.ts";
 import { writeOnButton } from "./button-words.ts";
 import { setText } from "./set-text.ts";
@@ -59,7 +60,10 @@ export function createSharing(editing: Editing, file: FileWithPhotos, announce: 
     const over = made.length - LONGEST_LINK;
     if (hasCopied) copied = { withTexts };
     show(over <= 0 && !hasCopied ? `This browser doesn’t let Quilto copy, so copy the link from here. ${noteAbout(over)}`.trim() : noteAbout(over));
-    if (hasCopied) announce("Link copied");
+    if (hasCopied) {
+      announce("Link copied");
+      countCopiedLink(editing.choices);
+    }
     if (hasCopied || over > 0) return;
     field.value = made;
     field.hidden = false;

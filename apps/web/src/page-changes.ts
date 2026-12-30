@@ -7,6 +7,10 @@ import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, pagesOf, pageWithP
 
 /** What a carousel's design brought has an id with this in front, so that the next one takes it away again. */
 export const FROM_DESIGN = "carousel-";
+/** A thing that a carousel design brings, with the design's own id in it. */
+export const idFromDesign = (design: string) => `${FROM_DESIGN}${design}-${crypto.randomUUID()}`;
+/** Of which design it is. Undefined for all others, and for those from before the design was in it. */
+export const designOfThing = ({ id }: { readonly id: string }) => /^carousel-([a-z-]+)-[0-9a-f]{8}-[0-9a-f-]{27}$/.exec(id)?.[1];
 export const isFromDesign = ({ id }: { readonly id: string }) => id.startsWith(FROM_DESIGN);
 
 /** Of its width, what a title over two pages gets on one. */
