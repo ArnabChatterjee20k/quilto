@@ -34,6 +34,7 @@ import type { CollageOpening } from "./collage-opening.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SHOW_EVERYBODY } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
+import { countExport, countFailedExport, countVisit } from "./counting.ts";
 import type { CoveringNote } from "./covering-note.ts";
 import type { TurnNote } from "./turn-note.ts";
 import type { EdgeNote } from "./edge-note.ts";
@@ -1197,6 +1198,10 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
   get isMatchingDue() {
     return matchedPhotos.isDue(allPhotoIds(), editing.choices.matching);
   },
+  watchUse() {
+    const { choices } = editing;
+    return { finished: (finished) => countExport(finished, choices), failed: countFailedExport };
+  },
   allMatched: () => matchedPhotos.allMatched(whatToMatch),
   get size() {
     return editing.choices.size;
@@ -1870,6 +1875,7 @@ function loadSharing(): void {
 }
 addEventListener("online", loadSharing);
 void comeBack.then(loadSharing);
+countVisit();
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {

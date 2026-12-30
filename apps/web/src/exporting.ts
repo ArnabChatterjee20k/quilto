@@ -33,6 +33,7 @@ import type { JoinedFile } from "./joined-file.ts";
 import type { PackedCollageFile } from "./collage-keeping.ts";
 import type { EmptiedChosenFile, SavedCollageFile } from "./save-collage-file.ts";
 import { canChooseFolder, chooseFolder, saveFiles } from "./save-files.ts";
+import type { FinishedExport } from "./counting.ts";
 import type { ChosenFolder, PartlySaved } from "./save-files.ts";
 import { pictureFile, savePicture, saveToFolder, saveWithLeastMemory } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
@@ -69,6 +70,12 @@ export interface PageToExport {
 /** For faces that are still to be found. */
 const LOOK_AGAIN_MS = 500;
 
+/** For the website's own numbers. */
+export interface UseOfExport {
+  finished(finished: FinishedExport): void;
+  failed(format: FinishedExport["format"], problem: string): void;
+}
+
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
   /** The picture as it is now, or nothing while photos are still being added or a photomosaic is being made. */
@@ -78,6 +85,8 @@ export interface ExportedCollage {
   /** Whether the photos are still being measured to match each other. `picture` doesn't have it yet then. */
   readonly isMatchingDue: boolean;
   readonly isPhotomosaic: boolean;
+  /** Of the collage as it is now. Only the first of its files' ways is counted: who saves and then shares has made one export. */
+  watchUse(): UseOfExport;
   /** Once they match. */
   allMatched(): Promise<void>;
   readonly size: ChosenSize;
@@ -385,6 +394,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let unanswered: { readonly files: readonly File[]; ignoredUntil: number; isDoubted?: true } | undefined;
   /** On their way to a place that the person picks, after their message offered it. Their files stay until then, also without the message. */
   const beingSaved = new Set<ShareableFiles>();
+  /** What to tell once these have left Quilto, for the first time. */
+  const uncounted = new WeakMap<ShareableFiles, (way: FinishedExport["way"]) => void>();
+  function countOnce(files: ShareableFiles | undefined, way: FinishedExport["way"]): void {
+    if (files) uncounted.get(files)?.(way);
+    if (files) uncounted.delete(files);
+  }
   /** The last picture, until the collage changes, so that it needn't be made again. `madeFor` is what was chosen. */
   let finished: { readonly outcome: PictureReady; readonly madeFor: string; readonly planned: string; readonly forSharing: boolean } | undefined;
   /** Nothing is drawn yet, so nothing can be outdated. */
@@ -891,6 +906,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return;
     }
 
+    const use = collage.watchUse(), usedFormat = isVideo ? "video" : format;
     const writing = new AbortController();
     const [drawnAhead, plannedNow] = [ahead, choices.pages === "all" ? JSON.stringify([format, choices.scale]) : ""];
     ahead = undefined; // Closing Export doesn't take them now.
@@ -1010,6 +1026,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const isOutdated = await needsNewVersion(problem);
       if (writing.signal.aborted) return;
       stop();
+      use.failed(usedFormat, problem.kind);
       if (isOutdated) return tellNewVersion(whatFailed());
       showResult(problem);
       return;
@@ -1044,6 +1061,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const partly = place !== "canceled" && place?.kind === "partly saved" ? place : undefined;
     const problem = place === "canceled" || (place && place.kind !== "saved" && place.kind !== "partly saved") ? place : undefined;
     const saved = place !== "canceled" && place?.kind === "saved" ? place : undefined;
+    uncounted.set(made, (way) => use.finished({ format: usedFormat, way, pages: done.length, video: isVideo ? video : undefined }));
+    if (saved || partly) countOnce(made, "saved");
+    else if (problem && problem !== "canceled") use.failed(usedFormat, problem.kind);
     const isShareable = !problem && canShare(files);
     const isRefused = forSharing && !isShareable; // Such as for its size. Before, it was asked about a tiny one.
     const about: Made = { isVideo, isPdf, count: done.length, page: works.length === 1 ? pageOf(works[0]!.number) : undefined, hasToFit: works.length === 1 && done[0]!.isJoined, tooLarge: [...staysLarge], isZip: saved !== undefined && isZipped(saved), missing };
@@ -1149,6 +1169,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (isChoosingPlace) return;
     isChoosingPlace = true;
     const name = collageFileName(collage.textsForName, new Date()) + COLLAGE_ENDING;
+    const use = collage.watchUse();
     const writing = new AbortController();
     let hasBegun = false;
     let packed: Awaited<ReturnType<ExportedCollage["asFile"]>>;
@@ -1180,13 +1201,19 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else dialog.open = false;
     if (saved === "canceled") announce("Export canceled");
     else if (isOutdated) tellNewVersion(whatFailed());
-    else if (!isSaved) showResult(saved);
-    else {
+    else if (!isSaved) {
+      use.failed("collage file", saved.kind);
+      showResult(saved);
+    } else {
       if (!isToSend) packed!.noteSaved();
       const { copy } = saved;
       const isShareable = copy !== undefined && canShare([copy.file]);
       if (!isShareable) copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? { files: [copy.file], release: copy.release } : undefined, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing, isToSend });
+      const files = isShareable ? { files: [copy.file], release: copy.release } : undefined;
+      const count = (way: FinishedExport["way"]) => use.finished({ format: "collage file", way, pages: collage.pages().length });
+      if (isToSend && files) uncounted.set(files, count);
+      else count("saved");
+      showResult({ kind: "collage file", where: saved.where, copy: files, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing, isToSend });
       if (isToSend && !shareButton.hidden && navigator.userActivation?.isActive !== false) shareButton.click(); // After a longer while, the browser wants one more press.
     }
   }
@@ -1201,6 +1228,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (wasLast) unanswered = error instanceof DOMException && error.name === "InvalidStateError" ? before : undefined;
     if (shownOutcome?.kind !== "ready" && shownOutcome?.kind !== "collage file" || shareableOf(shownOutcome)?.files !== files) return;
     if (!error) {
+      countOnce(shareableOf(shownOutcome), "shared");
       const hadFocus = result.contains(document.activeElement);
       dismissResult();
       if (hadFocus) focusNext();
@@ -1245,6 +1273,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (isInMessage && unanswered) unanswered.ignoredUntil = 0; // The next press on Share is no second one.
       const saved: PictureReady = place.kind === "partly saved" ? partlyIn(outcome, place) : { ...outcome, folder: place.kind === "saved" ? place.folder : undefined, isZip: isZipped(place), sharing: "none" };
       const isThere = place.kind === "saved" || place.kind === "partly saved";
+      if (isThere) countOnce(picture, "saved");
       if (current || (shownOutcome && !isInMessage && shownOutcome.kind !== "outdated")) announce(isThere ? newsOf(saved) : failureOf(place)); // Another message is there.
       else if (!isThere) showResult(place);
       else showResult(hasChanged ? { ...saved, kind: "outdated" } : saved);

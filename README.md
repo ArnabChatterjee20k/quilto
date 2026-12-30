@@ -1,6 +1,6 @@
 # Quilto
 
-Quilto makes a collage of your photos: a handful, or a thousand at once. Your photos never leave your device.
+Quilto makes a collage of your photos: a handful, or a thousand at once. Your photos never leave your device. The website counts visits and which styles are exported, without cookies and without anything of yours in it. The desktop app counts nothing, and neither does the website when the browser asks not to be tracked.
 
 ![The Quilto window: a collage of 26 drawings with a blurred background, and presets below it](docs/collage.jpg)
 

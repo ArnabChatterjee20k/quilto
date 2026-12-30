@@ -5,7 +5,7 @@ import type { CarouselDesign, PlacedCarousel } from "@quilto/engine/carousel";
 import { colorOf } from "./background-choices.ts";
 import { canvasOf, inLookOf, ownOf, photoIdsOfAllPages, startingChoices } from "./collage-choices.ts";
 import type { ChosenSize, CollageChoices, Page } from "./collage-choices.ts";
-import { belongingsOf, FROM_DESIGN, isFromDesign, joined, putAside } from "./page-changes.ts";
+import { belongingsOf, idFromDesign, isFromDesign, joined, putAside } from "./page-changes.ts";
 import { pagesOf, withPages } from "./pages.ts";
 import { textFit } from "./text-drawing.ts";
 
@@ -65,7 +65,7 @@ export function withCarousel(choices: CollageChoices, design: CarouselDesign, ti
       arrangement: { ...canvas, tiles: photos.map(({ photoId, x, y, width, height, angle }) => ({ photoId, x: x - canvas.width / 2, y: y - canvas.height / 2, width, height, angle, locked: false })) },
       goesOver: goesOver ? { photoId: goesOver, share: 0.4 } : null,
       texts: [...beside.flatMap(({ texts }) => texts).filter((text) => !isFromDesign(text)), ...titleOn(i, placed, design, words, canvas)],
-      stickers: [...beside.flatMap(({ stickers }) => stickers).filter((sticker) => !isFromDesign(sticker) && !sticker.fromPreset), ...thingsOn(i, placed)],
+      stickers: [...beside.flatMap(({ stickers }) => stickers).filter((sticker) => !isFromDesign(sticker) && !sticker.fromPreset), ...thingsOn(i, placed, design.id)],
     };
   });
   return { ...withPages(shared, pages, 0), aside: choices.pages ? choices.aside : [putAside(ownOf(choices), 0)] };
@@ -75,7 +75,7 @@ export function withCarousel(choices: CollageChoices, design: CarouselDesign, ti
 const WIDEST_TITLE = 1.46;
 const LINE_HEIGHT = 1.25;
 
-function titleOn(slide: number, { title }: PlacedCarousel, { title: look }: CarouselDesign, words: string, canvas: CanvasSize): readonly CollageText[] {
+function titleOn(slide: number, { title }: PlacedCarousel, { title: look, id: design }: CarouselDesign, words: string, canvas: CanvasSize): readonly CollageText[] {
   if (title?.slide !== slide) return [];
   const { font, color, size, isCapital, backing = { kind: "none" } } = look;
   const written = isCapital ? words.toLocaleUpperCase() : words;
@@ -89,7 +89,7 @@ function titleOn(slide: number, { title }: PlacedCarousel, { title: look }: Caro
   });
   const best = fitted[1]!.size > fitted[0]!.size * 1.1 ? fitted[1]! : fitted[0]!;
   return [{
-    id: `${FROM_DESIGN}${crypto.randomUUID()}`, words: best.words, x: 1, y: title.y, width: textLimits.maxWidth, size: clamp(best.size, textLimits.minSize, textLimits.maxSize), angle: 0,
+    id: idFromDesign(design), words: best.words, x: 1, y: title.y, width: textLimits.maxWidth, size: clamp(best.size, textLimits.minSize, textLimits.maxSize), angle: 0,
     font, color, align: "center", backing,
     // With an outline it can be read on everything. Without, it gets another color on a background like its own.
     ...(backing.kind === "none" ? { followsBackground: true, hasUsualColor: true as const } : { followsBackground: false }),
@@ -106,6 +106,6 @@ function linesOf(words: string, count: number): readonly string[] {
   return [words.slice(0, index), words.slice(index).trim()];
 }
 
-const thingsOn = (slide: number, { things }: PlacedCarousel): readonly CollageSticker[] => things.filter((one) => one.slide === slide).map(({ x, y, thing: { drawing, color, size, angle } }) => ({
-  id: `${FROM_DESIGN}${crypto.randomUUID()}`, drawing, x: clamp(x, 0, 1), y: clamp(y, 0, 1), size, angle, color: color ?? colorOf(stickerDrawings[drawing].color),
+const thingsOn = (slide: number, { things }: PlacedCarousel, design: string): readonly CollageSticker[] => things.filter((one) => one.slide === slide).map(({ x, y, thing: { drawing, color, size, angle } }) => ({
+  id: idFromDesign(design), drawing, x: clamp(x, 0, 1), y: clamp(y, 0, 1), size, angle, color: color ?? colorOf(stickerDrawings[drawing].color),
 }));

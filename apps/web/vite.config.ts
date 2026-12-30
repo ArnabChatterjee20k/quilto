@@ -28,7 +28,8 @@ function website(): Plugin {
       for (const fileName of readdirSync(folder)) this.emitFile({ type: "asset", fileName, source: readFileSync(`${folder}/${fileName}`) });
     },
     transformIndexHtml: (html) => (base === "/" ? undefined : {
-      html: html.replace(/\s*<link rel="icon" href="data:," \/>/, ""),
+      // The desktop app counts nothing, so only the website says that it does.
+      html: html.replace(/\s*<link rel="icon" href="data:," \/>/, "").replace('<p id="credits">', '<p id="credits">This website counts visits and which styles are exported, without cookies. Never your photos, your words or their names. '),
       tags: [
         meta("description", DESCRIPTION),
         meta("theme-color", "#161617"),
