@@ -17,8 +17,8 @@ describe("what the website counts", () => {
   });
 
   it("knows the carousel design from its things on any page", () => {
-    const { carousel, combination } = detailsOfExport({ ...finished, format: "video", video: { look: "fly-in", seconds: 8.2 } }, { ...choices, areThingsAcross: true, pages: { before: [], after: [page] } });
-    expect([carousel, String(combination).startsWith("carousel love-song + ")]).toEqual(["love-song", true]);
+    const { carousel, combination, extras } = detailsOfExport({ ...finished, format: "video", video: { look: "fly-in", seconds: 8.2 } }, { ...choices, areThingsAcross: true, pages: { before: [], after: [page] } });
+    expect([carousel, String(combination).startsWith("carousel love-song + "), extras]).toEqual(["love-song", true, "stickers"]);
   });
 
   it("fits all that can be told at once", () => {

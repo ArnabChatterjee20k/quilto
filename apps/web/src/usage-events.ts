@@ -96,9 +96,10 @@ export function detailsOfExport({ format, way, pages, video }: FinishedExport, c
 
 /** What the collage looks like. `combination` is what goes together most, in one, so that whole looks can be compared. */
 export function styleOf(choices: CollageChoices): Details {
-  const { size, isFreeform, layout, presetId, pages, areThingsAcross, patternOnTop, photoStyle, collageFrame, lightAndShadow, texts, stickers, captions } = choices;
-  const things = [...(pages ? [...pages.before, ...pages.after] : []), choices].flatMap((page) => [...page.stickers, ...page.texts]);
-  const carousel = areThingsAcross && pages ? things.map(designOfThing).find((id) => id !== undefined) ?? "another" : undefined;
+  const { size, isFreeform, layout, presetId, pages, areThingsAcross, patternOnTop, photoStyle, collageFrame, lightAndShadow, captions } = choices;
+  const all = [...(pages ? [...pages.before, ...pages.after] : []), choices];
+  const [texts, stickers] = [all.flatMap((page) => page.texts), all.flatMap((page) => page.stickers)];
+  const carousel = areThingsAcross && pages ? [...stickers, ...texts].map(designOfThing).find((id) => id !== undefined) ?? "another" : undefined;
   const preset = presetId === null ? "own mix" : collagePresets.some(({ id }) => id === presetId) ? presetId : "own look";
   const background = backgroundName(choices.background), frame = photoStyle.frame?.kind ?? "none";
   const extras = [texts.length > 0 && "texts", stickers.length > 0 && "stickers", Object.keys(captions).length > 0 && "captions"].filter(Boolean).join(", ");
