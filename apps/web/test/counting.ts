@@ -37,7 +37,7 @@ async function visit(service: "silent" | "failing" | "answering", more: { readon
   page.on("console", (message) => message.type() === "error" && !/net::ERR|Failed to load/.test(message.text()) && problems.push(`${service}: ${message.text()}`));
   await page.goto(`${SITE}/quilto/?utm_source=reel&secret=1`, { referer: "https://www.instagram.com/some?user=1" });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c04030", "#3060c0", "#30a060"].map((color, i) => ({ name: `secret ${i}.jpg`, width: 1200, height: 900, color }))));
-  await page.locator("#status", { hasText: "Added" }).waitFor({ state: "attached" });
+  await page.locator("#photo-count", { hasText: "3 photos" }).waitFor(); // Not what is said about it, which other news can replace.
   const until = async (name: string) => {
     for (const end = Date.now() + 8000; Date.now() < end; await page.waitForTimeout(100)) if (counted.some((one) => one.name === name)) return;
   };
