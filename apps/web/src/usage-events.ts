@@ -25,19 +25,66 @@ export function visited(isFromLink: boolean): void {
     opened: isFromLink ? "shared design" : matchMedia("(display-mode: standalone)").matches ? "home screen" : "website",
     inside: appAround(navigator.userAgent), language: navigator.language, pointer: matchMedia("(pointer: coarse)").matches ? "finger" : "mouse",
   });
-  let since = document.hidden ? undefined : performance.now();
+  followSteps();
+  seenSince = document.hidden ? undefined : performance.now();
   document.addEventListener("visibilitychange", () => {
-    const seconds = since === undefined ? 0 : Math.round((performance.now() - since) / 1000);
-    since = document.hidden ? undefined : performance.now();
+    const seconds = secondsInSight();
+    seenSince = document.hidden ? undefined : performance.now();
+    seenSeconds += seconds;
     if (document.hidden && seconds > 0) send("engagement_time", {}, { engagementTime: seconds, interactive: false });
   });
 }
 /** Links that are opened inside another app often don't say where they were. */
 export const appAround = (userAgent: string) => ([["Instagram", /Instagram/], ["Facebook", /FBAN|FBAV|FB_IAB/], ["WhatsApp", /WhatsApp/], ["LinkedIn", /LinkedInApp/], ["Pinterest", /Pinterest\//], ["Snapchat", /Snapchat/], ["TikTok", /musical_ly|BytedanceWebview|TikTok/], ["X", /Twitter/], ["Telegram", /Telegram/]] as const)
   .find(([, sign]) => sign.test(userAgent))?.[0];
-export const exported = (finished: FinishedExport, choices: CollageChoices) => send("export_completed", detailsOfExport(finished, choices));
-export const exportFailed = (format: string, problem: string) => send("export_failed", { format, problem });
-export const linkCopied = (choices: CollageChoices) => send("design_link_copied", styleOf(choices));
+export function exported(finished: FinishedExport, choices: CollageChoices): void {
+  hasTakenSomething = true;
+  send("export_completed", detailsOfExport(finished, choices));
+}
+export function exportFailed(format: string, problem: string): void {
+  reached = "export failed";
+  send("export_failed", { format, problem });
+}
+export function linkCopied(choices: CollageChoices): void {
+  hasTakenSomething = true;
+  send("design_link_copied", styleOf(choices));
+}
+
+/** How far a visit has come. Two of the steps are sent, each once, so that what people do between them stays theirs. */
+let reached: "nothing" | "kept collage" | "photos" | "export opened" | "export failed" = "nothing";
+let hasAddedPhotos = false;
+let hasTakenSomething = false;
+let photoCount = 0;
+/** Until it was hidden last. */
+let seenSeconds = 0;
+let seenSince: number | undefined;
+/** Since it was shown last. */
+const secondsInSight = () => (seenSince === undefined ? 0 : Math.round((performance.now() - seenSince) / 1000));
+
+export function gotPhotos(count: number, isComingBack: boolean): void {
+  photoCount += count;
+  // On a slow device this can come after Export was opened.
+  if (reached === "nothing" || reached === "kept collage") reached = isComingBack ? "kept collage" : "photos";
+  if (isComingBack || hasAddedPhotos) return;
+  hasAddedPhotos = true;
+  send("photos_added", { photos: roundCount(count) });
+}
+
+function followSteps(): void {
+  addEventListener("click", ({ target }) => {
+    if (reached === "export opened" || reached === "export failed" || !(target as Element).closest?.("#export")) return;
+    reached = "export opened";
+    whenRested(() => send("export_opened", { photos: roundCount(photoCount) }));
+  });
+  // Only when the page really goes, not when somebody looks at another tab for a while.
+  addEventListener("pagehide", () => {
+    if (hasTakenSomething) return;
+    hasTakenSomething = true; // The browser can bring the page back, and hide it again.
+    send("left_without_export", { reached, photos: roundCount(photoCount), stayed: roundTime(seenSeconds + secondsInSight()) });
+  });
+}
+const whenRested = (work: () => void) => void (typeof requestIdleCallback === "function" ? requestIdleCallback(work, { timeout: 4000 }) : setTimeout(work, 1000));
+const roundTime = (seconds: number) => (seconds < 10 ? "under 10 s" : seconds < 60 ? "10 to 59 s" : seconds < 300 ? "1 to 5 min" : seconds < 900 ? "5 to 15 min" : "over 15 min");
 
 export function detailsOfExport({ format, way, pages, video }: FinishedExport, choices: CollageChoices): Details {
   return {

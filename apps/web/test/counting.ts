@@ -16,7 +16,7 @@ const expectThat = (isSo: boolean, what: string) => void (isSo || problems.push(
 
 interface Counted { readonly name: string; readonly url: string; readonly referrer?: string; readonly props?: readonly string[]; readonly engagementTime?: number }
 /** A visit in which the person doesn't look like a test. */
-async function visit(service: "silent" | "failing" | "answering", more: { readonly asksNotTo?: boolean } = {}) {
+async function visit(service: "silent" | "failing" | "answering", more: { readonly asksNotTo?: boolean; readonly onlyLooks?: boolean } = {}) {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, serviceWorkers: "block" });
   await context.addInitScript((asksNotTo) => {
     Object.defineProperty(navigator, "webdriver", { get: () => false });
@@ -43,17 +43,22 @@ async function visit(service: "silent" | "failing" | "answering", more: { readon
   };
   const begun = Date.now();
   await page.locator("#export").click();
+  if (more.onlyLooks) {
+    await until("export_opened");
+    await page.waitForTimeout(500);
+    return { context, page, counted, until, exportMs: 0 };
+  }
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
   expectThat(await download.failure() === null, `${service}: the picture isn't saved`);
   return { context, page, counted, until, exportMs: Date.now() - begun };
 }
 
 try {
-  const [silent, failing, answering, asksNotTo] = await Promise.all([visit("silent"), visit("failing"), visit("answering"), visit("answering", { asksNotTo: true })]);
+  const [silent, failing, answering, asksNotTo, onlyLooks] = await Promise.all([visit("silent"), visit("failing"), visit("answering"), visit("answering", { asksNotTo: true }), visit("answering", { onlyLooks: true })]);
   for (const { counted, until } of [silent, failing, answering]) {
-    await until("export_completed");
-    expectThat(counted.map(({ name }) => name).join() === "pageview,export_completed", `it counts ${JSON.stringify(counted.map(({ name }) => name))}`);
-    const [visited, exported] = counted;
+    for (const name of ["photos_added", "export_completed"]) await until(name);
+    expectThat(counted.map(({ name }) => name).sort().join() === "export_completed,export_opened,pageview,photos_added", `it counts ${JSON.stringify(counted.map(({ name }) => name))}`);
+    const [visited, exported] = ["pageview", "export_completed"].map((wanted) => counted.find(({ name }) => name === wanted)); // On a slow device, their order can be another one.
     expectThat(visited?.url === `${SITE}/quilto/?utm_source=reel` && visited.referrer?.startsWith("https://www.instagram.com/") === true && !visited.referrer.includes("?"), `the visit is ${JSON.stringify(visited)}`);
     expectThat(exported?.props !== undefined && exported.props.length % 2 === 0 && exported.props.length <= 32 && exported.props.includes("combination"), `the export is ${JSON.stringify(exported)}`);
     expectThat(!JSON.stringify(counted).includes("secret"), "a name or a part of the address is sent");
@@ -64,6 +69,13 @@ try {
   });
   await answering.until("engagement_time");
   expectThat((answering.counted.at(-1)?.engagementTime ?? 0) > 0, "it doesn't count how long the page was looked at");
+  // Who has saved something doesn't count as one who left without.
+  const leftWithout = ({ counted }: { readonly counted: readonly Counted[] }) => counted.find(({ name }) => name === "left_without_export");
+  // What a page sends while it really goes does arrive, but Playwright no longer sees it.
+  await Promise.all([answering, onlyLooks].map(({ page }) => page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide")))));
+  await onlyLooks.until("left_without_export");
+  expectThat(leftWithout(answering) === undefined, "it says that somebody left without an export who made one");
+  expectThat(leftWithout(onlyLooks)?.props?.join().startsWith("reached,export opened,photos,3,stayed") === true, `about who left without an export it says ${JSON.stringify(onlyLooks.counted.at(-1))}`);
   await asksNotTo.page.waitForTimeout(3000);
   expectThat(asksNotTo.counted.length === 0, "it counts somebody who asks not to be tracked");
   console.log(`Exports took ${silent.exportMs} ms with a service that never answers, ${failing.exportMs} with a failing one, ${answering.exportMs} with one that answers and ${asksNotTo.exportMs} without counting`);

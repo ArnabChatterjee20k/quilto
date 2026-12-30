@@ -29,6 +29,10 @@ export function countVisit(): void {
   if (document.readyState === "complete") count();
   else addEventListener("load", count, { once: true });
 }
+/** Photos of this visit, or those of a collage that was kept. Only the first time is sent. */
+export function countPhotos(count: number, isComingBack: boolean): void {
+  if (isWebsite && count > 0) whenIdle(({ gotPhotos }) => gotPhotos(count, isComingBack));
+}
 export function countExport(finished: FinishedExport, choices: CollageChoices): void {
   if (isWebsite) whenIdle(({ exported }) => exported(finished, choices));
 }
