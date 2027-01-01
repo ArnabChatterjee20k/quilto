@@ -152,8 +152,8 @@ const CLOSEST_SCALE = 8;
 const PHONE_MESSAGES_ROOM = 72;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
 const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
-/** Opening the page again helps when they don’t. Soon after that it wouldn’t, so then the person decides. */
-const OPEN_AGAIN_ONCE_IN_MS = 60_000;
+/** Opening the page again helps when they don’t. Chrome forgives one failure in five minutes, and after some more it gives no page any graphics until it is started anew. */
+const OPEN_AGAIN_ONCE_IN_MS = 600_000;
 const TRY_GRAPHICS_EVERY_MS = 15_000;
 const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
 /** After the page started. Opening the last collage in less time is not worth saying. */
