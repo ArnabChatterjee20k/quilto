@@ -36,6 +36,8 @@ export type KeepingRequest =
   | { readonly task: "keep faces"; readonly id: string; readonly faces: readonly FaceBox[] }
   /** The person added a photo again whose original was missing. */
   | { readonly task: "keep original"; readonly id: string; readonly file: File }
+  /** Stores these whole although the collage doesn't have them yet, and then says `haveComingBeenKept`. */
+  | { readonly task: "keep coming"; readonly ids: readonly string[] }
   /** Answered with their `thumbnails`. */
   /** Photos whose files don't answer, so nothing of them can be kept yet. */
   /** Photos that don't arrive. `files` are of those that are new. */
@@ -83,6 +85,8 @@ export type KeepingNews =
   | { readonly otherCountAfterStart: number }
   | { readonly copied: CopiedCollage }
   | { readonly settled: true }
+  /** As far as they can be kept. */
+  | { readonly haveComingBeenKept: true }
   /** So many files that the worker asked for haven't answered. */
   | { readonly unanswered: number }
   /** Its photos may not be stored yet. */
@@ -299,6 +303,9 @@ const noteUnanswered = countTogether((count) => tell({ unanswered: count }));
 /** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
 const notReadBack = new Set<string>();
 let needed: ReadonlySet<string> = new Set();
+/** Photos that will take the place of others once they are stored whole. Until then the collage keeps those, or a page that closes would leave only small copies. */
+const coming = new Set<string>();
+let isComingAsked = false;
 let waitingChoices: KeptCollage | undefined;
 let choicesNumber = 0;
 /** Something in `waitingChoices` was changed by the person. */
@@ -384,6 +391,10 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       writeAgainAt = undefined;
       return void work();
     }
+    case "keep coming":
+      for (const id of data.ids) if (!needed.has(id)) coming.add(id);
+      isComingAsked = true;
+      return void work();
     case "note unanswered": return noteUnanswered(data.count);
     case "note silent":
       silent = new Map(data.ids.map((id) => [id, data.files.get(id) ?? silent.get(id)!]));
@@ -1013,7 +1024,8 @@ async function startAnew(): Promise<void> {
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
   writeAgainAt = undefined;
-  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt, heldBack]) memory.clear();
+  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt, heldBack, coming]) memory.clear();
+  noteComing();
   isChanged = false;
   areHeldBack = true;
   tell({ collageId });
@@ -1051,7 +1063,10 @@ function keepChoices({ choices, photoNames, places, number, isChange, isSame }: 
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
   writeAgainAt = undefined; // What the person does is tried at once.
-  for (const id of needed) removeAt.delete(id);
+  for (const id of needed) {
+    removeAt.delete(id);
+    coming.delete(id);
+  }
   removeLaterIfUnneeded([...storedPictures, ...storedOriginals].filter((id) => !removeAt.has(id)));
   void work();
 }
@@ -1059,6 +1074,7 @@ function keepChoices({ choices, photoNames, places, number, isChange, isSame }: 
 /** Without waiting for an original that is being copied. */
 function finish(mayComeBack: boolean): void {
   if (!database) return;
+  if (!mayComeBack) for (const id of coming) removeAt.set(id, 0);
   if (withoutFaces.size > 0) void writeFaces().catch(() => {});
   if (waitingChoices) void writeChoices(mayComeBack ? [] : [...removeAt.keys()]).catch(() => {});
   else if (!mayComeBack) void removeUnneeded(Infinity).catch(() => {});
@@ -1068,6 +1084,7 @@ function finish(mayComeBack: boolean): void {
 function prepareToClose(): void {
   isClosing = true;
   writeFacesAt = 0;
+  for (const id of coming) removeAt.set(id, 0);
   for (const id of removeAt.keys()) removeAt.set(id, 0);
   isDeleting = !database ? Promise.resolve() : Promise.all([removeDeleted(0).catch(noteProblem), copying]);
   if (!isWorking) void work();
@@ -1078,6 +1095,7 @@ async function work(): Promise<void> {
   if (isWorking) return tellState();
   if (!database || (!isClosing && Date.now() < (writeAgainAt ?? 0))) {
     if (isClosing) tell({ isReadyToClose: true });
+    noteComing();
     return tellState();
   }
   isWorking = true;
@@ -1102,6 +1120,7 @@ async function work(): Promise<void> {
     isToTryNow = waitingChoices !== tried || isClosing !== isLastTry;
   }
   isWorking = false;
+  if (hasFailed) noteComing(); // The collage doesn't wait for them any longer.
   // Meanwhile the page started another collage, changed this one or wants to close.
   if (owner !== collageId || isToTryNow) return work();
   tellState();
@@ -1117,6 +1136,15 @@ async function work(): Promise<void> {
   if (isClosing) void isDeleting.then(() => tell({ isReadyToClose: true }));
 }
 
+/** The page waits for this. */
+function noteComing(): void {
+  if (!isComingAsked) return;
+  isComingAsked = false;
+  tell({ haveComingBeenKept: true });
+}
+
+const isComingWaiting = () => !hasNoRoom && !isClosing && [...coming].some((id) => !storedOriginals.has(id) && !notReadBack.has(id) && canStillAnswer(id) && !isHeldUp(id));
+
 async function doNext(): Promise<boolean> {
   if (waitingChoices) {
     await writeChoices();
@@ -1129,7 +1157,7 @@ async function doNext(): Promise<boolean> {
     return true;
   }
   if (await removeUnneeded(Date.now())) return true;
-  const smallOnes = [...needed].filter((id) => !storedPictures.has(id) && known.has(id)).slice(0, SMALL_COPIES_PER_WRITE);
+  const smallOnes = [...(isClosing ? [] : coming), ...needed].filter((id) => !storedPictures.has(id) && known.has(id)).slice(0, SMALL_COPIES_PER_WRITE);
   if (smallOnes.length > 0) {
     const owner = collageId;
     for (const id of smallOnes) withoutFaces.delete(id);
@@ -1143,7 +1171,8 @@ async function doNext(): Promise<boolean> {
     await writeFaces().catch(() => {}); // They can be found again.
     return true;
   }
-  const quietIn = lastPictureAt + QUIET_MS - Date.now();
+  if (isComingAsked && !isComingWaiting()) noteComing();
+  const quietIn = isComingAsked ? 0 : lastPictureAt + QUIET_MS - Date.now();
   const nextId = waitingOriginals().next().value;
   let lookIn = Infinity;
   if (hasNoRoom && nextId !== undefined) {
@@ -1193,7 +1222,7 @@ async function writeFaces(): Promise<void> {
 function* waitingOriginals(): Generator<string, undefined> {
   if (isClosing) return;
   for (const isAgain of [false, true])
-    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && canStillAnswer(id)) yield id;
+    for (const id of [...coming, ...needed]) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && canStillAnswer(id)) yield id;
 }
 
 /** Whether its original can be read, as far as anybody knows. */
@@ -1345,7 +1374,7 @@ async function hasRoomLaterFor(bytes: number): Promise<boolean> {
 
 /** It can have left the collage while it was written. */
 function removeLaterIfUnneeded(ids: readonly string[]): void {
-  for (const id of ids) if (!needed.has(id) && !(areHeldBack && heldBack.has(id))) removeAt.set(id, isClosing ? 0 : onlyStored.has(id) ? Infinity : Date.now() + REMOVE_AFTER_MS);
+  for (const id of ids) if (!needed.has(id) && !coming.has(id) && !(areHeldBack && heldBack.has(id))) removeAt.set(id, isClosing ? 0 : onlyStored.has(id) ? Infinity : Date.now() + REMOVE_AFTER_MS);
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {
