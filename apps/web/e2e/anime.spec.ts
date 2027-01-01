@@ -112,3 +112,23 @@ test("an AI style draws the photos, and its model is kept for the next time", as
   }
   expect(askedCount).toBe(1);
 });
+
+test("every style shows a picture of its own over its name, which only comes when Anime is opened", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("response", (answer) => answer.url().includes("anime-samples") && asked.push(`${answer.status()} ${answer.headers()["content-type"]}`));
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "tree.jpg", width: 900, height: 600, color: "#3f6a2f" }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.locator("#photo-colors-section > summary").click();
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]);
+  await page.locator("#anime-part > summary").click();
+  await expect.poll(() => asked).toEqual(["200 image/webp"]);
+  const buttons = page.locator("#anime-styles button"), places = await buttons.evaluateAll((all) => all.map((button) => {
+    const sample = button.querySelector("i")!, { top, bottom, width } = sample.getBoundingClientRect(), name = document.createRange();
+    name.selectNodeContents(button.lastChild!);
+    return { at: getComputedStyle(sample).backgroundPosition, isOverName: bottom <= name.getBoundingClientRect().top, isSquare: Math.abs(bottom - top - width) < 1, fits: button.scrollWidth <= button.clientWidth };
+  }));
+  expect(new Set(places.map(({ at }) => at)).size).toBe(10);
+  for (const place of places) expect(place).toMatchObject({ isOverName: true, isSquare: true, fits: true });
+});
