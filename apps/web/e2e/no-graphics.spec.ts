@@ -372,6 +372,43 @@ test("with one of two graphics chips failing the other one draws, and refused gr
   await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
 });
 
+test("after the graphics failed they get nothing to do ahead of time, and the page can say what they did", async ({ page }) => {
+  test.slow();
+  await triedAlready(page);
+  await page.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype, { linkProgram } = WebGL2RenderingContext.prototype;
+    const seen = { programs: 0, power: "" };
+    Object.assign(window, { seen });
+    WebGL2RenderingContext.prototype.linkProgram = function (program) {
+      if ((this.canvas as HTMLCanvasElement).id === "collage") seen.programs++;
+      linkProgram.call(this, program);
+    };
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, settings?: WebGLContextAttributes) {
+      if (kind === "webgl2" && sessionStorage.getItem("refused")) return null;
+      if (this.id === "collage" && settings?.powerPreference) seen.power ||= settings.powerPreference;
+      return getContext.call(this, kind as "2d", settings as never);
+    } as typeof getContext;
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { programs: number; power: string } }).seen);
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect.poll(async () => (await seen()).programs, { timeout: 30_000 }).toBeGreaterThan(8);
+  expect((await seen()).power).toBe("high-performance");
+
+  await page.evaluate(() => document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  await page.getByRole("alert").filter({ hasText: "Your collage can’t be drawn now" }).getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
+  await page.waitForTimeout(8000); // Long enough to have begun with what may come.
+  const careful = await seen();
+  expect(careful.power).toBe("low-power");
+  expect(careful.programs).toBeLessThan(5);
+
+  await page.evaluate(() => sessionStorage.setItem("refused", "yes"));
+  await page.reload();
+  await expect(page.locator("#graphics-reason")).toHaveText(/^They failed \d+ s after the start, .*1 photos, background solid\.$/);
+});
+
 test("a kept collage whose graphics don't come back opens again on its own, but not over and over", async ({ page }) => {
   test.slow();
   await page.goto("/");

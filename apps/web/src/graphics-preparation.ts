@@ -2,6 +2,8 @@
 export interface GraphicsPreparation {
   /** Does what is left, if it may. */
   goOn(): void;
+  /** The number of the step that is being done, from 0. */
+  readonly underway: number | undefined;
   /** After the graphics stopped, nothing is prepared any more. */
   startAgain(): void;
 }
@@ -17,6 +19,7 @@ const MOST_PATIENCE_MS = 10_000;
 export function createGraphicsPreparation(steps: readonly (() => Promise<unknown>)[], mayGoOn: () => boolean, isCalm: () => boolean, isActive: () => boolean): GraphicsPreparation {
   let isUnderway = false;
   let next = 0;
+  let underway: number | undefined;
 
   async function goOn(): Promise<void> {
     if (isUnderway || next === steps.length || !mayGoOn()) return;
@@ -24,10 +27,12 @@ export function createGraphicsPreparation(steps: readonly (() => Promise<unknown
     const startedAt = performance.now();
     while (next < steps.length && mayGoOn()) {
       if (!isActive() && (isCalm() || performance.now() - startedAt > MOST_PATIENCE_MS)) try {
-        await steps[next++]!();
+        underway = next++;
+        await steps[underway]!();
       } catch (error) {
         console.warn("The graphics were not prepared:", error); // It is built when it is needed.
       }
+      underway = undefined;
       await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
     }
     isUnderway = false;
@@ -35,6 +40,9 @@ export function createGraphicsPreparation(steps: readonly (() => Promise<unknown
 
   return {
     goOn: () => void goOn(),
+    get underway() {
+      return underway;
+    },
     startAgain() {
       next = 0;
       void goOn();
