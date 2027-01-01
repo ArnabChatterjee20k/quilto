@@ -8,7 +8,29 @@ const openAnime = async (page: Page) => {
   await page.locator("#anime-part > summary").click();
 };
 const styleButton = (page: Page, name: string) => page.locator("#anime-styles").getByRole("button", { name, exact: true });
-const picture = async (page: Page) => (await page.locator("#collage").screenshot()).toString("base64");
+/** Without what lies over the collage: hints such as the one about blurry photos come whenever they are ready. */
+const picture = async (page: Page) => (await page.locator("#collage").screenshot({ style: "#stage > :not(#collage) { visibility: hidden !important; }" })).toString("base64");
+/** How many pixels look different. One drawn a second time can be a step lighter or darker, which nobody sees. */
+const differenceOf = (page: Page, one: string, other: string) => page.evaluate(async (pictures) => {
+  const [before, after] = await Promise.all(pictures.map(async (picture) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+  }));
+  let count = 0;
+  for (let i = 0; i < before!.length; i += 4) if ([0, 1, 2].some((part) => Math.abs(before![i + part]! - after![i + part]!) > 3)) count++;
+  return count;
+}, [one, other]);
+/** Once it looks the same twice, so with the sharper copies of the photos. */
+const settledPicture = async (page: Page) => {
+  let last = await picture(page);
+  await expect.poll(async () => {
+    const before = last;
+    return differenceOf(page, before, last = await picture(page));
+  }, { intervals: [700], timeout: 15_000 }).toBe(0);
+  return last;
+};
 
 test("one click draws all photos, a loader lies over them, styles lie over each other, and each Undo takes one back", async ({ page }) => {
   test.slow();
@@ -18,8 +40,7 @@ test("one click draws all photos, a loader lies over them, styles lie over each 
     { name: "tree.jpg", width: 900, height: 600, color: "#3f6a2f" },
   ]));
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
-  await page.waitForTimeout(1000);
-  const first = await picture(page);
+  const first = await settledPicture(page);
   await openAnime(page);
   const note = page.locator("#anime-note"), loader = page.locator("#anime-loader"), seen = [first];
   for (const style of ["Soft", "Manga", "90s"]) {
@@ -28,14 +49,13 @@ test("one click draws all photos, a loader lies over them, styles lie over each 
     await expect(loader).toContainText(`${style}: drawing photo`);
     await expect(note).toContainText(`${style} is on 2 photos.`, { timeout: 40_000 });
     await expect(loader).toBeHidden();
-    await expect.poll(() => picture(page), { timeout: 15_000 }).not.toBe(seen.at(-1));
-    await page.waitForTimeout(1500); // Until the sharper copy is drawn, too.
-    seen.push(await picture(page));
+    await expect.poll(async () => differenceOf(page, seen.at(-1)!, await picture(page)), { timeout: 15_000 }).toBeGreaterThan(5000);
+    seen.push(await settledPicture(page));
   }
-  expect(new Set(seen).size).toBe(4);
+  for (const [i, one] of seen.entries()) for (const other of seen.slice(i + 1)) expect(await differenceOf(page, one, other)).toBeGreaterThan(5000);
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
   for (let i = 0; i < 3; i++) await page.locator("#undo").click();
-  await expect.poll(() => picture(page), { timeout: 15_000 }).toBe(first);
+  await expect.poll(async () => differenceOf(page, first, await picture(page)), { timeout: 15_000 }).toBe(0);
 });
 
 test("drawing can be stopped, and then the photos stay as they were", async ({ page }) => {
