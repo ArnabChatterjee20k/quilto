@@ -116,7 +116,7 @@ async function keepVersion(loaded: readonly string[]): Promise<void> {
   for (const { url } of await cache.keys()) if (url !== page && !files.has(url.slice(assets.length))) await cache.delete(url);
 }
 
-const types: Readonly<Record<string, RegExp>> = { html: /^text\/html/, js: /^(text|application)\/javascript/, css: /^text\/css/, json: /^application\/json/, wasm: /^application\/wasm/, woff2: /^(font\/woff2|application\/font-woff2)/ };
+const types: Readonly<Record<string, RegExp>> = { html: /^text\/html/, js: /^(text|application)\/javascript/, css: /^text\/css/, json: /^application\/json/, wasm: /^application\/wasm/, webp: /^image\/webp/, woff2: /^(font\/woff2|application\/font-woff2)/ };
 /** It is what was asked for, and from this website. Something else can come instead, such as the page where a hotel asks to sign in. */
 const isRight = (answer: Response, address: string) =>
   answer.status === 200 && answer.type === "basic" && !answer.redirected && Boolean(types[address.split(".").pop()!]?.test(answer.headers.get("content-type") ?? ""));

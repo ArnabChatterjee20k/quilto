@@ -10,7 +10,7 @@ import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ serviceWorkers: "allow" });
 
-const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".woff2": "font/woff2" };
+const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".webp": "image/webp", ".json": "application/json", ".woff2": "font/woff2" };
 const isChromium = !process.env["QUILTO_BROWSER"];
 
 /** A website of its own, because the connection has to go for the browser itself, too. */

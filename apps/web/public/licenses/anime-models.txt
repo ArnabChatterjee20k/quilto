@@ -1,5 +1,8 @@
 The AI styles under "Anime" in Quilto
 
+The small pictures of the styles are drawn from "Girl with a Pearl Earring" by
+Johannes Vermeer, about 1665, which is in the public domain.
+
 Storybook, Meadow, Clear sky, Cool sky and Ink are AnimeGANv3 and AnimeGANv2
 by Asher Chan (Xin Chen), unchanged:
   https://github.com/TachibanaYoshino/AnimeGANv3

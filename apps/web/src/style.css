@@ -4997,23 +4997,59 @@ ui-color-picker-input input {
 
 #anime-styles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(max(30%, 5.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(30%, 4.5rem), 1fr));
   gap: 6px;
   justify-self: stretch;
 }
 
 #anime-styles button {
-  min-height: 44px;
-  padding: 6px 4px;
-  font-size: min(0.8125rem, 16px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 3px 3px 6px;
+  border-radius: 10px;
+  font-size: min(0.75rem, 16px);
+}
+
+/* The same painting in each style: five beside each other in two rows, in the order of the buttons. */
+#anime-styles i {
+  --at: 0;
+  --row: 0%;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 7px;
+  background: var(--tile) url("./anime-samples.webp") calc(var(--at) * 25%) var(--row) / 500% 200%;
+}
+
+#anime-styles :nth-child(5n + 2) i {
+  --at: 1;
+}
+
+#anime-styles :nth-child(5n + 3) i {
+  --at: 2;
+}
+
+#anime-styles :nth-child(5n + 4) i {
+  --at: 3;
+}
+
+#anime-styles :nth-child(5n) i {
+  --at: 4;
+}
+
+#anime-styles :nth-child(n + 6) i {
+  --row: 100%;
 }
 
 #anime-styles [data-ai]::after {
   content: "";
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin: 0 0 2px 5px;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #161617; /* Seen on light and dark pictures. */
   border-radius: 50%;
   background: var(--accent);
 }

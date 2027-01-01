@@ -12,12 +12,12 @@ export interface PaintedPhoto {
 }
 
 interface CollagePhotos {
-  /** All photos of the collage, also the one behind it. */
+  /** All photos of the collage, also the one behind it. Or only the picked one. */
   readonly photoIds: readonly string[];
   fileOf(photoId: string): File;
   /** Puts these in the places of the photos with these ids, once they are kept whole. Resolves when they are there. */
   put(painted: ReadonlyMap<string, PaintedPhoto>): Promise<void>;
-  /** Whether a picture that is no photo of the collage lies behind it. */
+  /** Whether all photos are drawn, and a picture that is no photo of the collage lies behind them. */
   readonly hasOwnBackground: boolean;
 }
 
@@ -34,7 +34,7 @@ export function createAnime({ note, loader }: AnimeParts, photos: CollagePhotos,
   let stop: (() => void) | undefined;
   stopButton.addEventListener("click", () => stop?.());
 
-  /** Draws every photo as it is now, so a style can be laid over another one. */
+  /** Draws the photos as they are now, so a style can be laid over another one. */
   async function paintAll(style: AnimeRequest["style"], styleName: string): Promise<void> {
     const due = photos.photoIds;
     if (due.length === 0) return say("Add photos first.");

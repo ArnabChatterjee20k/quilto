@@ -20,6 +20,8 @@ export interface PhotoColorsPanel {
   putBack(): void;
   /** While somebody holds the button to compare, all photos or this one are shown as they were. */
   readonly shownAsTheyWere: "all" | string | undefined;
+  /** The picked photo while the person changes only that one. */
+  readonly onePhotoId: string | undefined;
 }
 
 /** What it starts with when somebody switches it on. */
@@ -58,6 +60,7 @@ export function createPhotoColorsPanel(
   phone.addEventListener("change", () => !phone.matches && (effectsPart.open = true));
   const note = section.querySelector<HTMLElement>("#own-colors-note")!;
   const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
+  const animeFor = section.querySelector<HTMLElement>("#anime-part > summary > span")!, animeStyles = section.querySelector<HTMLElement>("#anime-styles")!;
   const tiles = [original, ...photoFilters].map((look) => {
     const item = document.createElement("ui-segmented-control-item");
     item.value = look.id;
@@ -192,6 +195,8 @@ export function createPhotoColorsPanel(
     colorsFor.hidden = picked === undefined;
     if (colorsFor.value !== (isForOne ? "one" : "all")) colorsFor.value = isForOne ? "one" : "all";
     sameButton.hidden = !isForOne;
+    setText(animeFor, picked === undefined ? "" : isForOne ? "This photo" : "All photos"); // The choice itself is scrolled away there.
+    animeStyles.ariaLabel = isForOne ? "Draw this photo as" : "Draw all photos as";
     sameButton.disabled = ownNow() === undefined;
     const ownCount = Object.keys(ownAdjustments).length;
     note.hidden = isForOne || ownCount === 0;
@@ -325,6 +330,9 @@ export function createPhotoColorsPanel(
   return {
     get shownAsTheyWere() {
       return shownAsTheyWere;
+    },
+    get onePhotoId() {
+      return isForOne ? picked : undefined;
     },
     show(pickedId) {
       const { adjustments, ownAdjustments, matching, photoIds } = editing.choices;

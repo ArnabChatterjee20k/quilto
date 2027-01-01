@@ -113,6 +113,67 @@ test("an AI style draws the photos, and its model is kept for the next time", as
   expect(askedCount).toBe(1);
 });
 
+test("every style shows a picture of its own over its name, which only comes when Anime is opened", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("response", (answer) => answer.url().includes("anime-samples") && asked.push(`${answer.status()} ${answer.headers()["content-type"]}`));
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "tree.jpg", width: 900, height: 600, color: "#3f6a2f" }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.locator("#photo-colors-section > summary").click();
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]);
+  await page.locator("#anime-part > summary").click();
+  await expect.poll(() => asked).toEqual(["200 image/webp"]);
+  const buttons = page.locator("#anime-styles button"), places = await buttons.evaluateAll((all) => all.map((button) => {
+    const sample = button.querySelector("i")!, { top, bottom, width } = sample.getBoundingClientRect(), name = document.createRange();
+    name.selectNodeContents(button.lastChild!);
+    return { at: getComputedStyle(sample).backgroundPosition, isOverName: bottom <= name.getBoundingClientRect().top, isSquare: Math.abs(bottom - top - width) < 1, fits: button.scrollWidth <= button.clientWidth };
+  }));
+  expect(new Set(places.map(({ at }) => at)).size).toBe(10);
+  for (const place of places) expect(place).toMatchObject({ isOverName: true, isSquare: true, fits: true });
+});
+
+test("with This photo, only the picked photo is drawn, also by a second style, and All photos draws the others too", async ({ page }) => {
+  test.slow();
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [
+    { name: "tree.jpg", width: 900, height: 900, color: "#3f6a2f" },
+    { name: "sea.jpg", width: 900, height: 900, color: "#2f5f9a" },
+  ]));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await page.locator("#anime-part > summary").click();
+  const scope = page.locator("#anime-part > summary > span"), note = page.locator("#anime-note");
+  await expect(scope).toHaveText("This photo");
+  /** Of both halves of the collage, how many pixels have a color. Manga has none. */
+  const colored = async () => page.evaluate(async (picture) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data, width } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let [green, blue] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 1]! > data[i + 2]! + 25) green++;
+      if (data[i + 2]! > data[i]! + 50) blue++;
+    }
+    return { green: green > width * 20, blue: blue > width * 20 };
+  }, await picture(page));
+  await expect.poll(colored).toEqual({ green: true, blue: true });
+  for (const style of ["Soft", "Manga"]) {
+    await styleButton(page, style).click();
+    await expect(note).toContainText(`${style} is on 1 photo.`, { timeout: 40_000 });
+    await expect(scope).toHaveText("This photo"); // It stays picked.
+  }
+  await expect.poll(colored, { timeout: 15_000 }).toEqual({ green: false, blue: true });
+  await page.locator("#colors-for").getByRole("radio", { name: "All photos" }).click();
+  await expect(scope).toHaveText("All photos");
+  await styleButton(page, "Manga").click();
+  await expect(note).toContainText("Manga is on 2 photos.", { timeout: 40_000 });
+  await expect.poll(colored, { timeout: 15_000 }).toEqual({ green: false, blue: false });
+});
+
 test("a reload right after the photos were drawn, or while they are kept, never leaves only small copies", async ({ page }) => {
   test.slow();
   page.on("dialog", (dialog) => void dialog.accept());

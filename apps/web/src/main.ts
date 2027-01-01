@@ -883,11 +883,11 @@ element("anime-styles").addEventListener("click", ({ target }) => {
 const applyAnime = (style: AnimeRequest["style"], styleName: string) => importAnime().then(({ createAnime, withPhotosRenamed }) => {
   anime ??= createAnime({ note: element("anime-note"), loader: element("anime-loader") }, {
     get photoIds() {
-      const { background } = editing.choices;
-      return [...new Set([...allPhotoIds(), ...(background.kind === "photo" ? [background.photoId] : [])])].filter((id) => library.has(id) && !library.isAbsent(id));
+      const { background } = editing.choices, one = photoColorsPanel.onePhotoId;
+      return (one !== undefined ? [one] : [...new Set([...allPhotoIds(), ...(background.kind === "photo" ? [background.photoId] : [])])]).filter((id) => library.has(id) && !library.isAbsent(id));
     },
     get hasOwnBackground() {
-      return editing.choices.background.kind === "image";
+      return photoColorsPanel.onePhotoId === undefined && editing.choices.background.kind === "image";
     },
     fileOf: library.fileOf,
     put(painted) {
