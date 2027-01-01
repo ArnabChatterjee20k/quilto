@@ -1,14 +1,16 @@
 import type { FaceBox } from "@quilto/engine";
 import { FaceFinder } from "../../../crates/faces/web/face-finder.ts";
 import facesUrl from "../../../crates/faces/web/quilto_faces.wasm?url";
-import { ANIME_SIZE, colorsOfFace, drawAnimeFace, paintFlat } from "./anime-painting.ts";
+import { createAnimeFilter, PAINTED_SIZE, type AnimeStyle } from "./anime-filter.ts";
+import { paintFlat } from "./anime-painting.ts";
+import { hideFace } from "./face-hiding.ts";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { SHRINKING } from "./picture-shrinking.ts";
 
 export interface AnimeRequest {
   readonly file: File;
-  /** People in it get other faces than with another number. */
-  readonly variety: number;
+  readonly style: AnimeStyle;
+  readonly hidesFaces: boolean;
 }
 
 /** Undefined when the file couldn't be opened. */
@@ -23,9 +25,25 @@ const finder = fetch(facesUrl).then((file) => file.arrayBuffer()).then((bytes) =
 
 addEventListener("message", async ({ data }: MessageEvent<AnimeRequest>) => postMessage((await paint(data).catch(() => undefined)) satisfies AnimeAnswer));
 
-async function paint({ file, variety }: AnimeRequest): Promise<AnimeAnswer> {
+let filter: ReturnType<typeof createAnimeFilter> | undefined;
+
+/** Without the graphics card it is drawn in a simpler way, the same for every style. */
+function drawn(canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, style: AnimeStyle): OffscreenCanvas {
+  try {
+    return (filter ??= createAnimeFilter()).paint(canvas, style);
+  } catch (error) {
+    console.warn("Drawn without the graphics card:", error);
+    filter = undefined;
+    const painted = context.getImageData(0, 0, canvas.width, canvas.height);
+    paintFlat(painted.data, canvas.width, canvas.height);
+    context.putImageData(painted, 0, 0);
+    return canvas;
+  }
+}
+
+async function paint({ file, style, hidesFaces }: AnimeRequest): Promise<AnimeAnswer> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, ANIME_SIZE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, PAINTED_SIZE / Math.max(bitmap.width, bitmap.height));
   const [width, height] = [Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale))];
   const canvas = new OffscreenCanvas(width, height), context = canvas.getContext("2d", { willReadFrequently: true })!;
   context.fillStyle = "#fff"; // JPEG has nothing that is see-through.
@@ -34,14 +52,12 @@ async function paint({ file, variety }: AnimeRequest): Promise<AnimeAnswer> {
   context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
   const faces = findAllFaces(await finder, canvas);
-  const painted = context.getImageData(0, 0, width, height);
-  paintFlat(painted.data, width, height);
-  context.putImageData(painted, 0, 0);
   // The smaller ones first, because those are usually behind the others.
   const ordered = [...faces].sort((one, other) => one.height - other.height);
-  for (const [i, face] of ordered.entries()) drawAnimeFace(context, face, colorsOfFace(painted.data, width, height, face), variety + i);
+  // Before it is drawn, so that no style can bring out something of a hidden face.
+  if (hidesFaces) for (const face of ordered) hideFace(context, face);
   return {
-    picture: await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 }),
+    picture: await drawn(canvas, context, style).convertToBlob({ type: "image/jpeg", quality: 0.9 }),
     faces: ordered.reverse().map((face) => ({ x: face.x / width, y: face.y / height, width: face.width / width, height: face.height / height })),
   };
 }
@@ -56,13 +72,20 @@ function findAllFaces(finder: FaceFinder, canvas: OffscreenCanvas): FaceBox[] {
     context.drawImage(canvas, left, top, wide, high, 0, 0, across, down);
     for (const face of finder.find(context.getImageData(0, 0, across, down).data, across, down)) {
       const box = { x: left + face.x / scale, y: top + face.y / scale, width: face.width / scale, height: face.height / scale };
-      if (!found.some((other) => isSame(box, other))) found.push(box);
+      const known = found.findIndex((other) => isSame(box, other));
+      if (known < 0) found.push(box);
+      else found[known] = around(found[known]!, box); // Each look finds other edges, and none of the face may be left out.
     }
   };
   lookAt(0, 0, width, height, FACE_PICTURE_SIZE);
   if (Math.max(width, height) > FACE_PICTURE_SIZE) lookAt(0, 0, width, height, LOOKED_AT);
   if (Math.max(width, height) > LOOKED_AT) for (const [x, y] of PARTS) lookAt(x * width, y * height, PART_SIZE * width, PART_SIZE * height, LOOKED_AT);
   return found;
+}
+
+function around(one: FaceBox, other: FaceBox): FaceBox {
+  const [x, y] = [Math.min(one.x, other.x), Math.min(one.y, other.y)];
+  return { x, y, width: Math.max(one.x + one.width, other.x + other.width) - x, height: Math.max(one.y + one.height, other.y + other.height) - y };
 }
 
 /** A part can show only a piece of a face, whose box is smaller then. */

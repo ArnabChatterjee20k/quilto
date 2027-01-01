@@ -1,8 +1,10 @@
 import type { FaceBox } from "@quilto/engine";
 import type { AnimeAnswer, AnimeRequest } from "./anime-worker.ts";
+import type { AnimeStyle } from "./anime-filter.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
-const MOST_WORKERS = 3;
+/** Each has graphics of its own. */
+const MOST_WORKERS = 2;
 /** Names of their own, so that a name doesn't tell who is on a photo, and nothing is painted twice. */
 const PAINTED_NAME = /^anime-[a-z0-9]+-\d+\.jpg$/;
 
@@ -17,6 +19,9 @@ interface CollagePhotos {
   fileOf(photoId: string): File;
   /** Puts these in the places of the photos with these ids. */
   put(painted: ReadonlyMap<string, PaintedPhoto>): void;
+  /** As chosen when it begins. */
+  readonly style: AnimeStyle;
+  readonly hidesFaces: boolean;
   /** Whether a picture that is no photo of the collage lies behind it. */
   readonly hasOwnBackground: boolean;
 }
@@ -29,8 +34,8 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
 
   async function paintAll(): Promise<void> {
     const due = photos.photoIds.filter((id) => !PAINTED_NAME.test(photos.fileOf(id).name));
-    if (due.length === 0) return say(photos.photoIds.length > 0 ? "All photos are anime already." : "Add photos first.");
-    const painted = new Map<string, PaintedPhoto>(), round = Date.now().toString(36);
+    if (due.length === 0) return say(photos.photoIds.length > 0 ? "All photos are anime already. Undo it first to try another style." : "Add photos first.");
+    const { style, hidesFaces } = photos, painted = new Map<string, PaintedPhoto>(), round = Date.now().toString(36);
     let [next, done, faceCount, isStopped] = [0, 0, 0, false];
     const workers: Worker[] = [];
     const stopped = new Promise<void>((resolve) => (stop = () => {
@@ -47,7 +52,7 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
       while (!isStopped && next < due.length) {
         const index = next++, id = due[index]!, file = photos.fileOf(id);
         if (!worker) workers.push(worker = new Worker(new URL("./anime-worker.ts", import.meta.url), { type: "module" }));
-        const answer = await ask(worker, { file, variety: index * 5 });
+        const answer = await ask(worker, { file, style, hidesFaces });
         if (answer === "failed") {
           worker.terminate();
           worker = undefined; // Another one for the next photo.
@@ -68,9 +73,9 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
     if (painted.size > 0) photos.put(painted);
     const failed = due.length - painted.size;
     say([
-      painted.size > 0 && `${count(painted.size, "photo is", "photos are")} anime now, with ${count(faceCount, "new face", "new faces")}.`,
+      painted.size > 0 && `${count(painted.size, "photo is", "photos are")} anime now${hidesFaces ? `, with ${count(faceCount, "hidden face", "hidden faces")}` : ""}.`,
       failed > 0 && `${count(failed, "photo", "photos")} couldn’t be painted and ${failed === 1 ? "stays as it is" : "stay as they are"}.`,
-      painted.size > 0 && "Look at each one before you share it: a face from the side or half hidden can be missed, and clothes or places can still tell who it is.",
+      painted.size > 0 && (hidesFaces ? "Look at each one before you share it: a face from the side or half covered can be missed, and hair, clothes or places can still tell who it is." : "People can still be recognized."),
       photos.hasOwnBackground && "The background picture is still the same.",
     ].filter(Boolean).join(" "));
   }

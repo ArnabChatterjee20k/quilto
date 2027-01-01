@@ -4995,6 +4995,19 @@ ui-color-picker-input input {
   scroll-margin: 60px 0 160px; /* Clear of the sliders that stay at the bottom. */
 }
 
+#anime-style {
+  justify-self: stretch;
+}
+
+#hide-faces-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-block: -6px;
+  cursor: pointer;
+}
+
 /* All in one row on a phone. */
 #anime-part > div {
   display: grid;
