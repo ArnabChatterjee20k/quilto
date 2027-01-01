@@ -534,7 +534,7 @@ vec4 framedColor(vec4 photo, vec2 point, float outsidePx, float outsidePhotoPx) 
     float inRim = clamp(outsidePx + rimPx + 0.5, 0.0, 1.0) - clamp(outsidePx + 0.5, 0.0, 1.0);
     if (isLying == 1) {
       // The lamp shines on the edges at the upper left. Those on the other side are dark, and the raised corner leans away from it.
-      vec2 past = abs(point) - halfSizePx, side = past.x > past.y ? vec2(sign(point.x), 0) : vec2(0, sign(point.y));
+      vec2 past = abs(point) - halfSizePx, side = past.x > past.y ? vec2(sign(point.x), 0.0) : vec2(0.0, sign(point.y));
       float away = dot(mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x) * side, vec2(0.66, 0.75));
       frame.rgb *= (1.0 - (away > 0.0 ? 0.3 : 0.05) * inRim) * (1.0 - 0.12 * raisedAt(point));
     } else if (frameShape != ${FRAME_SHAPES.framed}) frame.rgb *= 1.0 - 0.16 * inRim;

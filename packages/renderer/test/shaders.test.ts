@@ -36,6 +36,22 @@ test("backgrounds are calculated with whole numbers of 32 bits, and read colors 
   for (const [name, code] of shaders) for (const type of ["int", "sampler2D"]) expect(code, name).toMatch(new RegExp(`^precision highp ${type};`, "m"));
 });
 
+test("Direct3D builds the frames of photos: its sign is a whole number, and beside another one it can't tell which vec2 is meant", () => {
+  for (const isAdjusted of [false, true]) for (const hasEffects of [false, true]) for (const isShaped of [false, true]) {
+    const code = fragmentShader({ isStyled: true, isAdjusted: isAdjusted || hasEffects, isTinted: isAdjusted || hasEffects, hasEffects, isShaped });
+    expect(code).toContain("vec2(sign(point.x), ");
+    expect(code).not.toMatch(/vec2\((\d+, sign\(|sign\([^()]*\), \d+\))/);
+  }
+});
+
+test("Direct3D builds the backgrounds: its compiler fails when the loop for postmarks is in a case of a switch", () => {
+  const { BACKGROUND_FRAGMENT_SHADER: code, SHAPE_KINDS: { postmarks, mirrors } } = backgroundShaders;
+  const hasCase = (kind: number) => new RegExp(`case ${kind}: \\{`).test(code);
+  expect(hasCase(mirrors)).toBe(true);
+  expect(hasCase(postmarks)).toBe(false);
+  expect(code).toContain(`if (kind == ${postmarks}) return postmarksCovered(`);
+});
+
 /** How many rows of four these take at most: whole numbers, flat values and those between the corners each in their own, the longest first. */
 function rowsFor(declarations: readonly string[]): number {
   const kinds = new Map<string, number[]>();
