@@ -4996,6 +4996,12 @@ ui-color-picker-input input {
 }
 
 /* All in one row on a phone. */
+#anime-part {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
 #effect-colors > .swatches {
   grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
   gap: 7px;
