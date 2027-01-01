@@ -1,3 +1,4 @@
+import { animeStylesIn } from "./anime-styles.ts";
 import { arrangementOf, canStandInRows, collagePresets, colorCountOf, isLaterPattern, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, overCutLimits, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, CollageSticker, CollageText, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout, PrintsPutDown } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
@@ -273,6 +274,11 @@ const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges" | "page
   matching: (value) => {
     const { strength, photoId: aim } = fieldsOf(value) ?? {};
     return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
+  },
+  animeStyles: (value, noteRepair) => {
+    const known = animeStylesIn(value);
+    if (!Array.isArray(value) || known.length < value.length) noteRepair();
+    return known;
   },
   goesOver: (value) => {
     if (value === null) return null;

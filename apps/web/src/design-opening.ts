@@ -7,6 +7,8 @@ import { canvasOf, photoIdsOfAllPages } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { askForLying, lying, needsLying } from "./lying-code.ts";
+import { namesOfStyles } from "./anime-styles.ts";
+import type { AnimeStyleId } from "./anime-styles.ts";
 import { setText } from "./set-text.ts";
 import { fitOnScreen } from "./text-fitting.ts";
 
@@ -24,9 +26,9 @@ export interface DesignOpening {
 
 /**
  * Somebody opened a link with a design in it. On the start page it waits for photos, and the address keeps it until then, also when the page is loaded again.
- * For a collage that is there it is offered. Both show a picture of it, made here. `placedWell` finds the places that suit the photos.
+ * For a collage that is there it is offered. Both show a picture of it, made here. `placedWell` finds the places that suit the photos. `drawAnime` draws these styles over them as a part of the last step, if the design made one.
  */
-export function createDesignOpening(editing: Editing, isReady: Promise<void>, placedWell: (choices: CollageChoices) => CollageChoices, draw: DrawDesign, announce: (text: string) => void, drawingOf: (words: string) => Promise<WordDrawing | undefined>): DesignOpening {
+export function createDesignOpening(editing: Editing, isReady: Promise<void>, placedWell: (choices: CollageChoices) => CollageChoices, draw: DrawDesign, announce: (text: string) => void, drawingOf: (words: string) => Promise<WordDrawing | undefined>, drawAnime: (styles: readonly AnimeStyleId[], isNewStep: boolean) => void): DesignOpening {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("design-dialog");
   const usual = element("start-usual"), shared = element("start-with-design");
@@ -44,7 +46,9 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
   /** Photos on a surface can only be placed with their code, which the picture of the design has asked for already. */
   async function use(design: Design): Promise<void> {
     if (!lying() && needsLying(withDesign(design)(editing.choices))) await askForLying();
+    const before = editing.choices;
     editing.change("Design from a link", placedWell(withDesign(design)(editing.choices)));
+    drawAnime(design.animeStyles, editing.choices !== before);
   }
 
   /** `isWanted` tells whether it is still for the same design. A drawing that fails says so in its place. */
@@ -82,6 +86,8 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     return design.isFromNewer ? "It comes from a newer Quilto and can look a little different here." : "";
   };
 
+  const animeText = ({ animeStyles }: Design) => (animeStyles.length > 0 ? `It also draws your photos in the anime style ${namesOfStyles(animeStyles)}, which takes a moment.` : "");
+
   async function open(): Promise<void> {
     if (!isDesignLink(location.hash)) return;
     isReading = true;
@@ -103,13 +109,13 @@ export function createDesignOpening(editing: Editing, isReady: Promise<void>, pl
     const { design } = link;
     if (isEmpty) {
       wait(design);
-      setText(element("design-waits-note"), lostText(design));
+      setText(element("design-waits-note"), `${animeText(design)} ${lostText(design)}`.trim());
       return announce("Somebody shared a design with you. Choose photos to see them in it.");
     }
     forgetAddress();
     if (isForNewPhotos) return use(design);
     offered = design;
-    show("Use this design?", `Somebody shared a design with you. ${editing.choices.pages ? "This page gets its look, and all pages its size, background and colors. Your photos stay." : "Your collage gets its look, and your photos stay."} One Undo brings back how it is now.${design.texts.length > 0 ? " Its texts come too." : ""} ${lostText(design)}`.trim(), true);
+    show("Use this design?", `Somebody shared a design with you. ${editing.choices.pages ? "This page gets its look, and all pages its size, background and colors. Your photos stay." : "Your collage gets its look, and your photos stay."} One Undo brings back how it is now.${design.texts.length > 0 ? " Its texts come too." : ""} ${animeText(design)} ${lostText(design)}`.trim(), true);
   }
 
   let offered: Design | undefined;

@@ -1,3 +1,4 @@
+import type { AnimeStyleId } from "./anime-styles.ts";
 import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
 import { pageAmongOf } from "./background-across.ts";
 import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, PageAmong, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, Placements, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
@@ -108,6 +109,8 @@ export interface CollageChoices {
   readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
   /** Brings light and colors of all photos closer together, or to the photo with this id. Off at 0. Presets and Shuffle leave it alone. */
   readonly matching: PhotoMatching;
+  /** The anime styles that were drawn over all photos, the first one lowest. They are in the photos already: this is for new photos and for links. */
+  readonly animeStyles: readonly AnimeStyleId[];
   /** One line of words by photo id, for photos that have one. Its place follows from the photo's, so it goes along to every layout, size and look. */
   readonly captions: Readonly<Record<string, PhotoCaption>>;
   /** Presets and Shuffle leave it alone. Null in a collage with captions from before there was this choice, whose captions stay as they were. */
@@ -343,6 +346,7 @@ export const startingChoices: CollageChoices = {
   adjustments: noAdjustments,
   ownAdjustments: {},
   matching: { strength: 0, photoId: null },
+  animeStyles: [],
   captions: {},
   captionLook: { size: "medium" },
   background: solid("#ffffff"),

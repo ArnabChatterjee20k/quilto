@@ -244,6 +244,17 @@ describe("a link from a stranger", () => {
     vi.unstubAllGlobals();
   });
 
+  test("brings the anime styles in their order, only those that there are, and says when some are missing", async () => {
+    const link = await designLink(collage({ animeStyles: ["soft", "big-eyes"] }), false);
+    expect(await textIn(link)).not.toContain("photo-");
+    expect(await open(link)).toMatchObject({ animeStyles: ["soft", "big-eyes"], lost: [] });
+    expect(await textIn(await designLink(collage(), false))).not.toContain("anime");
+    expect((await open(await designLink(collage(), false))).animeStyles).toEqual([]);
+    for (const [animeStyles, usable] of [[["sepia", "manga"], ["manga"]], [["__proto__", "constructor", 3, null, ["soft"]], []], [Array(5000).fill("soft"), Array(6).fill("soft")]] as const)
+      expect(await open(await linkOf({ format: 1, choices: {}, animeStyles }))).toMatchObject({ animeStyles: usable, lost: ["some anime styles"] });
+    for (const animeStyles of ["soft", 7, null, { length: 3 }]) expect(await open(await linkOf({ format: 1, choices: {}, animeStyles }))).toMatchObject({ animeStyles: [], lost: [] });
+  });
+
   test("of a newer Quilto says so", async () => {
     expect(await open(await linkOf({ format: 99, choices: { layout: { kind: "grid", columns: 3 }, sparkle: true } }))).toMatchObject({ isFromNewer: true, lost: ["something newer"], look: { choices: { layout: { kind: "grid", columns: 3 } } } });
   });
