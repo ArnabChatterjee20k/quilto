@@ -4,3 +4,6 @@ test-results
 playwright-report
 bench-results
 target
+
+# Large. `npm run anime-models -w @quilto/web` downloads them.
+apps/web/public/models/

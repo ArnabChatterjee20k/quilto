@@ -1,63 +1,114 @@
-import { expect, test } from "@playwright/test";
+import { existsSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { models } from "../src/anime-models.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
-test("all photos turn into anime in one step, people get new faces, and Undo brings the photos back", async ({ page }) => {
+const openAnime = async (page: Page) => {
+  await page.locator("#photo-colors-section > summary").click();
+  await page.locator("#anime-part > summary").click();
+};
+const styleButton = (page: Page, name: string) => page.locator("#anime-styles").getByRole("button", { name, exact: true });
+/** Without what lies over the collage: hints such as the one about blurry photos come whenever they are ready. */
+const picture = async (page: Page) => (await page.locator("#collage").screenshot({ style: "#stage > :not(#collage) { visibility: hidden !important; }" })).toString("base64");
+/** How many pixels look different. One drawn a second time can be a step lighter or darker, which nobody sees. */
+const differenceOf = (page: Page, one: string, other: string) => page.evaluate(async (pictures) => {
+  const [before, after] = await Promise.all(pictures.map(async (picture) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+  }));
+  let count = 0;
+  for (let i = 0; i < before!.length; i += 4) if ([0, 1, 2].some((part) => Math.abs(before![i + part]! - after![i + part]!) > 3)) count++;
+  return count;
+}, [one, other]);
+/** Once it looks the same twice, so with the sharper copies of the photos. */
+const settledPicture = async (page: Page) => {
+  let last = await picture(page);
+  await expect.poll(async () => {
+    const before = last;
+    return differenceOf(page, before, last = await picture(page));
+  }, { intervals: [700], timeout: 15_000 }).toBe(0);
+  return last;
+};
+
+test("one click draws all photos, a loader lies over them, styles lie over each other, and each Undo takes one back", async ({ page }) => {
   test.slow();
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [
-    { name: "Priya at home.jpg", width: 900, height: 600, color: "#7a9a6a", face: [0.5, 0.45, 0.14] },
-    { name: "two friends.jpg", width: 800, height: 800, color: "#6a7a9a", faces: [[0.3, 0.4, 0.12], [0.7, 0.45, 0.12]] },
-    { name: "hill.jpg", width: 600, height: 900, color: "#3a8a5a", topColor: "#9acaea" },
+    { name: "friend.jpg", width: 900, height: 900, color: "#7a9a6a", face: [0.5, 0.45, 0.2] },
+    { name: "tree.jpg", width: 900, height: 600, color: "#3f6a2f" },
   ]));
-  await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
-  const picture = () => page.locator("#collage").screenshot().then((taken) => taken.toString("base64"));
-  const settled = async () => {
-    let before = "";
-    await expect.poll(async () => before === (before = await picture()), { intervals: [700] }).toBe(true);
-    return before;
-  };
-  await page.locator("#photo-colors-section > summary").click();
-  await page.locator("#anime-part > summary").click();
-  const before = await settled();
-
-  const note = page.locator("#anime-note");
-  await page.getByRole("button", { name: "Turn all photos into anime" }).click();
-  await expect(note).toContainText("3 photos are anime now, with 3 new faces.", { timeout: 40_000 });
-  await expect(note).toContainText("Look at each one before you share it");
-  await expect.poll(picture).not.toBe(before);
-  await settled();
-  await expect(page.locator("#photo-count")).toHaveText("3 photos");
-
-  // Undo brings back photos that can be painted, and not the painted ones.
-  const painted = await picture();
-  await page.locator("#undo").click();
-  await expect.poll(picture, { timeout: 15_000 }).not.toBe(painted);
-  await page.getByRole("button", { name: "Turn all photos into anime" }).click();
-  await page.locator("#anime-part").getByRole("button", { name: "Stop" }).click();
-  await expect(note).toHaveText("Stopped. Your photos are as they were.");
-  await page.locator("#redo").click();
-
-  // What is kept for the next visit is the painted photos, which have other names, and they aren't painted twice.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
-  await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("3 photos");
-  await page.locator("#photo-colors-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
-  await page.locator("#anime-part > summary").click();
-  await page.getByRole("button", { name: "Turn all photos into anime" }).click();
-  await expect(note).toHaveText("All photos are anime already.");
+  const first = await settledPicture(page);
+  await openAnime(page);
+  const note = page.locator("#anime-note"), loader = page.locator("#anime-loader"), seen = [first];
+  for (const style of ["Soft", "Manga", "90s"]) {
+    await styleButton(page, style).click();
+    await expect(loader).toBeVisible();
+    await expect(loader).toContainText(`${style}: drawing photo`);
+    await expect(note).toContainText(`${style} is on 2 photos.`, { timeout: 40_000 });
+    await expect(loader).toBeHidden();
+    await expect.poll(async () => differenceOf(page, seen.at(-1)!, await picture(page)), { timeout: 15_000 }).toBeGreaterThan(5000);
+    seen.push(await settledPicture(page));
+  }
+  for (const [i, one] of seen.entries()) for (const other of seen.slice(i + 1)) expect(await differenceOf(page, one, other)).toBeGreaterThan(5000);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  for (let i = 0; i < 3; i++) await page.locator("#undo").click();
+  await expect.poll(async () => differenceOf(page, first, await picture(page)), { timeout: 15_000 }).toBe(0);
 });
 
-test("painting can be stopped, and then the photos stay as they were", async ({ page }) => {
+test("drawing can be stopped, and then the photos stay as they were", async ({ page }) => {
   test.slow();
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: "teal" }))));
   await expect(page.locator("#photo-count")).toHaveText("12 photos");
-  await page.locator("#photo-colors-section > summary").click();
-  await page.locator("#anime-part > summary").click();
-  await page.getByRole("button", { name: "Turn all photos into anime" }).click();
-  await page.locator("#anime-part").getByRole("button", { name: "Stop" }).click();
+  await openAnime(page);
+  await styleButton(page, "Soft").click();
+  await page.locator("#anime-loader").getByRole("button", { name: "Stop" }).click();
   await expect(page.locator("#anime-note")).toHaveText("Stopped. Your photos are as they were.");
-  await expect(page.getByRole("button", { name: "Turn all photos into anime" })).toBeVisible();
+  await expect(page.locator("#anime-loader")).toBeHidden();
   await expect(page.locator("#photo-count")).toHaveText("12 photos");
+});
+
+test("a model is only downloaded when its style is clicked, and without it the photos stay as they were", async ({ page }) => {
+  const asked: string[] = [];
+  await page.route(/\/models\/|\/anime-ai-worker-|\/ort-/, (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return route.request().url().includes("/models/") ? route.abort() : route.continue();
+  });
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "tree.jpg", width: 900, height: 600, color: "#3f6a2f" }]));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await openAnime(page);
+  await styleButton(page, "Soft").click();
+  await expect(page.locator("#anime-note")).toContainText("Soft is on 1 photo.", { timeout: 40_000 });
+  expect(asked).toEqual([]);
+  await styleButton(page, "Ink").click();
+  await expect(page.locator("#anime-note")).toHaveText("Ink couldn’t be loaded, so your photos are as they were. Check your connection, or try another style.");
+  expect(asked.filter((path) => path.includes("/models/"))).toEqual([`/models/${models.ink.photo.name}`]);
+  await expect(page.locator("#anime-loader")).toBeHidden();
+});
+
+test("every AI style has a model with its name", async ({ page }) => {
+  await page.goto("/");
+  const styles = await page.locator("#anime-styles [data-ai]").evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.style));
+  expect(styles.toSorted()).toEqual(Object.keys(models).toSorted());
+});
+
+test("an AI style draws the photos, and its model is kept for the next time", async ({ page }) => {
+  test.skip(!existsSync(`${import.meta.dirname}/../dist/models/${models.ink.photo.name}`), "The models aren't there. `npm run anime-models` downloads them.");
+  test.slow();
+  let askedCount = 0;
+  await page.route(/\/models\//, (route) => (askedCount++, route.continue()));
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "friend.jpg", width: 500, height: 500, color: "#7a9a6a", face: [0.5, 0.45, 0.2] }]));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await openAnime(page);
+  for (let i = 0; i < 2; i++) {
+    await styleButton(page, "Ink").click();
+    await expect(page.locator("#anime-loader")).toBeVisible();
+    await expect(page.locator("#anime-note")).toContainText("Ink is on 1 photo.", { timeout: 45_000 });
+  }
+  expect(askedCount).toBe(1);
 });

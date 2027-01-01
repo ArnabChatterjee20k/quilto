@@ -1,10 +1,10 @@
 import type { FaceBox } from "@quilto/engine";
-import type { AnimeAnswer, AnimeRequest } from "./anime-worker.ts";
+import { isModelStyle } from "./anime-models.ts";
+import type { AnimeAnswer, AnimeRequest, ModelProgress } from "./anime-photos.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
-const MOST_WORKERS = 3;
-/** Names of their own, so that a name doesn't tell who is on a photo, and nothing is painted twice. */
-const PAINTED_NAME = /^anime-[a-z0-9]+-\d+\.jpg$/;
+/** Each has graphics of its own. */
+const MOST_WORKERS = 2;
 
 export interface PaintedPhoto {
   readonly file: File;
@@ -21,56 +21,84 @@ interface CollagePhotos {
   readonly hasOwnBackground: boolean;
 }
 
+/** `loader` lies over the collage while photos are drawn. In it are what is happening, how far it is, and the button that stops it. */
+interface AnimeParts {
+  readonly note: HTMLElement;
+  readonly loader: HTMLElement;
+}
+
 const count = (number: number, one: string, more: string) => `${number.toLocaleString("en")} ${number === 1 ? one : more}`;
 
-export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos: CollagePhotos, announce: (text: string) => void) {
-  const label = button.textContent!;
+export function createAnime({ note, loader }: AnimeParts, photos: CollagePhotos, announce: (text: string) => void) {
+  const [words, progress, stopButton] = [loader.querySelector("b")!, loader.querySelector("progress")!, loader.querySelector("button")!];
   let stop: (() => void) | undefined;
+  stopButton.addEventListener("click", () => stop?.());
 
-  async function paintAll(): Promise<void> {
-    const due = photos.photoIds.filter((id) => !PAINTED_NAME.test(photos.fileOf(id).name));
-    if (due.length === 0) return say(photos.photoIds.length > 0 ? "All photos are anime already." : "Add photos first.");
+  /** Draws every photo as it is now, so a style can be laid over another one. */
+  async function paintAll(style: AnimeRequest["style"], styleName: string): Promise<void> {
+    const due = photos.photoIds;
+    if (due.length === 0) return say("Add photos first.");
     const painted = new Map<string, PaintedPhoto>(), round = Date.now().toString(36);
-    let [next, done, faceCount, isStopped] = [0, 0, 0, false];
+    let [next, done, isStopped, hasModel] = [0, 0, false, true];
     const workers: Worker[] = [];
     const stopped = new Promise<void>((resolve) => (stop = () => {
       isStopped = true;
       resolve();
     }));
-    button.textContent = "Stop";
-    const showProgress = () => (note.textContent = `Painting ${Math.min(done + 1, due.length).toLocaleString("en")} of ${count(due.length, "photo", "photos")}…`);
-    showProgress();
-    announce(`Painting ${count(due.length, "photo", "photos")}`);
+    const show = (text: string, share?: number) => {
+      words.textContent = text;
+      if (share === undefined) progress.removeAttribute("value");
+      else progress.value = share;
+    };
+    const showProgress = () => show(`${styleName}: drawing photo ${Math.min(done + 1, due.length).toLocaleString("en")} of ${due.length.toLocaleString("en")}…`, done / due.length);
+    if (isModelStyle(style)) show(`${styleName}: starting…`);
+    else showProgress();
+    const focused = document.activeElement;
+    note.textContent = "";
+    loader.hidden = false;
+    stopButton.focus({ preventScroll: true });
+    announce(`${styleName}: drawing ${count(due.length, "photo", "photos")}`);
 
     const work = async () => {
       let worker: Worker | undefined;
-      while (!isStopped && next < due.length) {
+      while (!isStopped && hasModel && next < due.length) {
         const index = next++, id = due[index]!, file = photos.fileOf(id);
-        if (!worker) workers.push(worker = new Worker(new URL("./anime-worker.ts", import.meta.url), { type: "module" }));
-        const answer = await ask(worker, { file, variety: index * 5 });
+        if (!worker) workers.push(worker = startWorker(isModelStyle(style)));
+        const answer = await ask(worker, { file, style }, (downloaded) => {
+          if (downloaded < 1) show(`${styleName}: downloading, ${Math.floor(downloaded * 100)}%. Only the first time.`, downloaded);
+          else show(`${styleName}: starting…`);
+        });
+        // A worker that fails at once could not be loaded itself.
+        if (answer === "no-model" || (answer === "failed" && isModelStyle(style) && painted.size === 0)) {
+          hasModel = false;
+          break;
+        }
         if (answer === "failed") {
           worker.terminate();
           worker = undefined; // Another one for the next photo.
         } else if (answer) {
+          // A name of its own, because the photo's can tell who is on it.
           painted.set(id, { file: new File([answer.picture], `anime-${round}-${index + 1}.jpg`, { type: "image/jpeg", lastModified: file.lastModified }), faces: answer.faces });
-          faceCount += answer.faces.length;
         }
         done++;
-        if (!isStopped) showProgress();
+        showProgress();
       }
     };
-    const workerCount = Math.max(1, Math.min(MOST_WORKERS, due.length, (navigator.hardwareConcurrency || 2) - 1));
+    // A model is large, so there is only one of it.
+    const workerCount = isModelStyle(style) ? 1 : Math.max(1, Math.min(MOST_WORKERS, due.length, (navigator.hardwareConcurrency || 2) - 1));
     await Promise.race([stopped, Promise.all(Array.from({ length: workerCount }, work))]);
     for (const worker of workers) worker.terminate();
     stop = undefined;
-    button.textContent = label;
+    const hadFocus = loader.contains(document.activeElement);
+    loader.hidden = true;
+    if (hadFocus && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     if (isStopped) return say("Stopped. Your photos are as they were.");
+    if (!hasModel) return say(`${styleName} couldn’t be loaded, so your photos are as they were. Check your connection, or try another style.`);
     if (painted.size > 0) photos.put(painted);
     const failed = due.length - painted.size;
     say([
-      painted.size > 0 && `${count(painted.size, "photo is", "photos are")} anime now, with ${count(faceCount, "new face", "new faces")}.`,
-      failed > 0 && `${count(failed, "photo", "photos")} couldn’t be painted and ${failed === 1 ? "stays as it is" : "stay as they are"}.`,
-      painted.size > 0 && "Look at each one before you share it: a face from the side or half hidden can be missed, and clothes or places can still tell who it is.",
+      painted.size > 0 && `${styleName} is on ${count(painted.size, "photo", "photos")}. Choose another style to lay it over this one, or press Undo.`,
+      failed > 0 && `${count(failed, "photo", "photos")} couldn’t be drawn and ${failed === 1 ? "stays as it is" : "stay as they are"}.`,
       photos.hasOwnBackground && "The background picture is still the same.",
     ].filter(Boolean).join(" "));
   }
@@ -80,12 +108,20 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
     announce(text);
   }
 
-  return { press: () => (stop ? stop() : void paintAll()) };
+  return {
+    async apply(style: AnimeRequest["style"], styleName: string): Promise<void> {
+      if (!stop) await paintAll(style, styleName);
+    },
+  };
 }
 
-function ask(worker: Worker, request: AnimeRequest): Promise<AnimeAnswer | "failed"> {
+const startWorker = (needsModel: boolean) => (needsModel
+  ? new Worker(new URL("./anime-ai-worker.ts", import.meta.url), { type: "module" })
+  : new Worker(new URL("./anime-worker.ts", import.meta.url), { type: "module" }));
+
+function ask(worker: Worker, request: AnimeRequest, onProgress: (downloaded: number) => void): Promise<AnimeAnswer | "failed"> {
   return new Promise((resolve) => {
-    worker.onmessage = ({ data }: MessageEvent<AnimeAnswer>) => resolve(data);
+    worker.onmessage = ({ data }: MessageEvent<AnimeAnswer | ModelProgress>) => (typeof data === "object" && "downloaded" in data ? onProgress(data.downloaded) : resolve(data));
     worker.onerror = () => resolve("failed");
     worker.postMessage(request);
   });

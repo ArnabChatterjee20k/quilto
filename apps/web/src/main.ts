@@ -84,6 +84,7 @@ import type { ScreenBox } from "./photo-picking.ts";
 import { createOtherCanvas } from "./other-canvas.ts";
 import type { PhotosAddedTwice } from "./photos-added-twice.ts";
 import { lastGraphicsFailure, noteGraphicsFailure } from "./graphics-failures.ts";
+import type { AnimeRequest } from "./anime-photos.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
@@ -871,8 +872,14 @@ let anime: ReturnType<(typeof import("./anime.ts"))["createAnime"]> | undefined;
 const importAnime = createLaterCode(() => import("./anime.ts"));
 /** These replace others all at once, as one step. */
 let paintedIds: readonly string[] = [];
-element("to-anime").addEventListener("click", () => importAnime().then(({ createAnime, withPhotosRenamed }) => {
-  anime ??= createAnime(element("to-anime"), element("anime-note"), {
+// The desktop app comes without the models, and may ask no website for them.
+if (/^tauri:|\/\/tauri\.localhost/.test(location.href)) for (const part of document.querySelectorAll<HTMLElement>("#anime-styles [data-ai], #anime-credit")) part.hidden = true;
+element("anime-styles").addEventListener("click", ({ target }) => {
+  const button = (target as Element).closest("button");
+  if (button) void applyAnime(button.dataset.style as AnimeRequest["style"], button.textContent!);
+});
+const applyAnime = (style: AnimeRequest["style"], styleName: string) => importAnime().then(({ createAnime, withPhotosRenamed }) => {
+  anime ??= createAnime({ note: element("anime-note"), loader: element("anime-loader") }, {
     get photoIds() {
       const { background } = editing.choices;
       return [...new Set([...allPhotoIds(), ...(background.kind === "photo" ? [background.photoId] : [])])].filter((id) => library.has(id) && !library.isAbsent(id));
@@ -893,8 +900,8 @@ element("to-anime").addEventListener("click", () => importAnime().then(({ create
       requestFrame();
     },
   }, announce);
-  anime.press();
-}).catch(() => announce(element("anime-note").textContent = "This couldn’t be loaded. Check your connection, then try again.")));
+  return anime.apply(style, styleName);
+}).catch(() => announce(element("anime-note").textContent = "This couldn’t be loaded. Check your connection, then try again."));
 let renamePhotos: (typeof import("./anime.ts"))["withPhotosRenamed"];
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {

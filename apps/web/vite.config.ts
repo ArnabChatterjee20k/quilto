@@ -85,7 +85,7 @@ function startFile(id: string, modules: { getModuleInfo(id: string): { readonly 
 }
 
 /** Large, and only few people need each, so one is only kept for a visit without a connection once somebody has used it. For each, the page says when it's missing. */
-const RARELY_NEEDED = /\.woff2$|^video-worker-/;
+const RARELY_NEEDED = /\.woff2$|^video-worker-|^anime-ai-worker-|^ort-/;
 
 /**
  * Whether the website keeps its files on the device, so that it opens without a connection. It stays in people's browsers, so taking the code
