@@ -19,6 +19,8 @@ export interface CopyRequest extends PhotoRequest {
 const SMALL_COPY_WITHIN_MS = 30_000;
 /** After the page was about to go. Reading isn't refused in the very moment when that begins. */
 const LOOK_AFTER_MS = 300;
+/** Each worker holds on to memory for as long as it is there. */
+const IDLE_WORKERS_STAY_MS = 5000;
 
 /** Decodes photos off the main thread, for thumbnails and for sharper copies. Results come in any order. */
 export interface PhotoDecoder {
@@ -56,6 +58,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   /** Fewer when no more can be loaded. */
   let mostAtOnce = Infinity;
   let runningCount = 0;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   /** By photo id. */
   const smallCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** What the workers are doing now. */
@@ -134,6 +137,20 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
     return worker;
   }
 
+  /** One stays, so that the next photo needs no connection. A small copy can still be on its way from a worker that is idle already. */
+  function endIdleWorkers(): void {
+    if (requestsUnderway.size > 0) return; // It is asked again after those.
+    if (smallCopyTimers.size > 0) return endIdleWorkersLater();
+    for (const worker of idleWorkers.splice(1)) {
+      worker.terminate();
+      runningCount--;
+    }
+  }
+  function endIdleWorkersLater(): void {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(endIdleWorkers, IDLE_WORKERS_STAY_MS);
+  }
+
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
     const worker = idleWorkers.pop() ?? startWorker();
     requestsUnderway.add(request);
@@ -151,6 +168,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       }
       onDecoded(decoded);
       decodeWaiting();
+      if (requestsUnderway.size === 0) endIdleWorkersLater();
     };
     let hasSmallCopy = false; // One from an earlier import comes before the thumbnail.
     worker.onmessage = ({ data }: MessageEvent<DecodedPhoto | SmallCopy>) => {

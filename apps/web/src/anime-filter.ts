@@ -274,14 +274,17 @@ export function createAnimeFilter() {
     const source = createTexture(width, height, gl!.RGBA8);
     gl!.pixelStorei(gl!.UNPACK_FLIP_Y_WEBGL, true);
     gl!.texSubImage2D(gl!.TEXTURE_2D, 0, 0, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, photo);
-    const targets: Target[] = [];
+    const targets = new Map<WebGLTexture, Target>();
+    /** Each takes up to 20 MB, so one that nothing needs any more is drawn on again. Deleted ones would stay until the graphics card has drawn everything. */
+    const spare: Target[] = [];
+    const free = (...textures: WebGLTexture[]) => void spare.push(...textures.map((texture) => targets.get(texture)!));
     const draw = (name: Program, inputs: Readonly<Record<string, WebGLTexture>>, numbers: Readonly<Record<string, number | readonly [number, number]>> = {}, isLast = false): WebGLTexture => {
       const program = built[name];
       let target: Target | undefined;
       if (!isLast) {
         gl!.activeTexture(gl!.TEXTURE0);
-        target = { texture: createTexture(width, height, gl!.RGBA16F), framebuffer: gl!.createFramebuffer() };
-        targets.push(target);
+        target = spare.pop() ?? { texture: createTexture(width, height, gl!.RGBA16F), framebuffer: gl!.createFramebuffer() };
+        targets.set(target.texture, target);
       }
       gl!.bindFramebuffer(gl!.FRAMEBUFFER, target?.framebuffer ?? null);
       if (target) gl!.framebufferTexture2D(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, target.texture, 0);
@@ -303,18 +306,27 @@ export function createAnimeFilter() {
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);
       return target?.texture ?? source;
     };
-    const blurred = (picture: WebGLTexture, deviation: number) => draw("blur", { picture: draw("blur", { picture }, { along: [1, 0], deviation }) }, { along: [0, 1], deviation });
+    /** Draws from a texture that nothing else needs. */
+    const drawOn = (name: Program, picture: WebGLTexture, inputs: Readonly<Record<string, WebGLTexture>>, numbers: Parameters<typeof draw>[2]) => {
+      const drawn = draw(name, { picture, ...inputs }, numbers);
+      free(picture);
+      return drawn;
+    };
+    const blurred = (picture: WebGLTexture, deviation: number) => drawOn("blur", draw("blur", { picture }, { along: [1, 0], deviation }), {}, { along: [0, 1], deviation });
 
-    const flow = blurred(draw("tensor", { picture: blurred(source, unit * 0.6) }), unit * 2.2);
-    const areas = draw("areas", { picture: draw("areas", { picture: source, flow }, { reach: unit * 4.5 }), flow }, { reach: unit * 4 });
-    const lines = draw("lines", { picture: draw("darker", { picture: draw("areas", { picture: source, flow }, { reach: unit * 1.8 }), flow }, { width: unit * 0.95 }), flow }, { width: unit * 0.9 });
-    draw("compose", { picture: areas, lines, glow: blurred(areas, unit * (style === "manga" ? 45 : 14)) }, {}, true);
-
-    for (const { texture, framebuffer } of targets) {
+    const edges = drawOn("tensor", blurred(source, unit * 0.6), {}, {}), flow = blurred(edges, unit * 2.2);
+    free(edges);
+    const areas = drawOn("areas", draw("areas", { picture: source, flow }, { reach: unit * 4.5 }), { flow }, { reach: unit * 4 });
+    const fine = draw("areas", { picture: source, flow }, { reach: unit * 1.8 });
+    const lines = drawOn("lines", drawOn("darker", fine, { flow }, { width: unit * 0.95 }), { flow }, { width: unit * 0.9 });
+    free(flow);
+    const glow = blurred(areas, unit * (style === "manga" ? 45 : 14));
+    draw("compose", { picture: areas, lines, glow }, {}, true);
+    gl!.deleteTexture(source);
+    for (const { texture, framebuffer } of targets.values()) {
       gl!.deleteTexture(texture);
       gl!.deleteFramebuffer(framebuffer);
     }
-    gl!.deleteTexture(source);
     if (gl!.isContextLost()) throw new Error("The graphics stopped");
     return canvas;
   }
