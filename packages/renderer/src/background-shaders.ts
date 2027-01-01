@@ -215,9 +215,25 @@ float postmarkCovered(vec2 at, bool isRound, float pixel) {
   return max(covered, lineCovered(stroke, line, pixel) * lineCovered(abs(away + 0.085), 0.07, pixel));
 }
 
+/** Postmarks in tiles. In a case of a switch, Direct3D's compiler on Windows fails on this loop, and the page loses its graphics. */
+float postmarksCovered(vec2 at, float pixel, float isMerged) {
+  float covered = 0.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 cell = floor(at) + vec2(i % 3, i / 3) - 1.0;
+    vec2 fromCell = at - cell - 0.5;
+    if (dot(fromCell, fromCell) > 1.0) continue; // No mark reaches farther.
+    vec3 place = randomIn(cell, 15u), look = randomIn(cell, 16u);
+    float turn = (place.z - 0.5) * 1.2, wide = shapeSize * (0.7 + 0.3 * look.z);
+    vec2 inMark = (fromCell - (place.xy - 0.5) * (1.0 - shapeSize * 0.8)) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+    covered = max(covered, (0.35 + 0.65 * look.y) * postmarkCovered(inMark, look.x < 0.65, pixel / max(wide, 1e-3)));
+  }
+  return mix(covered, 0.078 * shapeSize * shapeSize, isMerged);
+}
+
 /** The shapes that came later, in tiles. */
 float laterCoverage(vec2 at, float pixel) {
   float isMerged = smoothstep(0.35, 0.7, pixel); // Too small to tell apart, shapes become their average.
+  if (kind == ${SHAPE_KINDS.postmarks}) return postmarksCovered(at, pixel, isMerged);
   switch (kind) {
     case ${SHAPE_KINDS.grid}:
     case ${SHAPE_KINDS.gingham}: {
@@ -296,19 +312,6 @@ float laterCoverage(vec2 at, float pixel) {
       float turn = look.x * 6.283185307, wide = shapeSize * (0.6 + 0.4 * look.y);
       vec2 inTile = vec2(at.x + 0.5 * mod(row, 2.0) - column, at.y - row) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
       return mix(clamp(0.5 - outsideBlossom(inTile) * wide / pixel, 0.0, 1.0), 0.36 * shapeSize * shapeSize, isMerged);
-    }
-    case ${SHAPE_KINDS.postmarks}: {
-      float covered = 0.0;
-      for (int i = 0; i < 9; i++) {
-        vec2 cell = floor(at) + vec2(i % 3, i / 3) - 1.0;
-        vec2 fromCell = at - cell - 0.5;
-        if (dot(fromCell, fromCell) > 1.0) continue; // No mark reaches farther.
-        vec3 place = randomIn(cell, 15u), look = randomIn(cell, 16u);
-        float turn = (place.z - 0.5) * 1.2, wide = shapeSize * (0.7 + 0.3 * look.z);
-        vec2 inMark = (fromCell - (place.xy - 0.5) * (1.0 - shapeSize * 0.8)) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
-        covered = max(covered, (0.35 + 0.65 * look.y) * postmarkCovered(inMark, look.x < 0.65, pixel / max(wide, 1e-3)));
-      }
-      return mix(covered, 0.078 * shapeSize * shapeSize, isMerged);
     }
     case ${SHAPE_KINDS.mirrors}: {
       float bright = 0.12 + 0.88 * pow(randomIn(floor(at + 0.5), 17u).x, 4.0);
