@@ -7,6 +7,8 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { formatFor, isTooNew, readCollage, writtenDown } from "./kept-collage.ts";
 import { changesFrom, lookIn, namedOf, newLookId, readLook } from "./saved-looks.ts";
 import type { SavedLook } from "./saved-looks.ts";
+import { animeStylesIn, canDrawAnime } from "./anime-styles.ts";
+import type { AnimeStyleId } from "./anime-styles.ts";
 
 /** Longer ones are cut off by some messengers. */
 export const LONGEST_LINK = 8000;
@@ -21,6 +23,8 @@ export interface Design {
   /** Only when the person who shared it wanted that. */
   readonly texts: CollageChoices["texts"];
   readonly frameWords: CollageChoices["frameWords"];
+  /** To be drawn over the photos of whoever opens it. */
+  readonly animeStyles: readonly AnimeStyleId[];
   /** What this Quilto can't use of it, in the person's words. */
   readonly lost: readonly string[];
   readonly isFromNewer: boolean;
@@ -36,7 +40,7 @@ export function hasWords({ texts, stickers, frameWords, layout }: CollageChoices
 
 /** The part of the address after the page's own. */
 export async function designLink(choices: CollageChoices, withWords: boolean): Promise<string> {
-  const { layout, size, frameWords } = choices;
+  const { layout, size, frameWords, animeStyles } = choices;
   const { background, ...look } = lookIn(choices);
   const stickers = choices.stickers.map(({ words, ...sticker }, i) => ({ ...sticker, id: `${i}`, ...(words && withWords && { words }) }));
   const written = writtenDown({
@@ -45,7 +49,7 @@ export async function designLink(choices: CollageChoices, withWords: boolean): P
   } as unknown as CollageChoices);
   const words = withWords && layout.kind === "shape" ? layout.words : undefined;
   const text = JSON.stringify({
-    format: formatFor(written), choices: inShort(written), ...(withWords && { withWords }), ...(words && { words }), ...(withWords && Object.keys(frameWords).length > 0 && { frameWords }),
+    format: formatFor(written), choices: inShort(written), ...(withWords && { withWords }), ...(words && { words }), ...(animeStyles.length > 0 && { animeStyles }), ...(withWords && Object.keys(frameWords).length > 0 && { frameWords }),
   });
   return DESIGN_START + asLetters(await through(new Blob([text]), new CompressionStream("deflate-raw"), Infinity));
 }
@@ -71,7 +75,7 @@ function wordInShape(value: unknown): string | undefined {
 }
 
 function readDesign(value: unknown, drawn: WordDrawing | undefined): Design | undefined {
-  const { format, choices, withWords, frameWords } = value as Readonly<Record<string, unknown>>;
+  const { format, choices, withWords, frameWords, animeStyles: wantedStyles } = value as Readonly<Record<string, unknown>>;
   if (typeof choices !== "object" || choices === null || Array.isArray(choices)) return undefined;
   const { size, stickers, texts, ...look } = { ...usual, ...choices } as Readonly<Record<string, unknown>>;
   const read = readLook({ id: newLookId(), name: "A design from a link", format, choices: { ...look, ...(withWords !== true && texts !== undefined && { texts }) } });
@@ -85,11 +89,12 @@ function readDesign(value: unknown, drawn: WordDrawing | undefined): Design | un
   } }, new Set());
   if (others.kind !== "collage") return undefined;
   const { choices: found } = others, ownWords = found.layout.kind === "shape" ? found.layout.words : undefined;
+  const animeStyles = animeStylesIn(wantedStyles).filter(canDrawAnime);
   const isNewer = typeof format === "number" && isTooNew(format);
-  const lost = [...read.lost, ...(layout?.kind === "shape" && words && needsDrawing(words) && !drawn ? ["word"] : []), ...(Array.isArray(stickers) && found.stickers.length < stickers.length ? ["some stickers"] : []), ...(withWords === true && Array.isArray(texts) && found.texts.length < texts.length ? ["some texts"] : [])];
+  const lost = [...read.lost, ...(layout?.kind === "shape" && words && needsDrawing(words) && !drawn ? ["word"] : []), ...(Array.isArray(stickers) && found.stickers.length < stickers.length ? ["some stickers"] : []), ...(withWords === true && Array.isArray(texts) && found.texts.length < texts.length ? ["some texts"] : []), ...(Array.isArray(wantedStyles) && animeStyles.length < wantedStyles.length ? ["some anime styles"] : [])];
   return {
     look: ownWords ? { ...read, choices: { ...read.choices, layout: { ...(layout as ShapeLayout), words: ownWords, ...(drawn && { drawn }) } } } : read,
-    size: found.size, stickers: found.stickers, texts: withWords === true ? found.texts : [], frameWords: found.frameWords, lost, isFromNewer: isNewer,
+    size: found.size, stickers: found.stickers, texts: withWords === true ? found.texts : [], frameWords: found.frameWords, animeStyles, lost, isFromNewer: isNewer,
   };
 }
 

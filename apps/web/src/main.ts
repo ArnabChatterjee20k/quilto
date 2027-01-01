@@ -48,6 +48,8 @@ import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, isAllKept, lossIn } from "./keeping-notes.ts";
 import { noteContent, readFromKept } from "./kept-originals.ts";
 import { drawingOf } from "./word-drawings.ts";
+import { animeStylesIn, hasAnimeModels } from "./anime-styles.ts";
+import type { AnimeStyleId } from "./anime-styles.ts";
 import { createLaterDesign } from "./later-design.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createShapeLaying } from "./shape-laying.ts";
@@ -874,13 +876,35 @@ const importAnime = createLaterCode(() => import("./anime.ts"));
 let paintedIds: readonly string[] = [];
 let arePaintedKept: boolean | "asked" = false;
 let onPainted = () => {};
-// The desktop app comes without the models, and may ask no website for them.
-if (/^tauri:|\/\/tauri\.localhost/.test(location.href)) for (const part of document.querySelectorAll<HTMLElement>("#anime-styles [data-ai], #anime-credit")) part.hidden = true;
+/** What is drawn now. `over` says which styles lie over all photos then. With `step`, it becomes a part of that one. */
+let painting: { readonly over?: readonly AnimeStyleId[]; readonly step?: unknown } = {};
+let isPainting = false;
+/** Waits until the photos are open. Without `photoIds` it is for all of them. */
+let animeDue: { readonly styles: readonly AnimeStyleId[]; readonly photoIds?: readonly string[]; readonly step?: unknown } | undefined;
+if (!hasAnimeModels) for (const part of document.querySelectorAll<HTMLElement>("#anime-styles [data-ai], #anime-credit")) part.hidden = true;
 element("anime-styles").addEventListener("click", ({ target }) => {
   const button = (target as Element).closest("button");
-  if (button) void applyAnime(button.dataset.style as AnimeRequest["style"], button.textContent!);
+  if (!button || isPainting) return;
+  const styles = [button.dataset.style as AnimeStyleId], one = photoColorsPanel.onePhotoId;
+  void applyAnime(styles, one === undefined || allPhotoIds().every((id) => id === one) ? { over: [...editing.choices.animeStyles, ...styles] } : {});
 });
-const applyAnime = (style: AnimeRequest["style"], styleName: string) => importAnime().then(({ createAnime, withPhotosRenamed }) => {
+/** Over all photos, unless they have exactly these on top already. `isNewStep` tells whether the design changed anything else: then it is a part of that step. */
+function drawAnimeOfDesign(styles: readonly AnimeStyleId[], isNewStep: boolean): void {
+  const now = editing.choices.animeStyles;
+  if (styles.length === 0 || isSame(now.slice(-styles.length), styles)) return;
+  animeDue = { styles, ...(isNewStep && { step: editing.history.undoSteps.at(-1) }) };
+  requestFrame();
+}
+function drawDueAnime(): void {
+  if (!animeDue || isPainting || library.isImporting || library.isBringingBack) return;
+  const { styles, photoIds, step } = animeDue;
+  animeDue = undefined;
+  const there = photoIds?.filter((id) => allPhotoIds().includes(id) && !library.isAbsent(id));
+  if (there?.length === 0) return;
+  void applyAnime(styles, { step, ...(!there && { over: [...editing.choices.animeStyles, ...styles] }) }, there);
+}
+const applyAnime = (styles: readonly AnimeStyleId[], as: typeof painting, photoIds?: readonly string[]) => (isPainting = true, importAnime()).then(({ createAnime, withPhotosRenamed }) => {
+  painting = as;
   anime ??= createAnime({ note: element("anime-note"), loader: element("anime-loader") }, {
     get photoIds() {
       const { background } = editing.choices, one = photoColorsPanel.onePhotoId;
@@ -904,8 +928,11 @@ const applyAnime = (style: AnimeRequest["style"], styleName: string) => importAn
       return new Promise((resolve) => (onPainted = resolve));
     },
   }, announce);
-  return anime.apply(style, styleName);
-}).catch(() => announce(element("anime-note").textContent = "This couldn’t be loaded. Check your connection, then try again."));
+  return anime.apply(styles, photoIds);
+}).catch(() => announce(element("anime-note").textContent = "This couldn’t be loaded. Check your connection, then try again.")).finally(() => {
+  isPainting = false;
+  requestFrame();
+});
 let renamePhotos: (typeof import("./anime.ts"))["withPhotosRenamed"];
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
@@ -1904,7 +1931,7 @@ function untilShowable(choices: CollageChoices): Promise<unknown> | undefined {
   });
 }
 const designOpening = createLaterDesign(({ createDesignOpening, createDesignPictures }) =>
-  createDesignOpening(editing, comeBack, presetStrip.placedWell, createDesignPictures({ choices: () => editing.choices, library, renderer, photosWithFaces, draw: pictureWith }), announce, drawingOf));
+  createDesignOpening(editing, comeBack, presetStrip.placedWell, createDesignPictures({ choices: () => editing.choices, library, renderer, photosWithFaces, draw: pictureWith }), announce, drawingOf, drawAnimeOfDesign));
 const importSharing = createLaterCode(() => import("./sharing.ts"));
 let sharing: Promise<void> | undefined;
 /** Like the parts for saving, it comes once there are photos: without any, there is no Share. After a failure, the next call tries again. */
@@ -1912,7 +1939,8 @@ function loadSharing(): void {
   if (allPhotoIds().length === 0) return;
   sharing ??= Promise.all([sectionsReady, importSharing()]).then(([{ canShareCollageFile }, { createSharing }]) => {
     const canShare = canShareCollageFile();
-    createSharing(editing, { canShare, send: () => void (canShare ? exporting.sendFile() : exporting.saveAsFile()) }, announce);
+    createSharing(editing, { canShare, send: () => void (canShare ? exporting.sendFile() : exporting.saveAsFile()) },
+      () => editing.choices.animeStyles.length === 0 && allPhotoIds().some((id) => library.has(id) && library.fileOf(id).name.startsWith("anime-")), announce);
     element<HTMLButtonElement>("share").disabled = false;
   }).catch((error) => {
     console.warn("Share was not loaded:", error);
@@ -2208,9 +2236,13 @@ function addPhotos(files: readonly File[]): void {
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds, editing.choices.photoIds);
   const isFirst = editing.choices.photoIds.length === 0;
-  isBeginning ||= allPhotoIds().length === 0 && editing.history.undoSteps.length === 0;
+  const isEmpty = allPhotoIds().length === 0;
+  isBeginning ||= isEmpty && editing.history.undoSteps.length === 0;
   choosesSize = isBeginning && isFirst && newIds.length === 1 ? newIds[0] : undefined;
-  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept, isMissingFine: false });
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept, isMissingFine: false, ...(isEmpty && { animeStyles: [] }) });
+  // New photos get them too, as they get the filters. What is for all photos already is for these as well.
+  if (editing.choices.animeStyles.length > 0 && (!animeDue || animeDue.photoIds))
+    animeDue = { styles: editing.choices.animeStyles, photoIds: [...(animeDue?.photoIds ?? []), ...newIds], ...(!animeDue && { step: editing.history.undoSteps.at(-1) }) };
   if (isFirst) {
     presetStrip.useWaitingLook();
     designOpening.useWaiting();
@@ -2267,7 +2299,10 @@ function finishPainted(): boolean {
   const newIds = new Map(comingIds.map((newId) => [replacements.get(newId)!, newId]));
   paintedIds = [];
   const shapes = new Map(library.photosOf([...newIds.keys()]).map(({ id, width, height }) => [id, width / height]));
-  editing.change("Turn into anime", renamePhotos({ ...editing.choices, arrangement: freeform.kept }, newIds, (id) => shapes.get(id)));
+  const drawn = (choices: CollageChoices) => ({ ...renamePhotos({ ...choices, arrangement: freeform.kept }, newIds, (id) => shapes.get(id)), ...(painting.over && { animeStyles: animeStylesIn(painting.over) }) });
+  // Undo takes back what the styles came with, and them with it.
+  if (painting.step && painting.step === editing.history.undoSteps.at(-1) && !editing.history.gesture) editing.correct(drawn);
+  else editing.change("Turn into anime", drawn(editing.choices));
   for (const [goneId, newId] of newIds) {
     replacements.delete(newId);
     replaced.add(newId);
@@ -2998,6 +3033,7 @@ function drawCollageFrame(): void {
   if (renderer.isShapeDue) shapesPreparation.startAgain();
   showWithoutRoom();
   finishReplacing();
+  drawDueAnime();
   if (whatIsPicked() || allPhotoIds().length === 0) allPhotos.close(); // The panels and the export can pick, too.
   showProgress();
   letSkippedGiveWay();

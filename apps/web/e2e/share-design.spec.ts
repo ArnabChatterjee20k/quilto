@@ -519,3 +519,79 @@ test("a picture of the design that can't be drawn says so, and Try again draws i
   await expect(failed).toBeHidden();
   await expect(designPicture(friend, "The design, with drawn photos")).toBeVisible(DRAWN);
 });
+
+const note = (page: Page) => page.locator("#anime-note"), loader = (page: Page) => page.locator("#anime-loader");
+/** Manga has no colors, so this is how many pixels weren't drawn. */
+const coloredPixels = async (page: Page) => {
+  const shot = (await page.locator("#collage").screenshot({ style: "#stage > :not(#collage) { visibility: hidden !important; } * { outline: none !important; }" })).toString("base64");
+  return page.evaluate(async (shot) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob()), context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > 60) count++;
+    return count;
+  }, shot);
+};
+async function makeManga(page: Page): Promise<string> {
+  await addPhotos(page, ["#c03030", "#30a050"]);
+  await layout(page, "Circles").click();
+  await page.locator("#photo-colors-section > summary").click();
+  await page.locator("#anime-part > summary").click();
+  await page.locator("#anime-styles").getByRole("button", { name: "Manga", exact: true }).click();
+  await expect(note(page)).toContainText("Manga is on 2 photos.", { timeout: 40_000 });
+  return designLink(page);
+}
+
+test("an anime style comes with the link, is drawn over new photos and those added later, and goes with one Undo", async ({ page }) => {
+  test.slow();
+  const link = await makeManga(page);
+  await expect(page.locator("#share-note")).not.toContainText("anime");
+  const friend = await friendWith(link);
+  await expect(start(friend)).toBeVisible(DRAWN);
+  await expect(friend.locator("#design-waits-note")).toContainText("the anime style Manga");
+  await addPhotos(friend, ["#d0a030", "#8020c0", "#2050d0"]);
+  await expect(note(friend)).toContainText("Manga is on 3 photos.", { timeout: 40_000 });
+  await expect(layout(friend, "Circles")).toBeChecked();
+  await expect.poll(() => coloredPixels(friend), { timeout: 15_000 }).toBe(0);
+  await undoTitle(friend, "Design from a link");
+
+  await addPhotos(friend, ["#10b0b0"]);
+  await expect(note(friend)).toContainText("Manga is on 1 photo.", { timeout: 40_000 });
+  await expect.poll(() => coloredPixels(friend), { timeout: 15_000 }).toBe(0);
+  await expect(friend.locator("#photo-count")).toHaveText("4 photos");
+  await undoTitle(friend, "Add 1 photo");
+  await undo(friend).click();
+  await expect(friend.locator("#photo-count")).toHaveText("3 photos");
+  await undo(friend).click();
+  await expect(layout(friend, "Rows")).toBeChecked();
+  await expect.poll(() => coloredPixels(friend), { timeout: 15_000 }).toBeGreaterThan(5000);
+});
+
+test("for a collage that is there, the design says that it draws, one Undo brings all back, and the same style isn't drawn twice", async ({ page }) => {
+  test.slow();
+  const link = await makeManga(page), { hash } = new URL(link);
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  const friend = await friendWith(new URL("/", link).href);
+  await addPhotos(friend, ["#d0a030", "#8020c0"]);
+  await friend.evaluate((hash) => (location.hash = hash), hash);
+  await expect(friend.locator("#design-text")).toContainText("the anime style Manga");
+  await friend.locator("#use-design").click();
+  await expect(note(friend)).toContainText("Manga is on 2 photos.", { timeout: 40_000 });
+  await expect.poll(() => coloredPixels(friend), { timeout: 15_000 }).toBe(0);
+  await undoTitle(friend, "Design from a link");
+  await undo(friend).click();
+  await expect(layout(friend, "Rows")).toBeChecked();
+  await expect.poll(() => coloredPixels(friend), { timeout: 15_000 }).toBeGreaterThan(5000);
+
+  await page.evaluate(() => {
+    const shown = ((window as unknown as { shown: number[] }).shown = []) as number[], loader = document.querySelector<HTMLElement>("#anime-loader")!;
+    new MutationObserver(() => !loader.hidden && shown.push(1)).observe(loader, { attributes: true });
+  });
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await page.locator("#use-design").click({ timeout: 30_000 });
+  await page.waitForTimeout(2000);
+  await undoTitle(page, "Turn into anime"); // It has this design already.
+  expect(await page.evaluate(() => (window as unknown as { shown: number[] }).shown)).toEqual([]);
+  await expect(loader(page)).toBeHidden();
+});

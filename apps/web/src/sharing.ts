@@ -15,8 +15,8 @@ export interface FileWithPhotos {
   send(): void;
 }
 
-/** Share copies a link that has the design in it, and its sheet has what else there is to share. Nothing is made before a press, and nothing goes to a server. */
-export function createSharing(editing: Editing, file: FileWithPhotos, announce: (text: string) => void): void {
+/** Share copies a link that has the design in it, and its sheet has what else there is to share. Nothing is made before a press, and nothing goes to a server. `hasOtherAnime` tells whether photos have an anime style that isn't known to be over all of them: it was for one photo, or an older Quilto drew it. */
+export function createSharing(editing: Editing, file: FileWithPhotos, hasOtherAnime: () => boolean, announce: (text: string) => void): void {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("share-dialog");
   const tick = element<HTMLElementTagNameMap["ui-checkbox"]>("share-texts");
@@ -39,6 +39,7 @@ export function createSharing(editing: Editing, file: FileWithPhotos, announce: 
     const missing = [
       ...(pages ? ["the other pages"] : []), ...(background.kind === "image" ? ["your own background picture"] : []), ...(isFreeform ? ["places by hand"] : []),
       ...(photoIds.some((id) => captions[id]) ? ["captions"] : []), ...(photoIds.some((id) => ownAdjustments[id]) ? ["colors of single photos"] : []),
+      ...(hasOtherAnime() ? ["some of its anime styles"] : []),
     ];
     return [
       over > 0 && `This design is ${numbers.format(over)} ${over === 1 ? "letter" : "letters"} too long for a link. ${tick.checked ? "Leave out your texts, or use" : "Use"} fewer stickers.`,

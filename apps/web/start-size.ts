@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
  * Something that isn't needed before the first collage is seen can come later (see `later-sections.ts` and `parts.ts`). Else raise the limit
  * in the pull request that needs it, so that it is a decision.
  */
-const limits = { "before the page can be used": 416, "with what follows right away": 465, "with the tools after that": 16 };
+const limits = { "before the page can be used": 417, "with what follows right away": 466, "with the tools after that": 16 };
 
 const folder = `${import.meta.dirname}/dist`;
 const read = (path: string) => readFileSync(`${folder}${path}`, "utf8");
