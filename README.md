@@ -1,5 +1,12 @@
 # Quilto
 
+<a href="https://arnabchatterjee20k.github.io/quilto/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.jpg">
+    <img src="docs/banner-light.jpg" alt="Quilto: all your photos, one collage. Open Quilto">
+  </picture>
+</a>
+
 Quilto makes a collage of your photos: a handful, or a thousand at once. Your photos never leave your device. The website counts visits, which styles are exported and where people stop, without cookies and without anything of yours in it. The desktop app counts nothing, and neither does the website when the browser asks not to be tracked.
 
 ![The Quilto window: a collage of 26 drawings with a blurred background, and presets below it](docs/collage.jpg)
