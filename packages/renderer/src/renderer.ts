@@ -248,6 +248,16 @@ const CHECK_SIZE = 8;
  * `onRestored` runs when the caller can give them again and draw. The collage, the view and everything else stay.
  * `showsCheckerboard` draws one wherever the background lets something through. Leave it out for an export.
  */
+/** A computer can have two graphics chips, and one of them can fail while the other works. */
+function openGraphics(canvas: HTMLCanvasElement, savesPower: boolean): WebGL2RenderingContext | null {
+  const settings = { antialias: false, depth: false, stencil: false };
+  for (const powerPreference of savesPower ? ["low-power", "high-performance"] as const : ["high-performance", "low-power"] as const) {
+    const gl = canvas.getContext("webgl2", { ...settings, powerPreference });
+    if (gl) return gl;
+  }
+  return null;
+}
+
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
     onRestored(): void; onPatternReady?(): void; readonly showsCheckerboard?: boolean;
@@ -262,13 +272,13 @@ export function createRenderer(
     onShapeReady?(): void;
     /** With it, a costly background is moved and stretched while the view moves, and this is called once it rests and can be drawn sharp. */
     onRest?(): void;
+    /** Asks for the weaker graphics of a computer that has two, as when the others failed before. */
+    readonly savesPower?: boolean;
     /** So that nothing is built for photos until there are some. */
     readonly startsWithoutPhotos?: boolean;
   },
 ): Renderer {
-  const gl = (element as HTMLCanvasElement).getContext("webgl2", {
-    antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
-  });
+  const gl = openGraphics(element as HTMLCanvasElement, options.savesPower ?? false);
   if (!gl) throw new Error("WebGL2 is unavailable");
 
   const pixelReader = new OffscreenCanvas(SLOT_SIZE, SLOT_SIZE).getContext("2d", { willReadFrequently: true })!;

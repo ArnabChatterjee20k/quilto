@@ -345,6 +345,33 @@ test("the list of all photos is there again after the graphics stopped, and the 
   await expect.poll(() => colorInMiddle(page)).not.toEqual([32, 32, 32]);
 });
 
+test("with one of two graphics chips failing the other one draws, and refused graphics are asked for again until they work", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, settings?: WebGLContextAttributes) {
+      const refused = sessionStorage.getItem("refused");
+      if (kind !== "webgl2" || !refused || (refused === "strong" && settings?.powerPreference !== "high-performance")) return getContext.call(this, kind as "2d", settings as never);
+      this.dispatchEvent(new WebGLContextEvent("webglcontextcreationerror", { statusMessage: "The graphics process crashed too often." }));
+      return null;
+    } as typeof getContext;
+  });
+  await page.goto("/");
+  await page.evaluate(() => sessionStorage.setItem("refused", "strong"));
+  await page.reload();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
+  await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+
+  await page.evaluate(() => sessionStorage.setItem("refused", "all"));
+  await page.reload();
+  const message = page.getByRole("alert").filter({ hasText: "Quilto can’t draw here" });
+  await expect(message).toContainText("The reason given: The graphics process crashed too often.");
+  await page.evaluate(() => sessionStorage.removeItem("refused"));
+  await expect(message).toBeHidden({ timeout: 25_000 });
+  await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
+});
+
 test("a kept collage whose graphics don't come back opens again on its own, but not over and over", async ({ page }) => {
   test.slow();
   await page.goto("/");
