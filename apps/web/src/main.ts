@@ -872,6 +872,8 @@ let anime: ReturnType<(typeof import("./anime.ts"))["createAnime"]> | undefined;
 const importAnime = createLaterCode(() => import("./anime.ts"));
 /** These replace others all at once, as one step. */
 let paintedIds: readonly string[] = [];
+let arePaintedKept: boolean | "asked" = false;
+let onPainted = () => {};
 // The desktop app comes without the models, and may ask no website for them.
 if (/^tauri:|\/\/tauri\.localhost/.test(location.href)) for (const part of document.querySelectorAll<HTMLElement>("#anime-styles [data-ai], #anime-credit")) part.hidden = true;
 element("anime-styles").addEventListener("click", ({ target }) => {
@@ -896,8 +898,10 @@ const applyAnime = (style: AnimeRequest["style"], styleName: string) => importAn
         library.knowFaces(newId, painted.get(goneIds[i]!)!.faces);
       }
       renamePhotos = withPhotosRenamed;
+      arePaintedKept = false;
       loadPhotos();
       requestFrame();
+      return new Promise((resolve) => (onPainted = resolve));
     },
   }, announce);
   return anime.apply(style, styleName);
@@ -2249,7 +2253,16 @@ function replacePhoto(photoId: string, file: File): void {
 /** Returns false when somebody is typing. */
 function finishPainted(): boolean {
   const comingIds = paintedIds.filter((id) => replacements.has(id)); // Without those that couldn't be opened.
+  if (comingIds.length === 0) onPainted();
   if (comingIds.length === 0 || !comingIds.every(library.hasThumbnail)) return true;
+  if (arePaintedKept === false) {
+    arePaintedKept = "asked";
+    void keeping.keepComing(comingIds).then(() => {
+      arePaintedKept = true;
+      requestFrame();
+    });
+  }
+  if (arePaintedKept !== true) return true;
   if (!textPanel.pauseTyping()) return false;
   const newIds = new Map(comingIds.map((newId) => [replacements.get(newId)!, newId]));
   paintedIds = [];
@@ -2262,6 +2275,7 @@ function finishPainted(): boolean {
     allPhotos.noteReplaced(goneId, newId);
     picking.noteReplaced(goneId, newId);
   }
+  onPainted();
   return true;
 }
 

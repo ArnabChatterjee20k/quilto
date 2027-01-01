@@ -112,3 +112,24 @@ test("an AI style draws the photos, and its model is kept for the next time", as
   }
   expect(askedCount).toBe(1);
 });
+
+test("a reload right after the photos were drawn, or while they are kept, never leaves only small copies", async ({ page }) => {
+  test.slow();
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `tree-${i}.jpg`, width: 900, height: 600, color: `hsl(${i * 30} 50% 40%)` }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  const note = page.locator("#anime-note"), loader = page.locator("#anime-loader");
+  for (const until of ["it is done", "it keeps them"]) {
+    await openAnime(page);
+    await styleButton(page, "Manga").click();
+    if (until === "it keeps them") await page.waitForFunction(() => document.querySelector("#anime-loader")!.textContent!.includes("keeping the new photos"), undefined, { polling: 5, timeout: 60_000 });
+    else {
+      await expect(note).toContainText("Manga is on 12 photos.", { timeout: 60_000 });
+      await expect(loader).toBeHidden();
+    }
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  }
+});

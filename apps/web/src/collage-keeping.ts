@@ -17,6 +17,7 @@ import { runInFrame } from "./worker-in-frame.ts";
 const SETTLED_MS = 500;
 /** The storage has these at hand. When it doesn't answer, the chosen files have to do. */
 const ORIGINALS_WITHIN_MS = 10_000;
+const COMING_WITHIN_MS = 60_000;
 /** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it, and what comes later is given to `onLate`. */
 const ANSWER_MS = 6000;
 /** After that much more, it may never answer: WebKit's can hang for good. The page goes on waiting. */
@@ -113,6 +114,8 @@ export interface CollageKeeping {
   addFaces(id: string, faces: readonly FaceBox[]): void;
   /** The person added a photo again whose original was missing. */
   addOriginal(id: string, file: File): void;
+  /** Resolves once these photos, which the collage doesn't have yet, are stored whole. Or when they can't be, or that takes very long. */
+  keepComing(ids: readonly string[]): Promise<void>;
   /** All photos of the collage whose files don't answer. They count as kept meanwhile. */
   noteSilent(files: ReadonlyMap<string, File>): void;
   /** What is kept of these chosen files, as far as it is all of them. Soon, or nothing. `areNeeded` when the chosen ones can't be read. */
@@ -232,6 +235,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let isLettingGo = false;
   let onCopied = (_copied: CopiedCollage) => {};
   let onKept = () => {};
+  let onComingKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
   /** The photos and images that were added on this page. */
@@ -681,6 +685,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           if (data.takenIn.count + data.takenIn.leftOutCount + data.takenIn.failedCount > 0) onStorage(data.takenIn);
         }
         else if ("settled" in data) onKept();
+        else if ("haveComingBeenKept" in data) onComingKept();
         else if ("unanswered" in data) noteUnanswered(data.unanswered);
         else if ("isReadyToClose" in data) onReadyToClose();
         else if (!isLettingGo) show(data.state, data.knows);
@@ -754,6 +759,14 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     addOriginal(id, file) {
       idOf.set(file, id);
       ask({ task: "keep original", id, file });
+    },
+    keepComing(ids) {
+      if (hasGivenUp) return Promise.resolve();
+      ask({ task: "keep coming", ids });
+      return new Promise((resolve) => {
+        onComingKept = resolve;
+        setTimeout(resolve, COMING_WITHIN_MS);
+      });
     },
     async originalsOf(chosen, areNeeded) {
       const files = chosen.filter((file) => idOf.has(file));
