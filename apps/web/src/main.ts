@@ -154,6 +154,7 @@ const PHONE_MESSAGES_ROOM = 72;
 const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
 /** Opening the page again helps when they don’t. Soon after that it wouldn’t, so then the person decides. */
 const OPEN_AGAIN_ONCE_IN_MS = 60_000;
+const TRY_GRAPHICS_EVERY_MS = 15_000;
 const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
@@ -2070,6 +2071,15 @@ function watchGraphics(): void {
     addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
 }
 
+/** In this tab. */
+function haveGraphicsFailed(): boolean {
+  try {
+    return sessionStorage.getItem("graphics-tried") !== null;
+  } catch {
+    return false;
+  }
+}
+
 function mayOpenAgain(): boolean {
   try {
     const last = Number(sessionStorage.getItem("graphics-tried"));
@@ -2088,12 +2098,26 @@ function showKeptWithoutGraphics(): void {
     : "Your collage is kept, and trying again usually helps.");
 }
 
+/** Browsers refuse the graphics for some minutes after they failed. So this tries again, and the person doesn't have to. */
+function waitForGraphics(reason: string): void {
+  if (reason) setText(element("graphics-reason"), `The browser says: ${reason}`);
+  element("graphics-reason").hidden = !reason;
+  element("no-graphics").hidden = false;
+  setInterval(() => {
+    const gl = document.hidden ? null : document.createElement("canvas").getContext("webgl2");
+    if (gl && !gl.isContextLost()) openAgain();
+  }, TRY_GRAPHICS_EVERY_MS);
+}
+
 /** Light and shadow lies only on what is there. So then the page shows the checkerboard, and not the canvas. */
 let isClearInLight = false;
 
 function startRenderer(): Renderer {
+  let reason = "";
+  canvas.addEventListener("webglcontextcreationerror", (event) => (reason ||= (event as WebGLContextEvent).statusMessage));
   try {
     return createRenderer(canvas, {
+      savesPower: haveGraphicsFailed(),
       get showsCheckerboard() {
         return !isClearInLight;
       },
@@ -2118,7 +2142,7 @@ function startRenderer(): Renderer {
     // Nothing after this runs, so the last collage stays as it is.
     // In the desktop app, another browser or its settings are no help.
     for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
-    element("no-graphics").hidden = false;
+    waitForGraphics(reason);
     throw error;
   }
 }
