@@ -83,6 +83,7 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createOtherCanvas } from "./other-canvas.ts";
 import type { PhotosAddedTwice } from "./photos-added-twice.ts";
+import { lastGraphicsFailure, noteGraphicsFailure } from "./graphics-failures.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
@@ -314,6 +315,8 @@ const requestQuietFrame = (): void => {
 };
 // This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
 for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", openAgain);
+/** Once the graphics failed, they get only the work that is needed, and nothing ahead of time. */
+let isCareful = lastGraphicsFailure() !== undefined;
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
@@ -422,11 +425,11 @@ const preparation = createGraphicsPreparation([
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
   () => renderer.prepareBlur(), // For the collage itself. The first preset with a blurred background would take a second.
-], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
+], () => !isCareful && !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
 /** Once photos have changed colors. */
-const shapesPreparation = createGraphicsPreparation([() => renderer.prepareShapes()], () => !library.isImporting && !canvas.getContext("webgl2")!.isContextLost(),
+const shapesPreparation = createGraphicsPreparation([() => renderer.prepareShapes()], () => !isCareful && !library.isImporting && !canvas.getContext("webgl2")!.isContextLost(),
 () => sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS, () => isPressed || !searchPause.isQuiet);
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
@@ -2078,6 +2081,8 @@ function watchGraphics(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   canvas.addEventListener("webglcontextlost", () => {
     graphicsStops++;
+    isCareful = true;
+    noteGraphicsFailure(whatGraphicsDid());
     timer ??= setTimeout(giveUp, GRAPHICS_COME_BACK_WITHIN_MS);
   });
   function giveUp(): void {
@@ -2100,13 +2105,14 @@ function watchGraphics(): void {
     addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
 }
 
-/** In this tab. */
-function haveGraphicsFailed(): boolean {
-  try {
-    return sessionStorage.getItem("graphics-tried") !== null;
-  } catch {
-    return false;
-  }
+/** For whoever looks for the cause. It names no photo. */
+function whatGraphicsDid(): string {
+  const { background, patternOnTop, lightAndShadow } = editing.choices;
+  const ahead = preparation.underway;
+  return [
+    `${Math.round(performance.now() / 1000)} s after the start`, ahead === undefined ? "drawing" : `getting part ${ahead + 1} ready`,
+    `${allPhotoIds().length} photos`, `background ${background.kind}`, patternOnTop && "pattern on top", lightAndShadow && "light and shadow",
+  ].filter(Boolean).join(", ");
 }
 
 function mayOpenAgain(): boolean {
@@ -2129,8 +2135,10 @@ function showKeptWithoutGraphics(): void {
 
 /** Browsers refuse the graphics for some minutes after they failed. So this tries again, and the person doesn't have to. */
 function waitForGraphics(reason: string): void {
-  if (reason) setText(element("graphics-reason"), `The reason given: ${reason}`);
-  element("graphics-reason").hidden = !reason;
+  const failed = lastGraphicsFailure();
+  const known = [reason && `The reason given: ${reason}`, failed && `They failed ${failed}.`].filter(Boolean).join(" ");
+  setText(element("graphics-reason"), known);
+  element("graphics-reason").hidden = !known;
   element("no-graphics").hidden = false;
   setInterval(() => {
     const gl = document.hidden ? null : document.createElement("canvas").getContext("webgl2");
@@ -2146,7 +2154,7 @@ function startRenderer(): Renderer {
   canvas.addEventListener("webglcontextcreationerror", (event) => (reason ||= (event as WebGLContextEvent).statusMessage));
   try {
     return createRenderer(canvas, {
-      savesPower: haveGraphicsFailed(),
+      savesPower: isCareful,
       get showsCheckerboard() {
         return !isClearInLight;
       },
