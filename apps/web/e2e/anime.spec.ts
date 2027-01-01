@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { models } from "../src/anime-models.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -193,4 +194,56 @@ test("a reload right after the photos were drawn, or while they are kept, never 
     await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
     await expect(page.locator("#keeping")).toHaveText("Kept on this device");
   }
+});
+
+test("when only small copies of anime photos are left, adding the first photos puts them back into their places, and they can be drawn and exported again", async ({ page }) => {
+  test.slow();
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/");
+  const files = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `tree-${i}.jpg`, width: 900, height: 600, color })));
+  const folder = test.info().outputPath("trees");
+  mkdirSync(folder, { recursive: true });
+  const paths = files.map(({ name, buffer }, i) => {
+    writeFileSync(join(folder, name), buffer);
+    utimesSync(join(folder, name), 1_700_000_000 + i * 60, 1_700_000_000 + i * 60);
+    return join(folder, name);
+  });
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.locator("#layout").getByRole("radio", { name: "Circles", exact: true }).click();
+  await openAnime(page);
+  await styleButton(page, "Manga").click();
+  await expect(page.locator("#anime-note")).toContainText("Manga is on 3 photos.", { timeout: 40_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  // As an earlier Quilto left it: no full photos, and nothing says which style it was.
+  await page.goto("about:blank");
+  await page.goto("/licenses/anime-models.txt");
+  await page.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>((resolve) => { const open = indexedDB.open(name!); open.onsuccess = () => resolve(open.result); });
+      if (!db.objectStoreNames.contains("originals")) { db.close(); continue; }
+      await new Promise((resolve) => { const change = db.transaction("originals", "readwrite"); change.objectStore("originals").clear(); change.oncomplete = resolve; });
+      db.close();
+    }
+  });
+  await page.goto("/");
+  await expect(page.locator("#kept-note")).toContainText("Of 3 photos only small copies are here.", { timeout: 15_000 });
+  const exportNow = async () => {
+    await page.locator("#export").click();
+    await page.locator("#save-picture").click();
+  };
+  await exportNow();
+  await expect(page.locator("#saving-result-text")).toContainText("Only a small copy of 3 anime photos was kept. Add the photos they were made from");
+  await page.locator("#dismiss-saving-result").click();
+
+  await page.locator("#choose-photos").setInputFiles([paths[2]!, paths[0]!, paths[1]!]); // In any order.
+  await expect(page.locator("#kept-note")).toContainText("3 photos are back in their places.", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#layout").getByRole("radio", { name: "Circles", exact: true })).toBeChecked();
+  await openAnime(page);
+  await styleButton(page, "Manga").click();
+  await expect(page.locator("#anime-note")).toContainText("Manga is on 3 photos.", { timeout: 40_000 });
+  const download = page.waitForEvent("download");
+  await exportNow();
+  expect((await download).suggestedFilename()).toMatch(/\.png$/);
 });

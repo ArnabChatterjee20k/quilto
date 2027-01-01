@@ -12,7 +12,7 @@ import type { SavedKind } from "./cut-off-saves.ts";
 import { missingText } from "./everybody-note.ts";
 import { watchLeaving } from "./file-reading.ts";
 import { LATER_CHANGES } from "./keeping-notes.ts";
-import { isStandIn } from "./missing-originals.ts";
+import { isPaintedName, isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, tellNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { isOffered, paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
@@ -1585,7 +1585,9 @@ function explanationOf(problem: Exclude<Outcome, CutOff | StoppedInFolder | Pict
       const { names } = problem;
       return `${names.length === 1 ? `The file ${names[0]} doesn’t` : `The files of ${names.length} photos don’t`} answer. Quilto may not be able to read ${names.length === 1 ? "it" : "them"} before the photos that haven’t arrived yet are here. If those don’t come, close ${window.saveFile ? "Quilto" : "the browser"}, open Quilto again, then export.${isKept ? ` Your collage is kept on this device${window.saveFile ? "" : ", unless this is a private window"}.` : ""}`;
     }
-    case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
+    case "only small copies":
+      if (problem.names.every(isPaintedName)) return `Only a small copy of ${problem.names.length === 1 ? "1 anime photo" : `${problem.names.length} anime photos`} was kept. Add the ${problem.names.length === 1 ? "photo it was" : "photos they were"} made from, and ${problem.names.length === 1 ? "it goes back into its place" : "they go back into their places"}. Then choose the anime style again and export.`;
+      return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";

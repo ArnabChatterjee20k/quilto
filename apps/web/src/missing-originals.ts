@@ -50,3 +50,18 @@ export function pairedBySecond<One, Other>(ones: Iterable<readonly [One, FileTra
   }
   return pairs;
 }
+
+/** What `anime.ts` calls a photo that it drew. */
+export const isPaintedName = (name: string) => /^anime-[a-z0-9]+-\d+\.jpg$/.test(name);
+
+/**
+ * The photos that lost ones were drawn from. Name and size are others, but a drawn photo has the date of its original. Only where that date fits
+ * one file and one photo, because nothing else tells them apart.
+ */
+export function sourcesOfPainted(files: readonly File[], lost: ReadonlyMap<string, FileTraits>): ReadonlyMap<string, File> {
+  const painted = [...lost].filter(([, { name, lastModified }]) => isPaintedName(name) && lastModified !== 0);
+  const countOf = (dates: readonly number[]) => dates.reduce((counts, date) => counts.set(date, (counts.get(date) ?? 0) + 1), new Map<number, number>());
+  const [inFiles, inPainted] = [countOf(files.map(({ lastModified }) => lastModified)), countOf(painted.map(([, { lastModified }]) => lastModified))];
+  const fileAt = new Map(files.filter(({ name }) => !isPaintedName(name)).map((file) => [file.lastModified, file]));
+  return new Map(painted.flatMap(([id, { lastModified: date }]) => (fileAt.has(date) && inFiles.get(date) === 1 && inPainted.get(date) === 1 ? [[id, fileAt.get(date)!] as const] : [])));
+}

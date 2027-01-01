@@ -877,7 +877,7 @@ let paintedIds: readonly string[] = [];
 let arePaintedKept: boolean | "asked" = false;
 let onPainted = () => {};
 /** What is drawn now. `over` says which styles lie over all photos then. With `step`, it becomes a part of that one. */
-let painting: { readonly over?: readonly AnimeStyleId[]; readonly step?: unknown } = {};
+let painting: { readonly over?: readonly AnimeStyleId[]; readonly step?: unknown; readonly label?: string } = {};
 let isPainting = false;
 /** Waits until the photos are open. Without `photoIds` it is for all of them. */
 let animeDue: { readonly styles: readonly AnimeStyleId[]; readonly photoIds?: readonly string[]; readonly step?: unknown } | undefined;
@@ -915,17 +915,10 @@ const applyAnime = (styles: readonly AnimeStyleId[], as: typeof painting, photoI
     },
     fileOf: library.fileOf,
     put(painted) {
-      const goneIds = [...painted.keys()];
-      paintedIds = library.add(goneIds.map((id) => painted.get(id)!.file));
-      for (const [i, newId] of paintedIds.entries()) {
-        replacements.set(newId, goneIds[i]!);
-        library.knowFaces(newId, painted.get(goneIds[i]!)!.faces);
-      }
       renamePhotos = withPhotosRenamed;
-      arePaintedKept = false;
-      loadPhotos();
-      requestFrame();
-      return new Promise((resolve) => (onPainted = resolve));
+      const placed = putInPlaces(new Map([...painted].map(([id, { file }]) => [id, file])));
+      for (const [i, { faces }] of [...painted.values()].entries()) library.knowFaces(paintedIds[i]!, faces);
+      return placed;
     },
   }, announce);
   return anime.apply(styles, photoIds);
@@ -933,6 +926,34 @@ const applyAnime = (styles: readonly AnimeStyleId[], as: typeof painting, photoI
   isPainting = false;
   requestFrame();
 });
+/** Each file in place of the photo with that id, all in one step. Ends when they are there. */
+function putInPlaces(files: ReadonlyMap<string, File>): Promise<void> {
+  const goneIds = [...files.keys()];
+  paintedIds = library.add([...files.values()]);
+  for (const [i, newId] of paintedIds.entries()) replacements.set(newId, goneIds[i]!);
+  arePaintedKept = false;
+  loadPhotos();
+  requestFrame();
+  return new Promise((resolve) => (onPainted = resolve));
+}
+/** The anime photos in their places were only small copies. */
+async function bringSourcesBack(sources: ReadonlyMap<string, File>): Promise<void> {
+  isPainting = true;
+  try {
+    renamePhotos = (await importAnime()).withPhotosRenamed;
+    painting = { label: "Bring back the photos" };
+    await putInPlaces(sources);
+    const newIds = allPhotoIds().filter((id) => [...sources.values()].includes(library.fileOf(id))), { animeStyles } = editing.choices;
+    if (animeStyles.length > 0 && newIds.length > 0) animeDue = { styles: animeStyles, photoIds: newIds, step: editing.history.undoSteps.at(-1) };
+    announce(keepingNotes.showSourcesBack(newIds.length, photosKeptSmall().map((id) => library.fileOf(id).name), animeStyles.length > 0));
+  } catch (error) {
+    console.warn("The photos were not put into their places:", error);
+    addPhotos([...sources.values()]);
+  } finally {
+    isPainting = false;
+    requestFrame();
+  }
+}
 let renamePhotos: (typeof import("./anime.ts"))["withPhotosRenamed"];
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
@@ -1559,10 +1580,13 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
     if (files.length === 0 || !library.isImporting) announce(showSkipped([], library.isImporting ? othersChosen : others));
   };
   if (files.length === 0) return noteOthers();
-  const { completedIds, others: photos } = library.complete(files, idsToComplete(), marks);
+  const { completedIds, others: left } = library.complete(files, idsToComplete(), marks);
+  const sources = isPainting ? new Map<string, File>() : library.sourcesFor(left, idsToComplete()), areSources = new Set(sources.values());
+  const photos = left.filter((file) => !areSources.has(file));
   if (photos.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, photos[0]!);
   else if (photos.length > 0) addPhotos(photos);
   if (completedIds.length > 0) finishPhotos(completedIds);
+  if (sources.size > 0) void bringSourcesBack(sources);
   noteOthers();
 });
 /** The sections that are all there is in their panel on a narrow screen. The panel "settings" has the others. */
@@ -2302,7 +2326,7 @@ function finishPainted(): boolean {
   const drawn = (choices: CollageChoices) => ({ ...renamePhotos({ ...choices, arrangement: freeform.kept }, newIds, (id) => shapes.get(id)), ...(painting.over && { animeStyles: animeStylesIn(painting.over) }) });
   // Undo takes back what the styles came with, and them with it.
   if (painting.step && painting.step === editing.history.undoSteps.at(-1) && !editing.history.gesture) editing.correct(drawn);
-  else editing.change("Turn into anime", drawn(editing.choices));
+  else editing.change(painting.label ?? "Turn into anime", drawn(editing.choices));
   for (const [goneId, newId] of newIds) {
     replacements.delete(newId);
     replaced.add(newId);

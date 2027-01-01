@@ -45,6 +45,8 @@ export interface KeepingNotes {
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
+  /** After the originals of anime photos were added of which only small copies were kept. `areDrawn` tells that they get their style again without a press. Returns what to announce. */
+  showSourcesBack(count: number, incomplete: readonly string[], areDrawn: boolean): string;
   /** After files were added again. `absent` are names of photos of which nothing is here yet, `incomplete` of those that are still small copies, `hidden` of those that can't be shown at all. Returns what to announce. */
   showCompleted(count: number, absent: readonly string[], incomplete: readonly string[], hidden: readonly string[]): string;
 }
@@ -205,6 +207,12 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       say(words);
       goAfter(KEPT_MESSAGE_S);
       return words;
+    },
+    showSourcesBack(count, incomplete, areDrawn) {
+      isAboutOpening = true;
+      const text = `${photos(count)} ${count === 1 ? "is" : "are"} back in ${count === 1 ? "its place" : "their places"}.${areDrawn ? "" : " Choose the anime style again in Filters and effects, then export."}${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}`;
+      say(text, incomplete);
+      return text;
     },
     showCompleted(count, absent, incomplete, hidden) {
       isAboutOpening = true;

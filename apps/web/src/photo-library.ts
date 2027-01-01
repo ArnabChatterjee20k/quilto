@@ -4,7 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import { markOf } from "./file-mark.ts";
 import type { FaceRequest, FacesOfPhoto, MatchRequest, PhotoMatches } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import { isStandIn, isWholeSecond, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
+import { isStandIn, isWholeSecond, likenessOf, pairedBySecond, sourcesOfPainted, standInFor, undated } from "./missing-originals.ts";
 import type { FileTraits } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
@@ -68,6 +68,8 @@ export interface PhotoLibrary {
    * files that these photos already have are left out too: the person added everything once more. Returns the rest.
    */
   complete(files: readonly File[], photoIds: readonly string[], marks: ReadonlyMap<File, string>): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
+  /** Which of these files the anime photos were drawn from that are only small copies now, by the photo's id. */
+  sourcesFor(files: readonly File[], photoIds: readonly string[]): ReadonlyMap<string, File>;
   has(photoId: string): boolean;
   /** Photos in the collage, or on their way to it, whose files don't answer. In collage order. */
   readonly silentIds: readonly string[];
@@ -522,6 +524,7 @@ export function createPhotoLibrary(
       });
       return { completedIds, others: completedIds.length > 0 ? others : files };
     },
+    sourcesFor: (files, photoIds) => sourcesOfPainted(files, new Map(photoIds.filter((id) => isStandIn(library.get(id)!.file)).map((id) => [id, traitsOf(id)]))),
     takeThumbnail(photoId, bitmap) {
       broughtBack.delete(photoId);
       const entry = library.get(photoId);
