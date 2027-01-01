@@ -3,8 +3,6 @@
 export const animeStyles = ["soft", "nineties", "manga"] as const;
 export type AnimeStyle = (typeof animeStyles)[number];
 
-/** The longer side of a painted photo, in pixels. */
-export const PAINTED_SIZE = 1600;
 
 const VERTEX = `#version 300 es
 void main() {

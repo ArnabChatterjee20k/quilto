@@ -84,7 +84,7 @@ import type { ScreenBox } from "./photo-picking.ts";
 import { createOtherCanvas } from "./other-canvas.ts";
 import type { PhotosAddedTwice } from "./photos-added-twice.ts";
 import { lastGraphicsFailure, noteGraphicsFailure } from "./graphics-failures.ts";
-import type { AnimeRequest } from "./anime-worker.ts";
+import type { AnimeRequest } from "./anime-photos.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";

@@ -1,6 +1,6 @@
 import type { FaceBox } from "@quilto/engine";
 import { isModelStyle } from "./anime-models.ts";
-import type { AnimeAnswer, AnimeRequest, ModelProgress } from "./anime-worker.ts";
+import type { AnimeAnswer, AnimeRequest, ModelProgress } from "./anime-photos.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** Each has graphics of its own. */
@@ -63,12 +63,13 @@ export function createAnime({ note, loader }: AnimeParts, photos: CollagePhotos,
       let worker: Worker | undefined;
       while (!isStopped && hasModel && next < due.length) {
         const index = next++, id = due[index]!, file = photos.fileOf(id);
-        if (!worker) workers.push(worker = new Worker(new URL("./anime-worker.ts", import.meta.url), { type: "module" }));
+        if (!worker) workers.push(worker = startWorker(isModelStyle(style)));
         const answer = await ask(worker, { file, style }, (downloaded) => {
           if (downloaded < 1) show(`${styleName}: downloading, ${Math.floor(downloaded * 100)}%. Only the first time.`, downloaded);
           else show(`${styleName}: starting…`);
         });
-        if (answer === "no-model") {
+        // A worker that fails at once could not be loaded itself.
+        if (answer === "no-model" || (answer === "failed" && isModelStyle(style) && painted.size === 0)) {
           hasModel = false;
           break;
         }
@@ -113,6 +114,10 @@ export function createAnime({ note, loader }: AnimeParts, photos: CollagePhotos,
     },
   };
 }
+
+const startWorker = (needsModel: boolean) => (needsModel
+  ? new Worker(new URL("./anime-ai-worker.ts", import.meta.url), { type: "module" })
+  : new Worker(new URL("./anime-worker.ts", import.meta.url), { type: "module" }));
 
 function ask(worker: Worker, request: AnimeRequest, onProgress: (downloaded: number) => void): Promise<AnimeAnswer | "failed"> {
   return new Promise((resolve) => {

@@ -53,7 +53,7 @@ test("drawing can be stopped, and then the photos stay as they were", async ({ p
 
 test("a model is only downloaded when its style is clicked, and without it the photos stay as they were", async ({ page }) => {
   const asked: string[] = [];
-  await page.route(/\/models\/|\/anime-model-|\/ort-/, (route) => {
+  await page.route(/\/models\/|\/anime-ai-worker-|\/ort-/, (route) => {
     asked.push(new URL(route.request().url()).pathname);
     return route.request().url().includes("/models/") ? route.abort() : route.continue();
   });
