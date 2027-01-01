@@ -5,5 +5,5 @@ playwright-report
 bench-results
 target
 
-# Its license lets nobody else pass it on without asking. See apps/web/src/anime-model.ts.
+# Large. `npm run anime-models -w @quilto/web` downloads them.
 apps/web/public/models/

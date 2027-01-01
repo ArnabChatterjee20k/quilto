@@ -57,6 +57,22 @@ The browser keeps your collages, so they are there again next time: the photos, 
 
 A private window forgets the collage when you close it. To be safe, keep your original photos, and save a collage that matters to you as a file: “Export”, then “Save as a file…”.
 
+## Anime styles
+
+“Filters and effects”, then “Anime”, draws your photos anew. Soft, 90s and Manga are Quilto's own. The others are AI models by other people, and they run on your device, so your photos stay there. Each is downloaded the first time you choose it.
+
+| In Quilto | Model | By | License |
+|---|---|---|---|
+| Storybook | AnimeGANv3, Ghibli c1 | [Asher Chan](https://github.com/TachibanaYoshino/AnimeGANv3) | Non-commercial use only |
+| Meadow | AnimeGANv3, Hayao | [Asher Chan](https://github.com/TachibanaYoshino/AnimeGANv3) | Non-commercial use only |
+| Clear sky | AnimeGANv3, Shinkai | [Asher Chan](https://github.com/TachibanaYoshino/AnimeGANv3) | Non-commercial use only |
+| Cool sky | AnimeGANv2, Shinkai | [Xin Chen](https://github.com/TachibanaYoshino/AnimeGANv2) | Non-commercial use only |
+| Ink | AnimeGANv3, Portrait sketch | [Asher Chan](https://github.com/TachibanaYoshino/AnimeGANv3) | Non-commercial use only |
+| Big eyes | DCT-Net, anime | [Yifang Men and others, Alibaba](https://github.com/menyifang/DCT-Net) | Apache 2.0 |
+| Hand-drawn | DCT-Net, hand-drawn | [Yifang Men and others, Alibaba](https://github.com/menyifang/DCT-Net) | Apache 2.0 |
+
+Quilto is free and earns nothing. Whoever wants to earn money with it has to leave the AnimeGAN styles out, or ask their author first.
+
 ## For developers
 
 To run Quilto from your own computer you need [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 22.18 or newer. Then type in a terminal, and open the address that it shows:
@@ -67,5 +83,7 @@ cd quilto
 npm install
 npm run dev -w @quilto/web
 ```
+
+The AI models of the anime styles aren’t in there. `npm run anime-models -w @quilto/web` downloads them, about 52 MB.
 
 [AGENTS.md](AGENTS.md) has the layout of the code and the commands. The [desktop app](apps/desktop/README.md) has its own page.

@@ -284,6 +284,7 @@
       <div id="crop-note" aria-hidden="true" hidden></div>
       <div id="photo-note" aria-hidden="true" hidden></div>
       <div id="nothing-new-note" aria-hidden="true" hidden></div>
+      <div id="anime-loader" role="group" aria-label="Drawing photos" hidden><i aria-hidden="true"></i><b></b><progress max="1" aria-label="How far it is"></progress><button type="button">Stop</button></div>
 
       <div id="fill-page" hidden>
         <button type="button" data-choose="photos">Add photos</button>
@@ -1619,16 +1620,20 @@
           <details id="anime-part" class="adjust">
             <summary>Anime<span></span></summary>
             <div>
-              <ui-segmented-control id="anime-style" class="tabs" aria-label="How it is drawn" default-value="soft">
-                <ui-segmented-control-item value="soft">Soft</ui-segmented-control-item>
-                <ui-segmented-control-item value="nineties">90s</ui-segmented-control-item>
-                <ui-segmented-control-item value="manga">Manga</ui-segmented-control-item>
-                <ui-segmented-control-item value="ai">AI</ui-segmented-control-item>
-              </ui-segmented-control>
-              <label id="hide-faces-row"><ui-checkbox id="hide-faces" default-checked><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Hide faces</label>
-              <p id="anime-note">Draws every photo anew. Hidden faces are smooth skin, without eyes, nose or mouth. Undo brings your photos back.</p>
-              <p id="anime-model">AI is downloaded first, about 14 MB, and takes longer. Your photos stay on this device. It is <a href="https://github.com/TachibanaYoshino/AnimeGANv3" target="_blank" rel="noopener">AnimeGANv3</a>, for non-commercial use.</p>
-              <button type="button" id="to-anime">Turn all photos into anime</button>
+              <div id="anime-styles" role="group" aria-label="Draw all photos as">
+                <button type="button" data-style="soft">Soft</button>
+                <button type="button" data-style="nineties">90s</button>
+                <button type="button" data-style="manga">Manga</button>
+                <button type="button" data-style="big-eyes" data-ai>Big eyes</button>
+                <button type="button" data-style="hand-drawn" data-ai>Hand-drawn</button>
+                <button type="button" data-style="storybook" data-ai>Storybook</button>
+                <button type="button" data-style="meadow" data-ai>Meadow</button>
+                <button type="button" data-style="clear-sky" data-ai>Clear sky</button>
+                <button type="button" data-style="cool-sky" data-ai>Cool sky</button>
+                <button type="button" data-style="ink" data-ai>Ink</button>
+              </div>
+              <p id="anime-note">Draws every photo anew. Styles can be laid over each other, and Undo takes the last one back.</p>
+              <p id="anime-credit">Styles with a dot use AI on this device, and are downloaded the first time. They come from AnimeGAN and DCT-Net. <a href="./licenses/anime-models.txt" target="_blank" rel="noopener">Who made them</a></p>
             </div>
           </details>
           <button type="button" class="quiet way-to" id="to-frames"><b>Frames</b> are in Settings</button>

@@ -3,16 +3,15 @@ import { FaceFinder } from "../../../crates/faces/web/face-finder.ts";
 import facesUrl from "../../../crates/faces/web/quilto_faces.wasm?url";
 import { createAnimeFilter, PAINTED_SIZE, type AnimeStyle } from "./anime-filter.ts";
 import type { AnimeModel } from "./anime-model.ts";
+import { isModelStyle, type ModelStyle } from "./anime-models.ts";
 import { colorFlat, paintFlat } from "./anime-painting.ts";
-import { hideFace } from "./face-hiding.ts";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { SHRINKING } from "./picture-shrinking.ts";
 
 export interface AnimeRequest {
   readonly file: File;
-  /** "ai" has to be downloaded first. */
-  readonly style: AnimeStyle | "ai";
-  readonly hidesFaces: boolean;
+  /** Those with a model have to be downloaded first. A worker draws only one style. */
+  readonly style: AnimeStyle | ModelStyle;
 }
 
 /** What comes before the answer while the model is downloaded, from 0 to 1. */
@@ -51,11 +50,11 @@ function drawn(canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext
 
 let model: Promise<AnimeModel> | undefined;
 
-const loadModel = () => (model ??= import("./anime-model.ts").then(({ loadAnimeModel }) => loadAnimeModel((downloaded) => postMessage({ downloaded } satisfies ModelProgress))));
+const loadModel = (style: ModelStyle) => (model ??= import("./anime-model.ts").then(({ loadAnimeModel }) => loadAnimeModel(style, (downloaded) => postMessage({ downloaded } satisfies ModelProgress))));
 
-async function paint({ file, style, hidesFaces }: AnimeRequest): Promise<AnimeAnswer> {
-  const aiModel = style === "ai" ? await loadModel().catch((error: unknown) => console.warn("No model:", error)) : undefined;
-  if (style === "ai" && !aiModel) return "no-model";
+async function paint({ file, style }: AnimeRequest): Promise<AnimeAnswer> {
+  const ownModel = isModelStyle(style) ? await loadModel(style).catch((error: unknown) => console.warn("No model:", error)) : undefined;
+  if (isModelStyle(style) && !ownModel) return "no-model";
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, PAINTED_SIZE / Math.max(bitmap.width, bitmap.height));
   const [width, height] = [Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale))];
@@ -68,15 +67,13 @@ async function paint({ file, style, hidesFaces }: AnimeRequest): Promise<AnimeAn
   const faces = findAllFaces(await finder, canvas);
   // The smaller ones first, because those are usually behind the others.
   const ordered = [...faces].sort((one, other) => one.height - other.height);
-  // Before it is drawn, so that no style can bring out something of a hidden face.
-  if (hidesFaces) for (const face of ordered) hideFace(context, face);
   return {
-    picture: await (style === "ai" ? await aiModel!.paint(canvas) : drawn(canvas, context, style)).convertToBlob({ type: "image/jpeg", quality: 0.9 }),
+    picture: await (isModelStyle(style) ? await ownModel!.paint(canvas, ordered) : drawn(canvas, context, style)).convertToBlob({ type: "image/jpeg", quality: 0.9 }),
     faces: ordered.reverse().map((face) => ({ x: face.x / width, y: face.y / height, width: face.width / width, height: face.height / height })),
   };
 }
 
-/** In pixels of the canvas. One that isn't found stays recognizable, so this looks several times. */
+/** In pixels of the canvas. Some models draw each head on its own, so this looks several times. */
 function findAllFaces(finder: FaceFinder, canvas: OffscreenCanvas): FaceBox[] {
   const { width, height } = canvas, found: FaceBox[] = [];
   const lookAt = (left: number, top: number, wide: number, high: number, size: number) => {
@@ -88,7 +85,7 @@ function findAllFaces(finder: FaceFinder, canvas: OffscreenCanvas): FaceBox[] {
       const box = { x: left + face.x / scale, y: top + face.y / scale, width: face.width / scale, height: face.height / scale };
       const known = found.findIndex((other) => isSame(box, other));
       if (known < 0) found.push(box);
-      else found[known] = around(found[known]!, box); // Each look finds other edges, and none of the face may be left out.
+      else found[known] = around(found[known]!, box); // Each look finds other edges.
     }
   };
   lookAt(0, 0, width, height, FACE_PICTURE_SIZE);
