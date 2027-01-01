@@ -152,6 +152,8 @@ const CLOSEST_SCALE = 8;
 const PHONE_MESSAGES_ROOM = 72;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
 const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
+/** Opening the page again helps when they don’t. Soon after that it wouldn’t, so then the person decides. */
+const OPEN_AGAIN_ONCE_IN_MS = 60_000;
 const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
@@ -310,7 +312,7 @@ const requestQuietFrame = (): void => {
   startWhenFree();
 };
 // This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", openAgain);
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
@@ -2035,6 +2037,10 @@ function showOpened({ choices, places, pictures, numbersUsed = 0 }: OpenedWithPi
   }
 }
 
+function openAgain(): void {
+  location.replace(location.href.split("#")[0]!);
+}
+
 let graphicsStops = 0;
 
 /** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
@@ -2042,11 +2048,18 @@ function watchGraphics(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   canvas.addEventListener("webglcontextlost", () => {
     graphicsStops++;
-    timer ??= setTimeout(() => {
-      showKeptWithoutGraphics();
-      element("graphics-stopped").hidden = false;
-    }, GRAPHICS_COME_BACK_WITHIN_MS);
+    timer ??= setTimeout(giveUp, GRAPHICS_COME_BACK_WITHIN_MS);
   });
+  function giveUp(): void {
+    // Browsers can wait with it until the page is in sight, as after the computer slept.
+    if (document.hidden) return document.addEventListener("visibilitychange", () => {
+      if (timer) timer = setTimeout(giveUp, GRAPHICS_COME_BACK_WITHIN_MS);
+    }, { once: true });
+    showKeptWithoutGraphics();
+    element("graphics-stopped").hidden = false;
+    askBeforeLosing();
+    if (!wouldLose && mayOpenAgain()) openAgain();
+  }
   canvas.addEventListener("webglcontextrestored", () => {
     clearTimeout(timer);
     timer = undefined;
@@ -2055,6 +2068,16 @@ function watchGraphics(): void {
   // The previews, marks and texts are lost as well, and come back at other times.
   for (const [news, isLost] of [["webglcontextlost", true], ["contextlost", true], ["webglcontextrestored", false], ["contextrestored", false]] as const)
     addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
+}
+
+function mayOpenAgain(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem("graphics-tried"));
+    sessionStorage.setItem("graphics-tried", String(Date.now()));
+    return Date.now() - last > OPEN_AGAIN_ONCE_IN_MS;
+  } catch {
+    return false; // Without the storage it could go on for ever.
+  }
 }
 
 function showKeptWithoutGraphics(): void {

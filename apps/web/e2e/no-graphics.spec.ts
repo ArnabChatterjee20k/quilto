@@ -39,6 +39,7 @@ test("without WebGL2 the page says what is missing, and the last collage is ther
 
 test("graphics that stop during work and don't come back are told, and a new try brings the collage back", async ({ page }) => {
   test.slow();
+  await triedAlready(page);
   await page.goto("/");
   const stopGraphics = () => page.evaluate(() => {
     const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
@@ -311,6 +312,7 @@ test("graphics that stop while a collage is left or another one opens bring back
 
 test("the list of all photos is there again after the graphics stopped, and the message covers it until then", async ({ page }) => {
   test.slow();
+  await triedAlready(page);
   await page.goto("/");
   const colors = ["#d02020", "#2050d0", "#20a040", "#d0a020"];
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color: colors[i % 4]! }))));
@@ -342,6 +344,30 @@ test("the list of all photos is there again after the graphics stopped, and the 
   await page.locator("#all-photos-done").click();
   await expect.poll(() => colorInMiddle(page)).not.toEqual([32, 32, 32]);
 });
+
+test("a kept collage whose graphics don't come back opens again on its own, but not over and over", async ({ page }) => {
+  test.slow();
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  const stop = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  const message = page.getByRole("alert").filter({ hasText: "Your collage can’t be drawn now" });
+
+  const opened = page.waitForEvent("load");
+  await stop();
+  await opened;
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
+  await expect(message).toBeHidden();
+
+  await stop();
+  await expect(message).toBeVisible();
+  await page.waitForTimeout(2000);
+  await expect(message).toBeVisible();
+});
+
+/** So that the page tells it at once, and doesn't open again on its own first. */
+const triedAlready = (page: Page) => page.addInitScript(() => sessionStorage.setItem("graphics-tried", String(Date.now())));
 
 /** Rounded, because JPEG changes colors a little. */
 const colorInMiddle = (page: Page) => page.locator("#collage").screenshot().then((picture) => page.evaluate(async (base64) => {
