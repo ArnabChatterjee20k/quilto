@@ -167,6 +167,28 @@ test("one photo has its own colors, whatever the others get, until it is the sam
   await expect.poll(() => colorsOf(page)).toEqual(["grey", "green", "blue"]);
 });
 
+test("filters and effects go to the photo that is selected, without a press on Colors, and to all once none is", async ({ page }) => {
+  test.slow();
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  await expect(page.locator("#colors-for")).toBeHidden();
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await expect(scope(page, "This photo")).toBeChecked();
+  await choose(page, "Black and white");
+  await expect.poll(async () => (await colorsOf(page)).filter((color) => color === "grey").length, { timeout: 15_000 }).toBe(1);
+  // All photos counts for as long as this one is selected.
+  await scope(page, "All photos").click();
+  await choose(page, "Vivid");
+  await expect(scope(page, "All photos")).toBeChecked();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(scope(page, "This photo")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#colors-for")).toBeHidden();
+  await choose(page, "Black and white");
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey"]); // The same colors side by side count once.
+});
+
 test("a photo's own colors go along when it is swapped, are there in the next visit, and go with the photo", async ({ page }) => {
   test.slow();
   await pickFirst(page);
