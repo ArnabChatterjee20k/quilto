@@ -89,3 +89,14 @@ test("does everything again after the graphics stopped, also in the middle of a 
   await finishStep();
   expect(state.done).toEqual(["a", "a", "failing", "b"]);
 });
+
+test("says which step is underway", async () => {
+  const { preparation, finishStep } = setUp();
+  expect(preparation.underway).toBeUndefined();
+  preparation.goOn();
+  expect(preparation.underway).toBe(0);
+  await finishStep();
+  expect(preparation.underway).toBe(2); // The one between failed at once.
+  await finishStep();
+  expect(preparation.underway).toBeUndefined();
+});
