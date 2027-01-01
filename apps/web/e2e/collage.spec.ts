@@ -3163,6 +3163,7 @@ test("going through presets with a held key is one undo step", async ({ page }) 
   await page.keyboard.up("ArrowRight");
   await expect(preset(page, presetsInAll[6]!.name)).toBeChecked();
   await page.keyboard.press("ArrowRight");
+  await expect(preset(page, presetsInAll[7]!.name)).toBeChecked(); // It lies on a surface, so it can still wait for its code. Undo would take back the one before.
   await page.keyboard.press("Control+z");
   await expect(preset(page, presetsInAll[6]!.name)).toBeChecked();
   await page.keyboard.press("Control+z");

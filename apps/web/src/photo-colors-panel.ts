@@ -14,13 +14,13 @@ import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { phone } from "./size-settings.ts";
 
 export interface PhotoColorsPanel {
-  /** Puts the colors in the controls: those of the picked photo if the person chose to change only that one. */
+  /** Puts the colors in the controls: those of the picked photo, unless the person chose to change all of them. */
   show(pickedId: string | undefined): void;
   /** Also when nothing changed, because a refused change has to leave its control again. */
   putBack(): void;
   /** While somebody holds the button to compare, all photos or this one are shown as they were. */
   readonly shownAsTheyWere: "all" | string | undefined;
-  /** The picked photo while the person changes only that one. */
+  /** The picked photo, unless the person chose to change all of them. */
   readonly onePhotoId: string | undefined;
 }
 
@@ -338,6 +338,9 @@ export function createPhotoColorsPanel(
       const { adjustments, ownAdjustments, matching, photoIds } = editing.choices;
       const { sample, crop } = sampleNow();
       if ([pickedId, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y, matching, photoIds.length].every((one, i) => one === last[i])) return;
+      // Who picks a photo means that one. Only another photo in its place, such as its anime copy, leaves the choice as it is.
+      const isInItsPlace = picked !== undefined && !photoIds.includes(picked);
+      if (pickedId !== picked && !(isInItsPlace && pickedId !== undefined)) isForOne = pickedId !== undefined;
       picked = pickedId;
       show();
     },

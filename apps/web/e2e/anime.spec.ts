@@ -133,7 +133,7 @@ test("every style shows a picture of its own over its name, which only comes whe
   for (const place of places) expect(place).toMatchObject({ isOverName: true, isSquare: true, fits: true });
 });
 
-test("with This photo, only the picked photo is drawn, also by a second style, and All photos draws the others too", async ({ page }) => {
+test("with a photo selected, only that one is drawn, also by a second style, and All photos draws the others too", async ({ page }) => {
   test.slow();
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [
@@ -141,10 +141,9 @@ test("with This photo, only the picked photo is drawn, also by a second style, a
     { name: "sea.jpg", width: 900, height: 900, color: "#2f5f9a" },
   ]));
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await openAnime(page);
   await page.locator("#collage").focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Colors", exact: true }).click();
-  await page.locator("#anime-part > summary").click();
+  await page.keyboard.press("Enter"); // That is enough, without Colors.
   const scope = page.locator("#anime-part > summary > span"), note = page.locator("#anime-note");
   await expect(scope).toHaveText("This photo");
   /** Of both halves of the collage, how many pixels have a color. Manga has none. */
@@ -172,6 +171,7 @@ test("with This photo, only the picked photo is drawn, also by a second style, a
   await styleButton(page, "Manga").click();
   await expect(note).toContainText("Manga is on 2 photos.", { timeout: 40_000 });
   await expect.poll(colored, { timeout: 15_000 }).toEqual({ green: false, blue: false });
+  await expect(scope).toHaveText("All photos"); // The selected photo is another one now, in the same place.
 });
 
 test("a reload right after the photos were drawn, or while they are kept, never leaves only small copies", async ({ page }) => {
