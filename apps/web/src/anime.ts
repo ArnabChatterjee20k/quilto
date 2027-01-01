@@ -1,6 +1,5 @@
 import type { FaceBox } from "@quilto/engine";
-import type { AnimeAnswer, AnimeRequest } from "./anime-worker.ts";
-import type { AnimeStyle } from "./anime-filter.ts";
+import type { AnimeAnswer, AnimeRequest, ModelProgress } from "./anime-worker.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** Each has graphics of its own. */
@@ -20,7 +19,7 @@ interface CollagePhotos {
   /** Puts these in the places of the photos with these ids. */
   put(painted: ReadonlyMap<string, PaintedPhoto>): void;
   /** As chosen when it begins. */
-  readonly style: AnimeStyle;
+  readonly style: AnimeRequest["style"];
   readonly hidesFaces: boolean;
   /** Whether a picture that is no photo of the collage lies behind it. */
   readonly hasOwnBackground: boolean;
@@ -36,7 +35,7 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
     const due = photos.photoIds.filter((id) => !PAINTED_NAME.test(photos.fileOf(id).name));
     if (due.length === 0) return say(photos.photoIds.length > 0 ? "All photos are anime already. Undo it first to try another style." : "Add photos first.");
     const { style, hidesFaces } = photos, painted = new Map<string, PaintedPhoto>(), round = Date.now().toString(36);
-    let [next, done, faceCount, isStopped] = [0, 0, 0, false];
+    let [next, done, faceCount, isStopped, hasModel] = [0, 0, 0, false, true];
     const workers: Worker[] = [];
     const stopped = new Promise<void>((resolve) => (stop = () => {
       isStopped = true;
@@ -49,10 +48,16 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
 
     const work = async () => {
       let worker: Worker | undefined;
-      while (!isStopped && next < due.length) {
+      while (!isStopped && hasModel && next < due.length) {
         const index = next++, id = due[index]!, file = photos.fileOf(id);
         if (!worker) workers.push(worker = new Worker(new URL("./anime-worker.ts", import.meta.url), { type: "module" }));
-        const answer = await ask(worker, { file, style, hidesFaces });
+        const answer = await ask(worker, { file, style, hidesFaces }, (downloaded) => {
+          if (!isStopped) note.textContent = downloaded < 1 ? `Downloading the AI, ${Math.floor(downloaded * 100)}%…` : "Starting the AI…";
+        });
+        if (answer === "no-model") {
+          hasModel = false;
+          break;
+        }
         if (answer === "failed") {
           worker.terminate();
           worker = undefined; // Another one for the next photo.
@@ -64,12 +69,14 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
         if (!isStopped) showProgress();
       }
     };
-    const workerCount = Math.max(1, Math.min(MOST_WORKERS, due.length, (navigator.hardwareConcurrency || 2) - 1));
+    // The model is large, so there is only one of it.
+    const workerCount = style === "ai" ? 1 : Math.max(1, Math.min(MOST_WORKERS, due.length, (navigator.hardwareConcurrency || 2) - 1));
     await Promise.race([stopped, Promise.all(Array.from({ length: workerCount }, work))]);
     for (const worker of workers) worker.terminate();
     stop = undefined;
     button.textContent = label;
     if (isStopped) return say("Stopped. Your photos are as they were.");
+    if (!hasModel) return say("The AI couldn’t be loaded, so your photos are as they were. Check your connection, or try another style.");
     if (painted.size > 0) photos.put(painted);
     const failed = due.length - painted.size;
     say([
@@ -88,9 +95,9 @@ export function createAnime(button: HTMLButtonElement, note: HTMLElement, photos
   return { press: () => (stop ? stop() : void paintAll()) };
 }
 
-function ask(worker: Worker, request: AnimeRequest): Promise<AnimeAnswer | "failed"> {
+function ask(worker: Worker, request: AnimeRequest, onProgress: (downloaded: number) => void): Promise<AnimeAnswer | "failed"> {
   return new Promise((resolve) => {
-    worker.onmessage = ({ data }: MessageEvent<AnimeAnswer>) => resolve(data);
+    worker.onmessage = ({ data }: MessageEvent<AnimeAnswer | ModelProgress>) => (typeof data === "object" && "downloaded" in data ? onProgress(data.downloaded) : resolve(data));
     worker.onerror = () => resolve("failed");
     worker.postMessage(request);
   });

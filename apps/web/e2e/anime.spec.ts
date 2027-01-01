@@ -83,3 +83,26 @@ test("every style draws another picture, and faces stay when they aren't to be h
   }
   expect(pictures.size).toBe(4);
 });
+
+test("the AI is only downloaded when it is chosen, and without it the photos stay as they were", async ({ page }) => {
+  const asked: string[] = [];
+  await page.route(/\/models\/|\/anime-model-|\/ort-/, (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return route.request().url().includes("/models/") ? route.abort() : route.continue();
+  });
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "tree.jpg", width: 900, height: 600, color: "#3f6a2f" }]));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.locator("#photo-colors-section > summary").click();
+  await page.locator("#anime-part > summary").click();
+  const button = page.getByRole("button", { name: "Turn all photos into anime" });
+  await button.click();
+  await expect(page.locator("#anime-note")).toContainText("1 photo is anime now");
+  expect(asked).toEqual([]);
+  await page.locator("#undo").click();
+  await page.locator("#anime-style").getByText("AI", { exact: true }).click();
+  await button.click();
+  await expect(page.locator("#anime-note")).toHaveText("The AI couldn’t be loaded, so your photos are as they were. Check your connection, or try another style.");
+  expect(asked.some((path) => path.includes("/models/"))).toBe(true);
+  await expect(button).toBeVisible();
+});

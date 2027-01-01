@@ -84,7 +84,7 @@ import type { ScreenBox } from "./photo-picking.ts";
 import { createOtherCanvas } from "./other-canvas.ts";
 import type { PhotosAddedTwice } from "./photos-added-twice.ts";
 import { lastGraphicsFailure, noteGraphicsFailure } from "./graphics-failures.ts";
-import type { AnimeStyle } from "./anime-filter.ts";
+import type { AnimeRequest } from "./anime-worker.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
@@ -882,7 +882,7 @@ element("to-anime").addEventListener("click", () => importAnime().then(({ create
       return editing.choices.background.kind === "image";
     },
     get style() {
-      return (element<HTMLElementTagNameMap["ui-segmented-control"]>("anime-style").value ?? "soft") as AnimeStyle;
+      return (element<HTMLElementTagNameMap["ui-segmented-control"]>("anime-style").value ?? "soft") as AnimeRequest["style"];
     },
     get hidesFaces() {
       return element<HTMLElementTagNameMap["ui-checkbox"]>("hide-faces").checked !== false;

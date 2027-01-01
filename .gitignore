@@ -4,3 +4,6 @@ test-results
 playwright-report
 bench-results
 target
+
+# Its license lets nobody else pass it on without asking. See apps/web/src/anime-model.ts.
+apps/web/public/models/

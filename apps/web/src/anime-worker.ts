@@ -2,6 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import { FaceFinder } from "../../../crates/faces/web/face-finder.ts";
 import facesUrl from "../../../crates/faces/web/quilto_faces.wasm?url";
 import { createAnimeFilter, PAINTED_SIZE, type AnimeStyle } from "./anime-filter.ts";
+import type { AnimeModel } from "./anime-model.ts";
 import { paintFlat } from "./anime-painting.ts";
 import { hideFace } from "./face-hiding.ts";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
@@ -9,12 +10,18 @@ import { SHRINKING } from "./picture-shrinking.ts";
 
 export interface AnimeRequest {
   readonly file: File;
-  readonly style: AnimeStyle;
+  /** "ai" has to be downloaded first. */
+  readonly style: AnimeStyle | "ai";
   readonly hidesFaces: boolean;
 }
 
+/** What comes before the answer while the model is downloaded, from 0 to 1. */
+export interface ModelProgress {
+  readonly downloaded: number;
+}
+
 /** Undefined when the file couldn't be opened. */
-export type AnimeAnswer = { readonly picture: Blob; readonly faces: readonly FaceBox[] } | undefined;
+export type AnimeAnswer = "no-model" | { readonly picture: Blob; readonly faces: readonly FaceBox[] } | undefined;
 
 /** Small faces in groups are only found in a larger picture, and parts of the photo show them larger still. */
 const LOOKED_AT = 640;
@@ -41,7 +48,13 @@ function drawn(canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext
   }
 }
 
+let model: Promise<AnimeModel> | undefined;
+
+const loadModel = () => (model ??= import("./anime-model.ts").then(({ loadAnimeModel }) => loadAnimeModel((downloaded) => postMessage({ downloaded } satisfies ModelProgress))));
+
 async function paint({ file, style, hidesFaces }: AnimeRequest): Promise<AnimeAnswer> {
+  const aiModel = style === "ai" ? await loadModel().catch((error: unknown) => console.warn("No model:", error)) : undefined;
+  if (style === "ai" && !aiModel) return "no-model";
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, PAINTED_SIZE / Math.max(bitmap.width, bitmap.height));
   const [width, height] = [Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale))];
@@ -57,7 +70,7 @@ async function paint({ file, style, hidesFaces }: AnimeRequest): Promise<AnimeAn
   // Before it is drawn, so that no style can bring out something of a hidden face.
   if (hidesFaces) for (const face of ordered) hideFace(context, face);
   return {
-    picture: await drawn(canvas, context, style).convertToBlob({ type: "image/jpeg", quality: 0.9 }),
+    picture: await (style === "ai" ? await aiModel!.paint(canvas) : drawn(canvas, context, style)).convertToBlob({ type: "image/jpeg", quality: 0.9 }),
     faces: ordered.reverse().map((face) => ({ x: face.x / width, y: face.y / height, width: face.width / width, height: face.height / height })),
   };
 }
