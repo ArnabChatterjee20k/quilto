@@ -2100,7 +2100,7 @@ function showKeptWithoutGraphics(): void {
 
 /** Browsers refuse the graphics for some minutes after they failed. So this tries again, and the person doesn't have to. */
 function waitForGraphics(reason: string): void {
-  if (reason) setText(element("graphics-reason"), `The browser says: ${reason}`);
+  if (reason) setText(element("graphics-reason"), `The reason given: ${reason}`);
   element("graphics-reason").hidden = !reason;
   element("no-graphics").hidden = false;
   setInterval(() => {

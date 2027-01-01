@@ -366,7 +366,7 @@ test("with one of two graphics chips failing the other one draws, and refused gr
   await page.evaluate(() => sessionStorage.setItem("refused", "all"));
   await page.reload();
   const message = page.getByRole("alert").filter({ hasText: "Quilto can’t draw here" });
-  await expect(message).toContainText("The browser says: The graphics process crashed too often.");
+  await expect(message).toContainText("The reason given: The graphics process crashed too often.");
   await page.evaluate(() => sessionStorage.removeItem("refused"));
   await expect(message).toBeHidden({ timeout: 25_000 });
   await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
