@@ -4996,7 +4996,7 @@ ui-color-picker-input input {
 }
 
 /* All in one row on a phone. */
-#anime-part {
+#anime-part > div {
   display: grid;
   gap: 8px;
   justify-items: start;

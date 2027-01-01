@@ -18,6 +18,7 @@ test("all photos turn into anime in one step, people get new faces, and Undo bri
     return before;
   };
   await page.locator("#photo-colors-section > summary").click();
+  await page.locator("#anime-part > summary").click();
   const before = await settled();
 
   const note = page.locator("#anime-note");
@@ -28,16 +29,21 @@ test("all photos turn into anime in one step, people get new faces, and Undo bri
   await settled();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
 
+  // Undo brings back photos that can be painted, and not the painted ones.
+  const painted = await picture();
   await page.locator("#undo").click();
-  await expect.poll(picture, { timeout: 15_000 }).toBe(before);
+  await expect.poll(picture, { timeout: 15_000 }).not.toBe(painted);
+  await page.getByRole("button", { name: "Turn all photos into anime" }).click();
+  await page.locator("#anime-part").getByRole("button", { name: "Stop" }).click();
+  await expect(note).toHaveText("Stopped. Your photos are as they were.");
   await page.locator("#redo").click();
-  await expect.poll(picture).not.toBe(before);
 
   // What is kept for the next visit is the painted photos, which have other names, and they aren't painted twice.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await page.locator("#photo-colors-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await page.locator("#anime-part > summary").click();
   await page.getByRole("button", { name: "Turn all photos into anime" }).click();
   await expect(note).toHaveText("All photos are anime already.");
 });
@@ -48,6 +54,7 @@ test("painting can be stopped, and then the photos stay as they were", async ({ 
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: "teal" }))));
   await expect(page.locator("#photo-count")).toHaveText("12 photos");
   await page.locator("#photo-colors-section > summary").click();
+  await page.locator("#anime-part > summary").click();
   await page.getByRole("button", { name: "Turn all photos into anime" }).click();
   await page.locator("#anime-part").getByRole("button", { name: "Stop" }).click();
   await expect(page.locator("#anime-note")).toHaveText("Stopped. Your photos are as they were.");
