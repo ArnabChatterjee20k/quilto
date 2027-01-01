@@ -1,3 +1,5 @@
+import type { AnimeStyle } from "./anime-filter.ts";
+
 const lightOf = (red: number, green: number, blue: number) => 0.299 * red + 0.587 * green + 0.114 * blue;
 
 /** Paints everything as flat areas with ink lines, in place. `pixels` is as `getImageData` gives it. */
@@ -77,4 +79,18 @@ function blurred(values: Float32Array, width: number, height: number, reach: num
     from = to;
   }
   return from;
+}
+
+/** What tells the styles apart when they are all painted flat: warmer and stronger for the 90s, black and white for Manga. */
+export function colorFlat(data: Uint8ClampedArray, style: AnimeStyle): void {
+  if (style === "soft") return;
+  for (let i = 0; i < data.length; i += 4) {
+    const [red, green, blue] = [data[i]!, data[i + 1]!, data[i + 2]!], light = 0.3 * red + 0.59 * green + 0.11 * blue;
+    if (style === "manga") data[i] = data[i + 1] = data[i + 2] = (light - 128) * 1.5 + 150;
+    else {
+      data[i] = (light + (red - light) * 1.25) * 1.04;
+      data[i + 1] = light + (green - light) * 1.25;
+      data[i + 2] = (light + (blue - light) * 1.25) * 0.9;
+    }
+  }
 }

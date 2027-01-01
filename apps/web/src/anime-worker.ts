@@ -2,7 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import { FaceFinder } from "../../../crates/faces/web/face-finder.ts";
 import facesUrl from "../../../crates/faces/web/quilto_faces.wasm?url";
 import { createAnimeFilter, PAINTED_SIZE, type AnimeStyle } from "./anime-filter.ts";
-import { paintFlat } from "./anime-painting.ts";
+import { colorFlat, paintFlat } from "./anime-painting.ts";
 import { hideFace } from "./face-hiding.ts";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { SHRINKING } from "./picture-shrinking.ts";
@@ -27,7 +27,7 @@ addEventListener("message", async ({ data }: MessageEvent<AnimeRequest>) => post
 
 let filter: ReturnType<typeof createAnimeFilter> | undefined;
 
-/** Without the graphics card it is drawn in a simpler way, the same for every style. */
+/** Without a graphics card that is fast enough it is drawn in a simpler way. A processor that stands in for one needs a minute for each photo. */
 function drawn(canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, style: AnimeStyle): OffscreenCanvas {
   try {
     return (filter ??= createAnimeFilter()).paint(canvas, style);
@@ -36,6 +36,7 @@ function drawn(canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext
     filter = undefined;
     const painted = context.getImageData(0, 0, canvas.width, canvas.height);
     paintFlat(painted.data, canvas.width, canvas.height);
+    colorFlat(painted.data, style);
     context.putImageData(painted, 0, 0);
     return canvas;
   }

@@ -225,11 +225,20 @@ interface Target {
   readonly framebuffer: WebGLFramebuffer;
 }
 
-/** Throws without WebGL 2, or when the graphics stop. */
+/** What draws where there is no graphics card, in Chrome, on Linux and on Windows. */
+const STAND_INS = /swiftshader|llvmpipe|softpipe|basic render/i;
+
+/** Throws without WebGL 2, where a processor stands in for the graphics card, or when the graphics stop. */
 export function createAnimeFilter() {
   const canvas = new OffscreenCanvas(1, 1);
-  const gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  const gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance", failIfMajorPerformanceCaveat: true });
   if (!gl) throw new Error("WebGL2 is unavailable");
+  // The browser doesn't always say so itself.
+  const name = String(gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
+  if (STAND_INS.test(name)) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    throw new Error(`The processor stands in for the graphics card: ${name}`);
+  }
   if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) throw new Error("The graphics can't keep fractions");
   gl.getExtension("OES_texture_float_linear");
   gl.bindVertexArray(gl.createVertexArray());
