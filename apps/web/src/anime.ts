@@ -15,8 +15,8 @@ interface CollagePhotos {
   /** All photos of the collage, also the one behind it. */
   readonly photoIds: readonly string[];
   fileOf(photoId: string): File;
-  /** Puts these in the places of the photos with these ids. */
-  put(painted: ReadonlyMap<string, PaintedPhoto>): void;
+  /** Puts these in the places of the photos with these ids, once they are kept whole. Resolves when they are there. */
+  put(painted: ReadonlyMap<string, PaintedPhoto>): Promise<void>;
   /** Whether a picture that is no photo of the collage lies behind it. */
   readonly hasOwnBackground: boolean;
 }
@@ -88,13 +88,18 @@ export function createAnime({ note, loader }: AnimeParts, photos: CollagePhotos,
     const workerCount = isModelStyle(style) ? 1 : Math.max(1, Math.min(MOST_WORKERS, due.length, (navigator.hardwareConcurrency || 2) - 1));
     await Promise.race([stopped, Promise.all(Array.from({ length: workerCount }, work))]);
     for (const worker of workers) worker.terminate();
+    if (!isStopped && painted.size > 0) {
+      show(`${styleName}: keeping the new photos…`);
+      stopButton.disabled = true; // They are about to be there.
+      await photos.put(painted);
+      stopButton.disabled = false;
+    }
     stop = undefined;
     const hadFocus = loader.contains(document.activeElement);
     loader.hidden = true;
     if (hadFocus && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     if (isStopped) return say("Stopped. Your photos are as they were.");
     if (!hasModel) return say(`${styleName} couldn’t be loaded, so your photos are as they were. Check your connection, or try another style.`);
-    if (painted.size > 0) photos.put(painted);
     const failed = due.length - painted.size;
     say([
       painted.size > 0 && `${styleName} is on ${count(painted.size, "photo", "photos")}. Choose another style to lay it over this one, or press Undo.`,
